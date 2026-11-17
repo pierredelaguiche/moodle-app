@@ -418,3 +418,26 @@ def test_tracker_links_a_file_to_its_weekly_note_before_the_term_note(module):
     assert tracker.notes_by_source(ctx, module.name)["Lectures/Week 01/01 Intro.pdf"].endswith("Lectures - all weeks.md")      # Notes ✓ works for term notes
     notes_cli.run(*args, what="lectures", yes=True, provider=Fake(), log=lambda *_: None)
     assert tracker.notes_by_source(ctx, module.name)["Lectures/Week 01/01 Intro.pdf"].endswith("Week 01.md")
+
+
+def test_a_forced_rewrite_of_a_current_note_keeps_the_old_text(module):
+    args = ("CSCI.999", {}, module.parent, module.parent)
+    notes_cli.run(*args, what="lectures", yes=True, provider=Fake(), log=lambda *_: None)
+    wk1 = module / "Notes" / "Lectures" / "Week 01.md"
+    first = wk1.read_text()
+    assert notes_cli.run(*args, what="lectures", yes=True, force=True, provider=Fake(), log=lambda *_: None) == 0
+    assert wk1.with_name("Week 01.md.bak").read_text() == first                  # unedited, current, forced: still backed up
+
+
+def test_a_forced_rewrite_asks_the_model_again_instead_of_the_answer_cache(module, monkeypatch):
+    import sys
+    log = module.parent / "cli.jsonl"
+    cfg = {"llm": {"provider": "cli", "command": [sys.executable, str(Path(__file__).resolve().parent.parent / "fake_cli.py")], "local": True,
+                   "env": {"FAKE_CLI_LOG": str(log), "FAKE_CLI_ANSWER": "# Notes"}}}
+    args = ("CSCI.999", cfg, module.parent, module.parent)
+    notes_cli.run(*args, what="lectures", week=1, yes=True, log=lambda *_: None)
+    (module / "Notes" / "Lectures" / "Week 01.md").unlink()
+    notes_cli.run(*args, what="lectures", week=1, yes=True, log=lambda *_: None)        # same prompt: answered from the cache
+    assert len(log.read_text().splitlines()) == 1
+    notes_cli.run(*args, what="lectures", week=1, yes=True, force=True, log=lambda *_: None)
+    assert len(log.read_text().splitlines()) == 2                                        # forced: the model is asked

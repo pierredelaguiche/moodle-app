@@ -8,6 +8,7 @@ delete moves ONE regular file to the trash and never recurses. The calendar feed
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import signal
@@ -137,6 +138,9 @@ class Handler(BaseHTTPRequestHandler):
                 with a.lock:
                     data, ctype = a.editor.raw(q.get("rel", [""])[0])
                 return self._send(200, data, ctype, extra={"Content-Security-Policy": "sandbox", "Content-Disposition": "inline"})
+            if u.path == "/api/fs/dirs":                  # the folder picker: names of sub-folders, inside the picker's roots only
+                from ..services import folders
+                return self._send(200, folders.browse(q.get("path", [""])[0] or None))
             if u.path == "/api/ai/week":                  # module, week and category of a file, for the Study quick menu (calls no model)
                 return self._send(200, a.ai.week(q.get("rel", [""])[0]))
             if u.path == "/api/ics-link":
@@ -339,12 +343,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
 
+def bind_address():
+    """Where the server listens: 127.0.0.1, unless MOODLE_APP_BIND says otherwise.
+
+    Only the container image sets it (to 0.0.0.0): inside a container, Docker can forward a published port only to an
+    address other than the container's own loopback. compose.yaml publishes that port on the host's 127.0.0.1 alone,
+    and the token and Host checks apply as everywhere, so the page is still reachable from this computer only."""
+    return os.environ.get("MOODLE_APP_BIND", "").strip() or "127.0.0.1"
+
+
 def make_server(ctx, port=0, bridge=None, check_first=True):
     app = App(ctx, bridge)
     app.clean_previews()
     extract.prune_cache()
     Handler.app = app
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = ThreadingHTTPServer((bind_address(), port), Handler)
     Handler.port = srv.server_address[1]
     return app, srv
 

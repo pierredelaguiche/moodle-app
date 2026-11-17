@@ -76,7 +76,7 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
     def pick(kind):
         task = planner.task_of(kind)
         if task not in made:
-            made[task] = provider or make_provider(s.llm, s.home, cache_dir=s.home / "cache" / "llm", limits=usage_service.load_limits(ctx), task=task)
+            made[task] = provider or make_provider(s.llm, s.home, cache_dir=s.home / "cache" / "llm", limits=usage_service.load_limits(ctx), task=task, fresh=force)
         return made[task]
     try:
         for j in plan.runnable():

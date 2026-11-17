@@ -259,3 +259,38 @@ def test_study_guide_is_a_choice_under_make_and_the_library_lists_it_apart(ui, t
     page.locator(".phead button", has_text="Library").click()
     assert page.locator("#ai-lib").count() == 0
     assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
+
+
+def test_rewrite_existing_forces_a_current_study_guide_and_keeps_the_old_one(ui, tmp_path):
+    log = tmp_path / "cli.jsonl"
+    ui.ctx.settings.llm = local_cli(log, "# Guide\n\nNEW")
+    lectures(ui)
+    page = ui.page
+    goto(ui, "ai")
+    panel = page.locator("#ai-create")
+    panel.get_by_role("button", name="Show plan").click()
+    page.wait_for_selector(".ai-plan .ai-job")
+    create(page)
+    panel = page.locator("#ai-create")
+    panel.get_by_role("button", name="Study guide").click()
+    panel.get_by_role("button", name="Show plan").click()
+    page.wait_for_selector(".ai-plan .ai-job")
+    create(page)                                                              # the guide is written and current
+    guide = ui.folder / "Notes" / "Study guide.md"
+    guide.write_text(guide.read_text().replace("NEW", "OLD GUIDE"))
+    n = len(runs(log))
+    panel = page.locator("#ai-create")
+    panel.get_by_role("button", name="Show plan").click()
+    page.wait_for_selector(".ai-out >> text=Nothing to write")
+    panel.get_by_label("Rewrite existing").check()
+    panel.get_by_role("button", name="Show plan").click()
+    page.wait_for_selector(".ai-plan .ai-job")
+    assert page.locator(".ai-job .badge.b-update").inner_text() == "Replace yours"
+    page.locator("#ai-create button.primary").click()
+    assert "Rewrites 1 existing file; the old text is kept as .bak." in page.locator("dialog[open]").inner_text()
+    page.locator("dialog[open] button.primary").click()
+    page.wait_for_function("() => !document.querySelector('.ai-plan') && document.documentElement.dataset.busy === '0'", timeout=20000)
+    assert "NEW" in guide.read_text() and "OLD GUIDE" in guide.with_name("Study guide.md.bak").read_text() and len(runs(log)) == n + 1
+    page.reload()
+    page.wait_for_selector("#ai-create")
+    assert not page.locator("#ai-create").get_by_label("Rewrite existing").is_checked()       # not remembered

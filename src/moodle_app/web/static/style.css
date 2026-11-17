@@ -159,6 +159,11 @@ kbd { font: var(--fs-xs) var(--mono); border: 1px solid var(--line); border-bott
 #palette { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; }
 #palette .box { width: min(620px, 92vw); overflow: hidden; } #palette input { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 13px 16px; font-size: var(--fs-lg); background: transparent; }
 #palette ul { list-style: none; margin: 0; padding: 5px; max-height: 50vh; overflow: auto; } #palette li { padding: 7px 11px; border-radius: var(--r-sm); display: flex; gap: 10px; cursor: pointer; } #palette li.act { background: var(--accent-bg); } #palette li .k { margin-left: auto; color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
+dialog.picker { max-width: 600px; } dialog.picker .row { display: flex; gap: 8px; align-items: center; } dialog.picker .row input { flex: 1; font: var(--fs-sm) var(--mono); }
+.pick-list { display: flex; flex-direction: column; max-height: 320px; min-height: 120px; overflow: auto; margin: 10px 0 6px; border: 1px solid var(--line); border-radius: var(--r); padding: 4px; }
+.pick-dir { display: flex; gap: 8px; align-items: center; border: 0; background: none; text-align: left; padding: 5px 8px; border-radius: var(--r-sm); } .pick-dir:hover, .pick-dir:focus-visible { background: var(--accent-bg); }
+.pick-dir svg { width: 16px; height: 16px; flex: none; color: var(--muted); } .pick-msg { font-size: var(--fs-xs); min-height: 1.2em; }
+.set-path { display: flex; gap: 8px; } .set-path input { flex: 1; min-width: 0; } .gd .row input[aria-label="Study folder"] { flex: 1; }
 dialog { padding: 20px 22px; max-width: 520px; width: calc(100vw - 32px); } dialog::backdrop { background: var(--scrim); }
 dialog h3 { margin: 0 0 6px; font: 700 var(--fs-lg) var(--serif); } dialog p { color: var(--muted); overflow-wrap: anywhere; margin: 6px 0; }
 dialog .path { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 8px; font: var(--fs-xs) var(--mono); max-height: 160px; overflow: auto; white-space: pre-wrap; }

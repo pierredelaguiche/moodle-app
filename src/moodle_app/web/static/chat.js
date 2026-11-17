@@ -42,8 +42,9 @@
 
   /* ---------- left: projects and their conversations */
   async function addFolder() {
-    const r = await dialog({ title: 'Add a project folder', text: 'Any folder on this computer. Claude reads it; it edits or runs commands only if a conversation allows it.', ok: 'Add', fields: [{ name: 'path', label: 'Full path of the folder', value: '' }] });
-    if (!r || !r.path.trim()) return;
+    const path = await pickFolder({ title: 'Add a project folder', ok: 'Add this folder' });      // Claude reads it; edits or commands only if a conversation allows
+    if (!path) return;
+    const r = { path };
     try {
       const res = await chatApi('folder/add', { path: r.path }); st.projects = res.projects; project = res.added; ls('project', project);
       if (host && !$('.ch-side', host)) clear(host).append(h('aside', { class: 'ch-side', 'aria-label': 'Projects and conversations' }), h('section', { class: 'ch-main' }));

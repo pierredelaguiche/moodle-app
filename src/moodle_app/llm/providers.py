@@ -374,10 +374,12 @@ class CLIProvider(Provider):
 
 
 class CachedProvider(Provider):
-    """Wraps a provider with an on-disk answer cache; everything else is passed through."""
+    """Wraps a provider with an on-disk answer cache; everything else is passed through.
+    `read=False` asks the model every time and only refreshes the cache: what a forced rewrite needs, since the same
+    prompt would otherwise get the same stored answer back."""
 
-    def __init__(self, inner, cache_dir):
-        self.inner, self.cache_dir = inner, Path(cache_dir)
+    def __init__(self, inner, cache_dir, read=True):
+        self.inner, self.cache_dir, self.read = inner, Path(cache_dir), read
         self.name, self.model, self.remote, self.base_url, self.who = inner.name, inner.model, inner.remote, inner.base_url, inner.who
 
     @property
@@ -404,7 +406,7 @@ class CachedProvider(Provider):
     def complete(self, system, prompt, max_tokens):
         h = hashlib.sha256(json.dumps([self.name, self.model, system, prompt, max_tokens]).encode()).hexdigest()
         f = self.cache_dir / f"{h}.json"
-        if f.exists():
+        if self.read and f.exists():
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 return Result(d["text"], d.get("input_tokens", 0), d.get("output_tokens", 0), False, True)
@@ -479,7 +481,7 @@ def task_config(llm_cfg, task=None):
     return {**base, **over}
 
 
-def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None):
+def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None, fresh=False):
     """Build the provider for a task (None = the default) from config key `llm`. Keys come from the environment or a
     git-ignored key file, never from config (`key_env` names another environment variable, `key_file` another file).
     provider: "auto" (default) = API key if there is one, else the signed-in `claude` command.
@@ -503,4 +505,4 @@ def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None):
         p = CLIProvider(cfg.get("command"), cfg.get("model") or "", local=bool(cfg.get("local")), timeout=cfg.get("timeout") or 600, env=cfg.get("env"))
     else:
         raise LLMError(f'Unknown provider "{kind}". Use one of: {", ".join(PROVIDERS)} (see README, AI notes).')
-    return CachedProvider(p, cache_dir) if cache_dir else p
+    return CachedProvider(p, cache_dir, read=not fresh) if cache_dir else p        # fresh: ask again, keep the new answer

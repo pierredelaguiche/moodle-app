@@ -101,6 +101,14 @@ missing file. Module folders are protected. `Ctx.urls` (memory only) holds Moodl
 returns the bytes and deletes the file in `finally`; `clean_previews` runs at start and exit.
 Endpoints: GET `/api/alloc`, `/api/preview`; POST `/api/place`, `/api/retarget`, `/api/fs/{mkdir,move,rename,rmdir,undo,subdivide}`, `/api/open` (document suffixes only).
 
+## Container (Dockerfile, compose.yaml)
+The image installs the package with `[pdf]` and, unless `INSTALL_CLAUDE=0`, Claude Code (native installer) for the user `app`. Three environment
+variables are the app's only container hooks: `MOODLE_APP_BIND` (`server.bind_address`: 0.0.0.0 in the image, else 127.0.0.1), `MOODLE_APP_STUDY`
+(the default `dest_root` when `config.json` has none) and `MOODLE_APP_CONTAINER` (`get_bridge` returns a `HostBridge` that trashes into the data
+folder). compose publishes the port as `127.0.0.1:PORT:PORT` (same number, for the Host check), mounts the study folder, `data/` (`MOODLE_APP_HOME=/data`),
+Claude Code's `~/.claude` and a projects folder, drops all capabilities, and reads secrets from `.env` at run time. `kokoro` (profile `voice`) has no
+published port. `tests/unit/test_container.py` checks the hooks and these properties of the files.
+
 ## Start-up
 `web.server.run` refuses a port something already answers on (it opens the running app, or falls back to a free port), starts listening, prints the address, and then queues the first check as a normal `refresh` job. `App.refresh` holds the lock but gives it up while a Moodle request is in flight (only when no transaction is open), so reads (`/api/badges`, `/api/tree`, ...) are answered from the database during the check. `/api/badges.syncing` drives the sidebar spinner.
 
@@ -192,6 +200,11 @@ and opens the result. *+ Module notes* is a pin `{module}`; `AI.chat(modules=)` 
 *Open in AI tab* links to `#/ai/create?module=&make=&group=&week=&kinds=`, which `ai.js` (`prefill`) turns into a filled Create panel. The assistant posts to `/api/ai/chat` with the conversation, the files on screen (`shown()`; text files as `snippets` with their unsaved text, PDFs as
 `rels`) and what was added by hand. `AI.chat` reads files through the shared text cache, caps the context at `notes.max_input_tokens`, sends the last `CHAT_TURNS` turns,
 and returns the answer with what was actually used. Applying an answer only changes the text in the section; saving goes through the same conflict-checked save as typing.
+
+## Folder picker
+`services/folders.py` lists the sub-folders of a folder for `pickFolder` (core.js; *Browse…* in Settings and the quick start, *Add folder* on the Chat
+page) through `GET /api/fs/dirs?path=`. Names of folders only (no files, no hidden folders, no symbolic links), and only inside `folders.roots()`:
+`MOODLE_APP_BROWSE_ROOTS`, else `/study` and `/projects` in the container, else the home folder (and `/Volumes` on macOS). A path outside them is refused.
 
 ## Settings and connections
 `App.connections` (server) is the read-model behind *Settings > Connections*: one entry per connector (`moodle` source, `folder` storage, `model`, `calendar` feed) with `state` (`ok`, `warn`, `todo`, `off`), a summary and detail lines; never the token. The actions reuse existing endpoints (`/api/setup/*`, `/api/refresh`, `/api/ai/check`, `/calendar.ics`). A second source or calendar sink would add an entry here and a sibling module at the seams above.

@@ -126,9 +126,10 @@
           else if (f.kind === 'list') inp = h('textarea', { rows: 2, value: (f.value || []).join('\n') });
           else inp = h('input', { type: f.kind === 'int' || f.kind === 'float' ? 'number' : 'text', value: f.value ?? '', step: f.kind === 'float' ? '0.05' : '1', min: f.min ?? undefined, max: f.max ?? undefined });
           inp.setAttribute('aria-label', f.label);
+          const browse = f.kind === 'path' ? h('button', { text: 'Browse…', onclick: safe(async (e) => { e.preventDefault(); const p = await pickFolder({ title: f.label, start: inp.value }); if (p) { inp.value = p; inp.dispatchEvent(new Event('input')); } }) }) : null;
           inp.addEventListener('input', () => { const v = read(f, inp); if (same(v, f.kind === 'list' ? f.value || [] : f.value ?? (f.kind === 'bool' ? false : ''))) delete edits[f.key]; else edits[f.key] = v; dirty(); });
           return h('label', { class: 'set-row' }, h('span', { class: 'set-label' }, f.label, f.restart ? h('span', { class: 'stt', title: 'Takes effect the next time the app starts', text: 'restart' }) : null),
-            inp, f.help ? h('span', { class: 'muted set-help', text: f.help }) : null);
+            browse ? h('div', { class: 'row set-path' }, inp, browse) : inp, f.help ? h('span', { class: 'muted set-help', text: f.help }) : null);
         }))), h('div', { class: 'row set-save' }, save, msg)];
       }
       const appearance = () => [h('section', { class: 'card set-card' },

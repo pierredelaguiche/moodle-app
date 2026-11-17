@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **Folder picker**: *Browse…* for the study folder (Settings, quick start) and *Add folder* on the Chat page. Click through folders or type a path;
+  it lists folder names only, inside your home folder (in Docker: the mounted `/study` and `/projects`).
+- **Docker**: `Dockerfile`, `compose.yaml`, `.env.example`. The app with PDF reading and Claude Code, the study folder mounted, data kept in
+  `./data`, the port published on 127.0.0.1 only; `--profile voice` adds the Kokoro speech engine. See README, *Run with Docker*.
+- **Rewrite existing** (AI page) and *Rewrite…* (Study quick menu): write a note or study guide again even when it is up to date or edited by
+  you. The old text is kept as `.bak`, and the model is asked again instead of the answer cache.
 - **Study: quick menu** above the assistant, for the file in focus: *Notes for week N*, *<Category>, all weeks*, *Study guide* (plan, confirm with the
   model and the files it writes, background job, then the note opens beside), *+ Module notes* as context, and *Open in AI tab* with the Create
   panel filled in (`#/ai/create?…`).
@@ -18,6 +24,9 @@
 - **Study: resizable side panels.** Drag the inner edge of the file list or the assistant; the width is kept, double-click restores it.
 
 ### Changed
+- **Docker: the folder picker names your folders.** `/study` and `/projects` are listed as the folders on your computer they
+  stand for (from `STUDY_DIR` and `PROJECTS_DIR`), and each listing says where it is on your computer. Needs a rebuild:
+  `docker compose up -d --build`.
 - Model endpoints are allowed per page (`LLM_ALLOW`): the Study page may now plan and write notes, but no longer call `check` or `ask`.
 - **AI page rebuilt around one *Create* panel**: pick a module, make *Notes* or a *Study guide*; for notes choose per week or per category, the
   week and the kinds. *Ask* is now *Chat with the course* (a conversation, same assistant as in Study). *Library* and *Prompts* open from the
@@ -36,6 +45,10 @@
 - **Collapsing the menu no longer moves its icons**: the column narrows smoothly, the labels fade, and every icon keeps its place.
 
 ### Fixed
+- Docker: a study folder typed as a path on your computer was refused with "that folder does not exist". The message now says the container sees it
+  as `/study` and how to change it (`STUDY_DIR` in `.env`).
+- Deadlines: a past deadline you ticked done still showed as *Overdue* and stayed in the list. It now counts as done and is hidden
+  (*Show done, hidden and older* brings it back).
 - Chat page: with a local model as the default AI model, new conversations passed its name to Claude Code (`claude --model
   LFM2-…`), which refused it. Conversations now use a Claude model only: a non-Claude name (also one
   saved in an older conversation) is replaced by sonnet, or by the default model when that is a Claude one.

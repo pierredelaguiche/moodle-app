@@ -1,0 +1,44 @@
+# moodle-app with Docker:   cp .env.example .env   (set STUDY_DIR), then   docker compose up -d --build
+# The page:                 docker compose logs app | grep '?t='      (the address with its access token; it stays the same)
+# With the voice engine:    docker compose --profile voice up -d       (Kokoro text-to-speech for audio guides)
+#
+# Only this computer can open the app: its port is published on 127.0.0.1, and every request still needs the token.
+# Secrets (Claude token, API keys) come from .env at run time and are never part of the image.
+name: moodle-app
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        INSTALL_CLAUDE: ${INSTALL_CLAUDE:-1}
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    image: moodle-app:local
+    command: ["serve", "--open", "none", "--port", "${PORT:-8765}"]
+    ports:
+      # the same number on both sides: the app checks the Host header against its own port
+      - "127.0.0.1:${PORT:-8765}:${PORT:-8765}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TTS_BASE_URL: http://kokoro:8880/v1        # the voice engine below, by its service name (used by audio guides)
+      MOODLE_APP_STUDY_HOST: ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}     # shown by the folder picker: where /study is on your computer
+      MOODLE_APP_PROJECTS_HOST: ${PROJECTS_DIR:-./data/projects}
+    volumes:
+      - ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}:/study
+      - ${DATA_DIR:-./data}:/data                 # config.json, database, tokens (mode 0600), caches, trash
+      - ${DATA_DIR:-./data}/claude:/home/app/.claude      # Claude Code's sessions, so Chat conversations continue
+      - ${PROJECTS_DIR:-./data/projects}:/projects        # extra folders for the Chat page
+    extra_hosts:
+      - "host.docker.internal:host-gateway"       # a model server on this computer (llama-server, Ollama, LM Studio)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  kokoro:
+    profiles: [voice]
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest      # pin a version tag for reproducible installs
+    # no published port: only the app reaches it, inside this compose network
+    restart: unless-stopped

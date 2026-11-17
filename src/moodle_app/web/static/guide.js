@@ -52,7 +52,7 @@
           P('Everything stays on your computer. The app only reads from Moodle; it never changes anything there. Three steps get you going; the fourth is optional.'),
           step(1, st.site && st.root_ok, 'Say where things are',
             field('Moodle address', site, 'The address you type to log in to Moodle, without anything after the site name.'),
-            field('Study folder', root, 'A folder on this computer that will hold one folder per module. It must already exist.'),
+            field('Study folder', h('div', { class: 'row' }, root, h('button', { text: 'Browse…', onclick: safe(async () => { const p = await pickFolder({ title: 'Study folder', start: root.value }); if (p) root.value = p; }) })), 'A folder on this computer that will hold one folder per module. It must already exist.'),
             h('div', { class: 'row' }, savePlaces, !st.root_ok && st.dest_root ? h('span', { class: 'err', text: 'That folder does not exist.' }) : null)),
           step(2, st.token && st.connected, 'Sign in to Moodle',
             P('Moodle hands the app a personal token instead of your password. It is stored in a private file and used only to read your courses.'),

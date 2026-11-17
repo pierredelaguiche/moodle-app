@@ -25,7 +25,7 @@ def chat(ui, tmp_path):
     return ui
 
 
-def test_chat_streams_an_answer_in_the_module_folder_and_remembers_it(chat, tmp_path):
+def test_chat_streams_an_answer_in_the_module_folder_and_remembers_it(chat, tmp_path, monkeypatch):
     page = chat.page
     goto(chat, "chat")
     page.wait_for_selector(".ch-side select")
@@ -48,9 +48,12 @@ def test_chat_streams_an_answer_in_the_module_folder_and_remembers_it(chat, tmp_
     proj = tmp_path / "my-app"
     proj.mkdir()
     (proj / "main.py").write_text("print('hi')\n")
+    monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", str(tmp_path))               # the picker may list only inside its roots
     page.get_by_role("button", name="+ Add folder").click()
-    page.locator("dialog input").fill(str(proj))
-    page.get_by_role("button", name="Add", exact=True).click()
+    page.wait_for_selector("dialog.picker .pick-dir")
+    page.locator("dialog.picker .pick-dir").first.click()                    # the root (tmp_path) ...
+    page.locator("dialog.picker .pick-dir", has_text="my-app").click()       # ... then the project, by clicking
+    page.get_by_role("button", name="Add this folder").click()
     page.wait_for_selector(".ch-path >> text=my-app")
     assert page.locator(".ch-item").count() == 0                             # conversations belong to their project
     page.locator(".ch-ask textarea").fill("and here?")

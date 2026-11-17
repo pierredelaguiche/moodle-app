@@ -676,7 +676,7 @@ def execute(plan, provider, store, log=print, force=False, check=None):
         if out is None:
             continue
         text, input_hash = out
-        if job.out.exists() and job.status == "overwrite":
+        if job.out.exists() and (job.status == "overwrite" or force):          # a forced rewrite keeps the old text too, even an unedited one
             shutil.copy2(job.out, job.out.with_name(job.out.name + ".bak"))
             log(f"    previous file kept as {job.out.name}.bak")
         atomic_write(job.out, text)

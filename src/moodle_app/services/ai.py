@@ -294,7 +294,7 @@ class AI:
                     continue
                 jobs.append({"module": name, "key": j.key or planner.job_key(j.kind, j.source.relative_to(mod).as_posix() if j.source else ""),
                              "files": [f.relative_to(mod).as_posix() for f in j.sources], "excluded": j.excluded,
-                             "kind": j.kind, "task": planner.task_of(j.kind), "via": j.via, "title": j.title, "week": j.week, "status": j.status, "note": j.note,
+                             "kind": j.kind, "runs": j.runs, "task": planner.task_of(j.kind), "via": j.via, "title": j.title, "week": j.week, "status": j.status, "note": j.note,
                              "out": j.out.relative_to(mod).as_posix(), "in_tokens": j.in_tokens, "out_tokens": j.out_tokens})
             if any(j.runs for j in plan.jobs):
                 texts.append(planner.describe(plan, pick))

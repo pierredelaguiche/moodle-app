@@ -15,7 +15,7 @@
   const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('ai.' + k)); localStorage.setItem('ai.' + k, JSON.stringify(v)); } catch (e) {} return null; };
 
   let host = null, S = null, picked = [], mod = '', plan = null, ticked = new Set(), skipped = new Set(), openJobs = new Set(), shutDirs = new Set(), lib = null;
-  let make = store('make') === 'guide' ? 'guide' : 'notes', group = null, week = '';
+  let make = store('make') === 'guide' ? 'guide' : 'notes', group = null, week = '', force = false;     // force is never remembered: each rewrite is chosen
   const on = Object.assign({ lectures: true, summaries: true, code: false, coursework: false }, store('kinds') || {});
   const panels = Object.assign({ library: false, prompts: false }, store('panels') || {});
   const talk = { msgs: [], chosen: new Set(), draft: '', busy: false };          // Chat with the course: kept while the page is open
@@ -77,7 +77,7 @@
     const wk = h('input', { type: 'text', size: 3, placeholder: 'all', value: term ? '' : week, disabled: term, 'aria-label': 'Only this week', title: term ? 'A whole-term note covers every week' : 'Leave empty for every week', oninput: (e) => { week = e.target.value.trim(); } });
     const out = h('div', { class: 'ai-out' });
     const what = () => (make === 'guide' ? 'course' : KINDS.filter(([k]) => on[k]).map(([k]) => k).join(',') || 'lectures');
-    const body = (select) => ({ module: m.value, what: what(), group: make === 'guide' ? 'week' : group, week: make === 'notes' && !term && week ? +week : null, rels: m.value === ALL || make === 'guide' ? [] : picked, select, exclude: excludeBody() });
+    const body = (select) => ({ module: m.value, what: what(), group: make === 'guide' ? 'week' : group, week: make === 'notes' && !term && week ? +week : null, rels: m.value === ALL || make === 'guide' ? [] : picked, select, exclude: excludeBody(), force });
     const pv = h('button', { text: 'Show plan' }), create = h('button', { class: 'primary', text: 'Create', disabled: true });
     const total = h('span', { class: 'muted' });
     function paint() {
@@ -102,7 +102,7 @@
         list.append(h('div', { class: 'row ai-job' }, h('input', { type: 'checkbox', 'aria-label': 'Write ' + j.title, checked: ticked.has(id), onchange: (e) => { e.target.checked ? ticked.add(id) : ticked.delete(id); upd(); } }),
           many ? h('button', { class: 'ghost', 'aria-expanded': String(isOpen), title: 'Choose which files go into this note', text: isOpen ? '▾' : '▸', onclick: () => { isOpen ? openJobs.delete(jid) : openJobs.add(jid); paint(); } }) : null,
           h('span', { class: 'badge', text: KIND_LABEL[j.kind] || j.kind }), h('span', { class: 'grow', title: all.join('\n'), text: (/^Week \d+ /.test(j.title) ? j.title : j.title + (j.week ? ` (week ${j.week})` : '')) + (j.via && j.note ? ' · ' + j.note : many ? ` · ${j.files.length} of ${all.length} files` : '') + (j.files.length ? '' : ' · ' + (j.note || '')) }),
-          j.status !== 'new' && j.files.length ? h('span', { class: 'badge b-update', title: j.note || 'Written before; the source changed or you forced it', text: j.status === 'refresh' ? 'Out of date' : 'Replace' }) : null,
+          j.status !== 'new' && j.runs ? h('span', { class: 'badge b-update', title: j.note || 'Written before; the source changed or you forced it', text: j.status === 'overwrite' ? 'Replace yours' : force ? 'Rewrite' : 'Out of date' }) : null,
           h('span', { class: 'muted num', text: '~' + j.in_tokens.toLocaleString() + ' tokens' })));
         if (many && isOpen) list.append(fileTree(j, all));
       });
@@ -142,7 +142,7 @@
       try {
         plan = await aiApi('/api/ai/plan', body());
         if (plan.error) throw new Error(plan.error);
-        ticked = new Set(plan.jobs.filter((j) => was.has(j.module + '\0' + j.key) && j.files.length).map((j) => j.module + '\0' + j.key));
+        ticked = new Set(plan.jobs.filter((j) => was.has(j.module + '\0' + j.key) && j.runs).map((j) => j.module + '\0' + j.key));
         paint();
       } catch (e) { toast(e.message, { err: true }); }
     }
@@ -158,7 +158,7 @@
         skipped.clear(); openJobs.clear(); shutDirs.clear();
         plan = await aiApi('/api/ai/plan', body());
         if (plan.error) { const msg = plan.error; plan = null; throw new Error(msg); }
-        ticked = new Set(plan.jobs.filter((j) => j.status === 'new').map((j) => j.module + '\0' + j.key));
+        ticked = new Set(plan.jobs.filter((j) => force || j.status === 'new').map((j) => j.module + '\0' + j.key));
         if (!ticked.size) plan.jobs.forEach((j) => ticked.add(j.module + '\0' + j.key));
         paint();
       } finally { pv.textContent = 'Show plan'; }
@@ -166,8 +166,8 @@
     create.onclick = () => busy(create, async () => {
       const j = sumPlan(); if (!j.length) return;
       const t = j.reduce((a, x) => a + x.in_tokens, 0), to = j.reduce((a, x) => a + x.out_tokens, 0);
-      const used = plan.targets.filter((x) => j.some((y) => y.task === x.task));
-      const ok = await dialog({ title: create.textContent + '?', text: `Model: ${(used.length ? used : plan.targets).map(modelLine).join('; ')}. About ${t.toLocaleString()} tokens in, up to ${to.toLocaleString()} out.${usageHigh(plan.usage)}`, ok: 'Create' });
+      const used = plan.targets.filter((x) => j.some((y) => y.task === x.task)), again = j.filter((x) => x.status !== 'new').length;
+      const ok = await dialog({ title: create.textContent + '?', text: `Model: ${(used.length ? used : plan.targets).map(modelLine).join('; ')}. About ${t.toLocaleString()} tokens in, up to ${to.toLocaleString()} out.${again ? ` Rewrites ${plural(again, 'existing file')}; the old text is kept as .bak.` : ''}${usageHigh(plan.usage)}`, ok: 'Create' });
       if (!ok) return;
       await Jobs.run(aiApi('/api/ai/notes', body(j.map((x) => ({ module: x.module, key: x.key })))));
       plan = null; clear(out); await refresh(false); if (panels.library) lib = await api('/api/ai/generated', {}); draw();
@@ -182,7 +182,8 @@
     return h('section', { class: 'card ai-card', id: 'ai-create' }, h('h2', { text: 'Create' }),
       h('p', { class: 'muted', text: 'Writes under <module>/Notes. Nothing is sent until you press Create.', title: 'Files you edited are never overwritten. Deadlines found in coursework notes go to your Calendar.' }),
       h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Module' }), m, h('span', { class: 'muted', text: 'Make' }), seg([['notes', 'Notes'], ['guide', 'Study guide']], make, (v) => { make = v; store('make', v); reset(); }, 'Make')),
-      notesOpts, h('div', { class: 'row' }, pv, create), out);
+      notesOpts, h('div', { class: 'row' }, pv, create, h('label', { class: 'row muted', title: 'Write again even when up to date or edited by you. The old file is kept as .bak.' },
+        h('input', { type: 'checkbox', checked: force, 'aria-label': 'Rewrite existing', onchange: (e) => { force = e.target.checked; reset(); } }), 'Rewrite existing')), out);
   }
 
   /* ---------- Chat with the course: the Study assistant's backend (/api/ai/chat), with the files you tick as context */

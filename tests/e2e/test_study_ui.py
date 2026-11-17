@@ -288,9 +288,23 @@ def test_quick_menu_plans_one_job_confirms_it_and_opens_what_it_wrote(ui, tmp_pa
     page.locator("dialog[open]").get_by_role("button", name="Create").click()
     page.wait_for_selector(".sec-tab >> text=Week 02.md", timeout=20000)                     # opened beside the lecture
     assert "QUICK NOTES" in (ui.folder / "Notes" / "Lectures" / "Week 02.md").read_text() and "Trees are graphs" in json.loads(log.read_text().splitlines()[0])["stdin"]
-    page.locator(".st-menu .chip", has_text="Notes for week 2").click()                      # written and current: nothing to do, nothing sent
-    page.wait_for_selector(".toast >> text=nothing to write")
-    assert len(log.read_text().splitlines()) == 1
+    note = ui.folder / "Notes" / "Lectures" / "Week 02.md"
+    note.write_text(note.read_text() + "\nMY EDIT\n")                                      # edited by you: a plain run leaves it alone
+    page.locator(".st-menu .chip", has_text="Notes for week 2").click()
+    page.wait_for_selector("dialog[open] >> text=Rewrite notes for week 2?")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert len(log.read_text().splitlines()) == 1 and "MY EDIT" in note.read_text()          # declined: nothing sent, nothing changed
+    page.locator(".st-menu .chip", has_text="Notes for week 2").click()
+    page.locator("dialog[open]").get_by_role("button", name="Rewrite…").click()
+    page.wait_for_selector("dialog[open] >> text=Model: qwen3, stays on this computer.")      # then the usual confirm, naming the model
+    page.locator("dialog[open]").get_by_role("button", name="Create").click()
+    for _ in range(100):                                                                     # the job runs in the background
+        if note.with_name("Week 02.md.bak").exists() and "MY EDIT" not in note.read_text():
+            break
+        page.wait_for_timeout(200)
+    assert len(log.read_text().splitlines()) == 2 and "MY EDIT" not in note.read_text()
+    assert "MY EDIT" in note.with_name("Week 02.md.bak").read_text()                         # the old text is kept
     page.locator(".st-menu .chip", has_text="Open in AI tab").click()
     page.wait_for_selector("#ai-create")
     assert page.locator("#ai-create").get_by_label("Only this week").input_value() == "2"

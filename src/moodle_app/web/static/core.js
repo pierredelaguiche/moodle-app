@@ -131,6 +131,44 @@ async function confirmSend(t) {
   return true;
 }
 
+/* ---------- the folder picker (a browser cannot hand a page a real path, so the server lists folders: /api/fs/dirs) */
+/**
+ * Let the user choose a folder by clicking through folders, or by typing a path and pressing Enter.
+ * Only folder names are shown, never files, and only inside the folders the app may list (your home folder; in Docker
+ * the mounted /study and /projects, named after the folders on your computer they stand for).
+ * @param {{title?: string, start?: string, ok?: string}} o where to start (a path; empty = the top level) and the labels
+ * @returns {Promise<?string>} the chosen folder's full path, or null when cancelled
+ */
+function pickFolder(o = {}) {
+  return new Promise((resolve) => {
+    let cur = null, seq = 0, typed = false;        // seq: only the latest request may draw; typed: a path being typed is not overwritten
+    const where = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'Folder path', placeholder: 'Type a path and press Enter' });
+    const list = h('div', { class: 'pick-list', role: 'listbox', 'aria-label': 'Folders' }), msg = h('div', { class: 'pick-msg muted' }), onHost = h('div', { class: 'pick-msg muted' });
+    const choose = h('button', { class: 'primary', text: o.ok || 'Choose this folder', disabled: true });
+    const up = h('button', { class: 'ghost', text: '↑ Up', disabled: true });
+    async function go(path) {
+      const n = ++seq; typed = false;
+      try {
+        const r = await api('/api/fs/dirs' + (path ? '?path=' + encodeURIComponent(path) : ''));
+        if (n !== seq) return;
+        cur = r.path; if (!typed) where.value = r.path || '';
+        onHost.textContent = r.host ? 'On your computer: ' + r.host : '';           // Docker: the container path alone does not say where this is
+        choose.disabled = !r.path; up.disabled = !r.path;
+        up.onclick = () => go(r.parent || '');
+        clear(list).append(...r.dirs.map((d) => h('button', { class: 'pick-dir', role: 'option', title: d.path, onclick: () => go(d.path) }, icon('folder'), h('span', { text: d.name }))));
+        msg.textContent = r.dirs.length ? (r.truncated ? 'Only the first 1000 folders are shown.' : '') : (r.path ? 'No folders inside. Choose this one, or go up.' : 'No folder can be listed here.');
+      } catch (e) { if (n === seq) msg.textContent = e.message; }
+    }
+    where.addEventListener('input', () => { typed = true; });
+    where.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(where.value.trim()); } });
+    const dlg = h('dialog', { class: 'picker' }, h('h3', { text: o.title || 'Choose a folder' }), h('div', { class: 'row' }, up, where), onHost, list, msg,
+      h('div', { class: 'btns' }, h('button', { text: 'Cancel', onclick: () => dlg.close('no') }), choose));
+    choose.onclick = () => dlg.close('yes');
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(dlg.returnValue === 'yes' ? cur : null); });
+    document.body.append(dlg); dlg.showModal(); go(o.start || '');
+  });
+}
+
 /* ---------- context menu */
 function ctxMenu(x, y, items) {
   closeCtx();

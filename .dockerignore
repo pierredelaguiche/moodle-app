@@ -1,0 +1,23 @@
+# Only the package goes into the image: never secrets, personal data or local environments.
+.env
+.env.*
+!.env.example
+data/
+.git/
+.github/
+.venv/
+venv/
+tests/
+docs/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+*.db
+config.json
+token
+web_token
+.llm_key
+.DS_Store

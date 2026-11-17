@@ -28,11 +28,11 @@ quick start; CI on three systems. Tests use a mock Moodle and mock model servers
 3. Files: remembered allocation rules by pattern, touch drag and drop, arrows between stacked panes.
 4. Study: open in an external editor, LaTeX compile, search across notes, the assistant proposing edits as a diff.
 5. Notes: LaTeX output, more prompt presets.
-6. Packaging: CI (lint, tests, secret scan), pipx/PyPI, Windows path tests. Docker: see B below.
+6. Packaging: CI (lint, tests, secret scan), pipx/PyPI, Windows path tests. Docker: done (README, *Run with Docker*).
 7. Connectors as formal interfaces once a second one exists: another LMS behind `moodle/fetch.py`, a CalDAV/Outlook calendar sink, a local model preset.
 
 ## Later, bigger plans (not started)
-- **Easy install**: Docker (`compose.yaml`, bound to 127.0.0.1, folders mounted), pipx/PyPI, a double-click build per OS.
+- **Easy install**: pipx/PyPI, a double-click build per OS. (Docker is done: `compose.yaml`, see README.)
 - **Faster backend**: profile first (most time is likely network, PDF text and model calls); cache the folder tree, parallel Moodle calls,
   SQLite indexes. Rewrite a part in another language only if profiling shows a CPU-bound hot path.
 - **Comments**: a docstring per module and public function (contract and *why*), JSDoc on shared JS helpers; `ruff` (`D` rules) and ESLint in CI.

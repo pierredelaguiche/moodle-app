@@ -860,3 +860,34 @@ def test_focus_shows_one_folder_on_the_local_side_and_show_all_brings_the_rest_b
     page.locator("#unfocus").click()
     assert right.locator(".frow.rootrow").count() == 1 and right.locator(".frow.dir", has_text="Lectures").count() == 1
     finish(fui)
+
+
+def test_folder_picker_fills_the_study_folder_setting(fui, tmp_path, monkeypatch):
+    target = tmp_path / "Work" / "Uni Lancaster Leipzig"
+    target.mkdir(parents=True)
+    monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", str(tmp_path))
+    page = fui.page
+    page.evaluate("location.hash = '#/settings/Folders'")
+    page.wait_for_selector("#set-Folders")
+    page.locator("#set-Folders .set-path button", has_text="Browse…").click()
+    page.wait_for_selector("dialog.picker .pick-dir")
+    assert page.locator("dialog.picker input").input_value() == str(fui.root.resolve())     # it opens at the current study folder
+    page.locator("dialog.picker input").fill(str(tmp_path))                                # a path can be typed too
+    page.keyboard.press("Enter")
+    page.locator("dialog.picker .pick-dir", has_text="Work").click()
+    page.locator("dialog.picker .pick-dir", has_text="Uni Lancaster Leipzig").click()
+    page.wait_for_function("(p) => document.querySelector('dialog.picker input').value === p", arg=str(target.resolve()))
+    page.locator("dialog.picker button", has_text="↑ Up").click()                    # up and down again
+    page.locator("dialog.picker .pick-dir", has_text="Uni Lancaster Leipzig").click()
+    page.wait_for_function("(p) => document.querySelector('dialog.picker input').value === p", arg=str(target.resolve()))
+    page.get_by_role("button", name="Choose this folder").click()
+    page.wait_for_function("(p) => document.querySelector('input[aria-label=\"Study folder\"]').value === p", arg=str(target.resolve()))
+    page.get_by_role("button", name="Save changes").click()
+    page.wait_for_selector(".toast >> text=Saved")
+    assert fui.ctx.settings.dest_root == target.resolve()
+    page.locator("#set-Folders .set-path button", has_text="Browse…").click()        # typing a path outside the roots is refused, with the reason
+    page.wait_for_selector("dialog.picker")
+    page.locator("dialog.picker input").fill("/etc")                                 # typed before the first listing arrives: kept
+    page.keyboard.press("Enter")
+    page.wait_for_selector("dialog.picker .pick-msg >> text=outside the folders")
+    page.get_by_role("button", name="Cancel").click()

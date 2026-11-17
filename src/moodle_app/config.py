@@ -94,6 +94,8 @@ class Settings:
 def load(home: "Path | str | None" = None) -> Settings:
     home = Path(home).expanduser() if home else default_home()
     s = Settings(home=home)
+    if os.environ.get("MOODLE_APP_STUDY"):                  # the container's mounted study folder; a folder chosen in Settings wins
+        s.dest_root = Path(os.environ["MOODLE_APP_STUDY"]).expanduser()
     p = s.config_path
     if p.exists():
         try:
@@ -101,7 +103,7 @@ def load(home: "Path | str | None" = None) -> Settings:
         except ValueError as e:
             raise ConfigError(f"{p} is not valid JSON: {e}")
         s.site_url = (raw.get("site_url") or "").rstrip("/")
-        s.dest_root = Path(raw["dest_root"]).expanduser() if raw.get("dest_root") else None
+        s.dest_root = Path(raw["dest_root"]).expanduser() if raw.get("dest_root") else s.dest_root
         s.exclude_course_ids = {str(x) for x in raw.get("exclude_course_ids", [])}
         s.keywords = raw.get("keywords") or {}
         s.week_folders = {**DEFAULT_WEEK_RULE, **(raw.get("week_folders") or {})}
@@ -250,6 +252,8 @@ def editable(s: Settings) -> dict:
     out = []
     for key, label, kind, group, help_, extra in FIELDS:
         v = _get(raw, key, DEFAULTS.get(key, [] if kind in ("list", "args") else False if kind == "bool" else ""))
+        if key == "dest_root" and not v and os.environ.get("MOODLE_APP_STUDY"):
+            v = os.environ["MOODLE_APP_STUDY"]                  # what the app uses: the container's study folder
         out.append({"key": key, "label": label, "kind": kind, "group": group, "help": help_, "value": v, "table": bool(extra.get("table")),
                     "options": extra.get("options"), "min": extra.get("min"), "max": extra.get("max"), "restart": bool(extra.get("restart"))})
     return {"fields": out, "config_path": str(s.config_path), "home": str(s.home)}
@@ -295,6 +299,9 @@ def _clean(key, kind, extra, v):
             raise ValueError("Time zone: not a known name (try Europe/Zurich)")
     elif key == "dest_root":
         if v and not Path(v).expanduser().is_dir():
+            if os.environ.get("MOODLE_APP_CONTAINER"):          # a Mac/Windows path typed into the Docker version
+                raise ValueError("Study folder: the app runs in Docker and sees your study folder as /study. To use another folder, "
+                                 "set STUDY_DIR in .env to it and run `docker compose up -d`")
             raise ValueError("Study folder: that folder does not exist")
     elif key == "notes.output_dir":
         if not v or "/" in v or v.startswith("."):

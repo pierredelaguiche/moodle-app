@@ -28,6 +28,28 @@ Requires Python 3.9 or newer ([python.org](https://www.python.org/downloads/); o
 
 To install it yourself instead: `python3 -m pip install -e ".[pdf]"` and then `moodle-app serve`.
 
+### Run with Docker
+Needs Docker with Compose 2.24 or newer (Docker Desktop, Colima, or Docker Engine on Linux).
+
+    cp .env.example .env              # set STUDY_DIR to your study folder; optionally a Claude token, see below
+    mkdir -p data/claude data/projects
+    docker compose up -d --build
+    docker compose logs app | grep '?t='     # the page's address with its token; it stays the same, bookmark it
+
+- **Only this computer can open it.** The port is published on `127.0.0.1` only. Inside the container the app listens on all of the container's
+  addresses (`MOODLE_APP_BIND`), because Docker cannot forward to a container's own loopback; the token and Host checks are unchanged.
+- **Data** lives in `./data` (or `DATA_DIR`): `config.json`, the database, tokens, caches, the trash. It is separate from an app you run without
+  Docker, so sign in to Moodle again with the quick start. Your study folder is mounted at `/study` and is the default study folder: inside
+  the container, paths on your computer (`/Users/…`) do not exist. To use another folder, change `STUDY_DIR` in `.env` and run `docker compose up -d`.
+- **Claude** in the container has no browser to sign in. Run `claude setup-token` once on your computer and put the token in `.env` as
+  `CLAUDE_CODE_OAUTH_TOKEN` (your plan), or set `ANTHROPIC_API_KEY` (billed per use, and also used for notes when the provider is *Auto*).
+  `INSTALL_CLAUDE=0` builds without Claude Code.
+- **A model server on this computer** (llama-server, Ollama, LM Studio) is `http://host.docker.internal:<port>/v1` from inside the container. Tick
+  *On this computer* for it in *Settings › Connections*, since the address cannot tell.
+- **Voice** (audio guides): `docker compose --profile voice up -d` adds the Kokoro engine, reachable by the app only.
+- **Not in the container:** *Open in Finder/Explorer* and moving files to the system Trash (deleted files go to `data/trash`).
+- `PORT` changes the port if the app also runs outside Docker; it must be the same inside and outside, which compose does for you.
+
 `serve` opens the app in your browser. On a first run it opens **Help**, whose quick start does the setup in four steps:
 
 1. **Say where things are**: your Moodle address and the study folder (one folder per module).
@@ -184,17 +206,18 @@ until you choose otherwise. Each row has *Test* (one tiny call, no course text).
 Each followed course has one folder, directly inside the study folder or inside a **year folder** (`Y1`, `Year 2`, …). Once the study folder has a year folder,
 a course you follow is offered a folder in its year, taken from the level digit of its module code (CSCI.323 is year 3) or else from when it started; *Follow all* does this
 for every course at once. To nest an existing setup, set the study folder to the folder that holds `Y1`, `Y2`, `Y3`: existing records follow.
-`config.json` in the data folder holds the options; most are editable on the *Settings* page by section, which checks values and keeps any other keys untouched. Fields marked *restart* apply
+*Browse…* next to a folder setting (and in the quick start, and *Add folder* on the Chat page) lists folders to click through, starting at your
+home folder (in Docker: `/study` and `/projects`, named after the folders on your computer they stand for); it shows folder names only. `config.json` in the data folder holds the options; most are editable on the *Settings* page by section, which checks values and keeps any other keys untouched. Fields marked *restart* apply
 the next time the app starts. Course-name keywords (`keywords`) and the less common model options (`env`, `timeout`, `key_env`) are edited in the file.
 
 ## Security
-The web interface binds to 127.0.0.1, needs a random access token, checks the Host header, resolves every path and requires it to be inside the study folder; delete moves exactly one regular file
+The web interface binds to 127.0.0.1 (in Docker: published on 127.0.0.1 only), needs a random access token, checks the Host header, resolves every path and requires it to be inside the study folder; delete moves exactly one regular file
 to the trash and never follows symlinks. Announcement bodies (HTML from teachers) are reduced to plain text. The calendar feed has its own secret key in its URL.
 The Moodle token is stored with mode 0600 and used only for read functions. Treat the data folder like a password store. Report security problems privately.
 
 ## Development
     python3 -m pip install -e ".[test]" && python3 -m pytest      # mock Moodle and mock model servers, no network
-CI (`.github/workflows/ci.yml`) runs the unit tests on Linux, macOS and Windows and the browser tests on Linux. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+CI (`.github/workflows/ci.yml`) runs the unit tests on Linux, macOS and Windows, the browser tests on Linux, and builds the Docker image. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 Browser tests need Playwright (`pip install playwright && playwright install chromium`) and are skipped without it. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layers and
 schema and [docs/ROADMAP.md](docs/ROADMAP.md) for ideas. Maths in the preview uses [KaTeX](https://katex.org) (MIT), bundled under `web/static/katex`.
 

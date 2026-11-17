@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -65,6 +66,10 @@ class LinuxBridge(HostBridge):
 
 
 def get_bridge(home: Path) -> HostBridge:
+    """The bridge for this system. In the container image (MOODLE_APP_CONTAINER set) deleted files go to the data
+    folder's trash, which is a mounted folder: the container's own home would lose them when it is recreated."""
+    if os.environ.get("MOODLE_APP_CONTAINER"):
+        return HostBridge(home / "trash")
     if sys.platform == "darwin":
         return MacBridge(home / "trash")
     if sys.platform.startswith("linux"):

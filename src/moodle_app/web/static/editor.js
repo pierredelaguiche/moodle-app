@@ -458,11 +458,17 @@
    * @param {string} label the button's text, used as the confirm's title
    */
   async function quickJob(body, label) {
-    const plan = await studyApi('/api/ai/plan', { ...body, rels: [] });
+    let plan = await studyApi('/api/ai/plan', { ...body, rels: [] });
     if (plan.error) throw new Error(plan.error);
     if (plan.limit_problem) throw new Error(plan.limit_problem);
-    const jobs = plan.jobs.filter((j) => j.files.length);
-    if (!jobs.length) return toast(`${label}: nothing to write (up to date, edited by you, or no source yet).`);
+    if (!plan.jobs.some((j) => j.runs) && !body.force) {      // up to date or edited by you: offer a rewrite (it keeps a .bak)
+      if (!(await dialog({ title: `Rewrite ${label.toLowerCase()}?`, text: 'Nothing new to write: it is up to date or edited by you. A rewrite keeps the old text as .bak.', ok: 'Rewrite…' }))) return;
+      body = { ...body, force: true };
+      plan = await studyApi('/api/ai/plan', { ...body, rels: [] });
+      if (plan.error) throw new Error(plan.error);
+    }
+    const jobs = plan.jobs.filter((j) => j.runs);          // a study guide reads notes, not files: `runs`, not `files`, says it will be written
+    if (!jobs.length) return toast(`${label}: nothing to write (no source yet).`);
     const tin = jobs.reduce((a, j) => a + j.in_tokens, 0), tout = jobs.reduce((a, j) => a + j.out_tokens, 0);
     const outs = jobs.map((j) => j.out.split('/').pop());
     const ok = await dialog({ title: label + '?', text: `Model: ${plan.targets.map(modelLine).join('; ')}. About ${tin.toLocaleString()} tokens in, up to ${tout.toLocaleString()} out.`,
