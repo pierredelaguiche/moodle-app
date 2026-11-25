@@ -1,6 +1,6 @@
 'use strict';
 /* AI: the page that reaches the LLM (with the Study assistant). One Create panel (notes per week or per category for the
-   whole term, or a study guide; always an editable plan first), Chat with the course (the same backend as the Study
+   whole term, a study guide, or an audio guide: a spoken script, then speech; always a plan and a confirm first), Chat with the course (the same backend as the Study
    assistant, with files you tick as context), and two panels opened from the header: the Library (what was generated,
    deadlines saved from notes) and the Prompts. PDFs are turned into text behind the scenes, once, only when needed.
    Every call that may send text to the model goes through aiApi() below, which marks it with X-Page: ai; the server
@@ -11,11 +11,13 @@
   const ALL = '*';
   const KINDS = [['lectures', 'Lectures'], ['summaries', 'Workshops'], ['code', 'Code'], ['coursework', 'Coursework']];
   const GROUPS = [['week', 'Per week'], ['term', 'Per category (whole term)']];
-  const KIND_LABEL = { lecture_notes: 'Lectures', workshop_summary: 'Workshops', workshop_code: 'Workshop code', coursework_notes: 'Coursework', category_notes: 'Whole term', category_notes_merge: 'Whole term: merge', study_guide: 'Study guide', study_guide_merge: 'Study guide: merge' };
+  const MAKES = [['notes', 'Notes'], ['guide', 'Study guide'], ['audio', 'Audio guide']];
+  const AUDIO_PATHS = { plan: '/api/ai/audio/plan', script: '/api/ai/audio/script', speak: '/api/ai/audio/speak' };
+  const KIND_LABEL = { lecture_notes: 'Lectures', workshop_summary: 'Workshops', workshop_code: 'Workshop code', coursework_notes: 'Coursework', category_notes: 'Whole term', category_notes_merge: 'Whole term: merge', study_guide: 'Study guide', study_guide_merge: 'Study guide: merge', audio_script: 'Audio script' };
   const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('ai.' + k)); localStorage.setItem('ai.' + k, JSON.stringify(v)); } catch (e) {} return null; };
 
   let host = null, S = null, picked = [], mod = '', plan = null, ticked = new Set(), skipped = new Set(), openJobs = new Set(), shutDirs = new Set(), lib = null;
-  let make = store('make') === 'guide' ? 'guide' : 'notes', group = null, week = '', force = false;     // force is never remembered: each rewrite is chosen
+  let make = MAKES.some(([k]) => k === store('make')) ? store('make') : 'notes', group = null, week = '', force = false;     // force is never remembered: each rewrite is chosen
   const on = Object.assign({ lectures: true, summaries: true, code: false, coursework: false }, store('kinds') || {});
   const panels = Object.assign({ library: false, prompts: false }, store('panels') || {});
   const talk = { msgs: [], chosen: new Set(), draft: '', busy: false };          // Chat with the course: kept while the page is open
@@ -71,6 +73,7 @@
   const sumPlan = () => plan ? plan.jobs.filter((j) => ticked.has(j.module + '\0' + j.key)) : [];
   function createCard() {
     const mods = S.modules, cur = mod === ALL || mods.includes(mod) ? mod : mods[0];
+    if (make === 'audio') return audioCard(cur === ALL ? mods[0] : cur);
     const reset = () => { plan = null; draw(); };
     const m = sel([...mods.map((x) => [x, x]), [ALL, scopeLabel(ALL) + ' (all modules)']], cur, (v) => { mod = v; store('mod', v); if (v === ALL) picked = []; reset(); }, 'Module');
     const term = group === 'term';
@@ -166,8 +169,8 @@
     create.onclick = () => busy(create, async () => {
       const j = sumPlan(); if (!j.length) return;
       const t = j.reduce((a, x) => a + x.in_tokens, 0), to = j.reduce((a, x) => a + x.out_tokens, 0);
-      const used = plan.targets.filter((x) => j.some((y) => y.task === x.task)), again = j.filter((x) => x.status !== 'new').length;
-      const ok = await dialog({ title: create.textContent + '?', text: `Model: ${(used.length ? used : plan.targets).map(modelLine).join('; ')}. About ${t.toLocaleString()} tokens in, up to ${to.toLocaleString()} out.${again ? ` Rewrites ${plural(again, 'existing file')}; the old text is kept as .bak.` : ''}${usageHigh(plan.usage)}`, ok: 'Create' });
+      const used = plan.targets.filter((x) => j.some((y) => y.task === x.task) || (x.task === 'vision' && plan.images)), again = j.filter((x) => x.status !== 'new').length;
+      const ok = await dialog({ title: create.textContent + '?', text: `Model: ${(used.length ? used : plan.targets).map(modelLine).join('; ')}.${plan.images ? ` Sends ${plan.images} slide image(s) too.` : ''} About ${t.toLocaleString()} tokens in, up to ${to.toLocaleString()} out.${again ? ` Rewrites ${plural(again, 'existing file')}; the old text is kept as .bak.` : ''}${usageHigh(plan.usage)}`, ok: 'Create' });
       if (!ok) return;
       await Jobs.run(aiApi('/api/ai/notes', body(j.map((x) => ({ module: x.module, key: x.key })))));
       plan = null; clear(out); await refresh(false); if (panels.library) lib = await api('/api/ai/generated', {}); draw();
@@ -181,9 +184,66 @@
     paint();
     return h('section', { class: 'card ai-card', id: 'ai-create' }, h('h2', { text: 'Create' }),
       h('p', { class: 'muted', text: 'Writes under <module>/Notes. Nothing is sent until you press Create.', title: 'Files you edited are never overwritten. Deadlines found in coursework notes go to your Calendar.' }),
-      h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Module' }), m, h('span', { class: 'muted', text: 'Make' }), seg([['notes', 'Notes'], ['guide', 'Study guide']], make, (v) => { make = v; store('make', v); reset(); }, 'Make')),
+      h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Module' }), m, h('span', { class: 'muted', text: 'Make' }), seg(MAKES, make, (v) => { make = v; store('make', v); reset(); }, 'Make')),
       notesOpts, h('div', { class: 'row' }, pv, create, h('label', { class: 'row muted', title: 'Write again even when up to date or edited by you. The old file is kept as .bak.' },
         h('input', { type: 'checkbox', checked: force, 'aria-label': 'Rewrite existing', onchange: (e) => { force = e.target.checked; reset(); } }), 'Rewrite existing')), out);
+  }
+
+  /* ---------- Create › Audio guide: a spoken script (task audio_script), then speech from the local voice. Both steps are visible:
+     the script is a file you can edit before it is spoken. The plan and the confirm are `audioGuide` in core.js. */
+  const au = { module: null, files: [], st: null, plan: null, rel: '', err: '' };
+  const STATUS = { new: 'will be written', refresh: 'out of date: will be rewritten', overwrite: 'will replace yours (kept as .bak)', fresh: 'up to date', kept: 'edited by you: kept' };
+  const isScript = (r) => / - script\.md$/.test(r);
+  const isNote = (r) => /\/Notes\/(?!Audio\/)/.test(r) && /\.md$/i.test(r);
+  async function loadAudio(cur) {
+    au.module = cur; au.err = '';
+    try {
+      const [f, st] = await Promise.all([api('/api/ai/files', { module: cur }), api('/api/ai/audio/state', {})]);
+      au.files = f.files; au.st = st;
+      if (!au.files.includes(au.rel)) au.rel = au.files.find(isNote) || au.files[0] || '';
+    } catch (e) { au.err = e.message; }
+    draw();
+  }
+  const saveVoice = safe(async (changes) => { await api('/api/settings', { changes }); Object.assign(au.st, { voice: changes['tts.voice'] ?? au.st.voice, speed: changes['tts.speed'] ?? au.st.speed, minutes: changes['tts.minutes'] ?? au.st.minutes, lang: changes['tts.lang'] ?? au.st.lang }); au.plan = null; });
+  function audioCard(cur) {
+    const m = sel(S.modules.map((x) => [x, x]), cur, (v) => { mod = v; store('mod', v); au.module = null; au.plan = null; draw(); }, 'Module');
+    const head = [h('h2', { text: 'Create' }), h('p', { class: 'muted', text: 'A spoken script, then speech. Both are saved under <module>/Notes/Audio.', title: 'Edit the script before it is spoken: an edited script is never overwritten.' }),
+      h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Module' }), m, h('span', { class: 'muted', text: 'Make' }), seg(MAKES, make, (v) => { make = v; store('make', v); plan = null; draw(); }, 'Make'))];
+    const card = (...x) => h('section', { class: 'card ai-card', id: 'ai-create' }, head, x);
+    if (au.module !== cur) { loadAudio(cur); return card(h('div', { class: 'muted', text: 'Loading…' })); }
+    if (au.err) return card(h('p', { class: 'err', text: au.err }));
+    const st = au.st, out = h('div', { class: 'ai-out' });
+    const grp = (label, list) => (list.length ? h('optgroup', { label }, list.map((r) => h('option', { value: r, text: r.slice(cur.length + 1), selected: r === au.rel }))) : null);
+    const src = h('select', { 'aria-label': 'Source', onchange: (e) => { au.rel = e.target.value; au.plan = null; draw(); } },
+      grp('Notes and study guides', au.files.filter(isNote).filter((r) => !isScript(r))), grp('Scripts (speak only)', au.files.filter(isScript)), grp('Course files', au.files.filter((r) => !isNote(r) && !isScript(r))));
+    const mins = h('input', { type: 'number', min: 1, max: 60, value: st.minutes, 'aria-label': 'Minutes', title: 'About 1,000 characters of script per minute', onchange: (e) => { st.minutes = +e.target.value; saveVoice({ 'tts.minutes': st.minutes }); } });
+    const voice = h('select', { 'aria-label': 'Voice', onchange: (e) => { const g = st.voices.find((x) => x.voices.includes(e.target.value)); st.voice = e.target.value; saveVoice(g && g.code ? { 'tts.voice': e.target.value, 'tts.lang': g.code } : { 'tts.voice': e.target.value }); } },
+      st.voices.map((g) => h('optgroup', { label: `${g.lang} · ${g.accent}` }, g.voices.map((v) => h('option', { value: v, text: v, selected: v === st.voice })))));
+    const speed = h('input', { type: 'number', min: 0.5, max: 2, step: 0.05, value: st.speed, 'aria-label': 'Speed', onchange: (e) => { st.speed = Math.min(2, Math.max(0.5, +e.target.value || 1)); e.target.value = st.speed; saveVoice({ 'tts.speed': st.speed }); } });
+    const prev = h('button', { text: 'Preview', title: 'One sentence with this voice and speed; nothing is saved' });
+    prev.onclick = () => busy(prev, async () => { const r = await aiApi('/api/ai/tts/check', { preview: true, voice: st.voice, speed: st.speed, lang: st.lang }); await playClip(r.audio, r.fmt); });
+    const pv = h('button', { text: 'Show plan', disabled: !au.rel }), create = h('button', { class: 'primary', text: 'Create audio guide', disabled: !au.rel });
+    const speakBtn = h('button', { text: 'Make audio from script', title: 'Speak the script as it is now (your edits included)', hidden: !(isScript(au.rel) || (au.plan && au.plan.script.status !== 'new')) });
+    const opts = () => ({ paths: AUDIO_PATHS, headers: { 'X-Page': 'ai' }, minutes: st.minutes, voice: st.voice, speed: st.speed, force });
+    const run = (btn, label, o) => busy(btn, async () => {
+      const r = await audioGuide(au.rel, { ...opts(), ...o, onStep: (t) => { if (btn.isConnected) btn.textContent = t; } });
+      btn.textContent = label; au.plan = null;
+      if (!r) return draw();
+      panels.library = true; store('panels', panels); lib = await api('/api/ai/generated', {}); toast('Audio guide ready'); draw(); $('#ai-lib').scrollIntoView({ behavior: 'smooth' });
+    });
+    create.onclick = () => run(create, 'Create audio guide', {});
+    speakBtn.onclick = () => run(speakBtn, 'Make audio from script', { speakOnly: true });
+    pv.onclick = () => busy(pv, async () => { au.plan = await api(AUDIO_PATHS.plan, { rel: au.rel, minutes: st.minutes, force }); draw(); });
+    if (au.plan) {
+      const p = au.plan, sc = p.script, sp = p.speech;
+      out.append(h('div', { class: 'conn-line', text: isScript(au.rel) ? 'Script: this file, spoken as it is.' : `Script: ${STATUS[sc.status] || sc.status}` + (sc.runs ? ` · ${sc.parts} part${sc.parts === 1 ? '' : 's'}, ~${sc.in_tokens.toLocaleString()} tokens in` : '') + (sc.target ? ` · ${modelLine(sc.target)}` : '') }),
+        sc.error ? h('div', { class: 'conn-line err', text: sc.error }) : null,
+        h('div', { class: 'conn-line' + (sp.ok ? '' : ' err'), text: sp.ok ? `Speech: ${sp.text} · ${sp.target.where}` : sp.error }));
+    }
+    return card(h('div', { class: 'row' }, h('span', { class: 'muted', text: 'From' }), src, h('label', { class: 'row muted' }, 'Minutes', mins)),
+      h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Voice' }), voice, h('label', { class: 'row muted' }, 'Speed', speed), prev),
+      h('div', { class: 'row' }, pv, create, speakBtn, h('label', { class: 'row muted', title: 'Write again even when up to date or edited by you. The old file is kept as .bak.' },
+        h('input', { type: 'checkbox', checked: force, 'aria-label': 'Rewrite existing', onchange: (e) => { force = e.target.checked; au.plan = null; draw(); } }), 'Rewrite existing')), out);
   }
 
   /* ---------- Chat with the course: the Study assistant's backend (/api/ai/chat), with the files you tick as context */
@@ -242,10 +302,18 @@
     const rowOf = (f) => h('div', { class: 'row ai-gen' }, h('a', { href: '#/edit/' + encodeURIComponent(f.rel), class: 'grow', text: f.name, title: f.rel }),
       f.state ? h('span', { class: 'badge' + (f.state === 'yours' ? ' b-update' : ''), text: f.state === 'yours' ? 'Edited / yours' : 'Generated' }) : null,
       h('span', { class: 'muted num', text: kb(f.size) + ' · ' + when(f.mtime) }),
-      h('button', { class: 'ghost', text: 'Chat about it', onclick: () => { talk.chosen.add(f.rel); mod = modOf(f.rel); draw(); $('#ai-chat').scrollIntoView({ behavior: 'smooth' }); } }));
+      f.kind === 'audio' ? h('button', { class: 'ghost', text: 'Play', onclick: safe(async (e) => {
+        const row = e.currentTarget.closest('.ai-gen'), open = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains('ai-player');
+        if (open) return row.nextSibling.remove();
+        row.after(h('div', { class: 'ai-player' }, h('audio', { src: await audioUrl(f.rel), controls: true, autoplay: true, title: f.name })));
+      }) }) : null,
+      f.kind !== 'audio' ? h('button', { class: 'ghost', text: f.kind === 'script' ? 'Speak it' : 'Audio guide', title: 'Opens the audio guide form for this file',
+        onclick: () => { make = 'audio'; store('make', 'audio'); mod = modOf(f.rel); au.rel = f.rel; au.module = null; au.plan = null; draw(); $('#ai-create').scrollIntoView({ behavior: 'smooth' }); } }) : null,
+      f.kind !== 'audio' ? h('button', { class: 'ghost', text: 'Chat about it', onclick: () => { talk.chosen.add(f.rel); mod = modOf(f.rel); draw(); $('#ai-chat').scrollIntoView({ behavior: 'smooth' }); } }) : null);
     const part = (title, files) => (files.length ? h('div', {}, h('div', { class: 'muted', text: title }), files.map(rowOf)) : null);
     const body = lib.modules.length ? lib.modules.map((g) => h('div', { class: 'ai-genmod' }, h('h3', { text: g.module }),
-      part('Notes', g.notes.filter((f) => f.kind !== 'guide')), part('Study guides', g.notes.filter((f) => f.kind === 'guide'))))
+      part('Notes', g.notes.filter((f) => f.kind === 'note')), part('Study guides', g.notes.filter((f) => f.kind === 'guide')),
+      part('Audio guides', g.notes.filter((f) => f.kind === 'script' || f.kind === 'audio'))))
       : [h('p', { class: 'muted', text: 'Nothing generated yet.' })];
     const dl = lib.deadlines.length ? h('div', { class: 'ai-genmod' }, h('h3', { text: 'Deadlines from notes (in your Calendar)' }), lib.deadlines.map((d) => h('div', { class: 'row ai-gen' },
       h('span', { class: 'grow', text: d.title }), h('span', { class: 'muted', text: (d.course ? d.course + ' · ' : '') + new Date(d.start_ts * 1000).toLocaleString(undefined, d.all_day ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' }) }),
@@ -278,14 +346,15 @@
   async function refresh(redraw = true) { S = await aiApi('/api/ai/state', {}); if (!S.modules.length) S.modules = ['']; if (!group) group = GROUPS.some(([g]) => g === store('group')) ? store('group') : S.group; if (redraw) draw(); }
 
   /**
-   * Fill the Create panel from a link: `#/ai/create?module=…&make=notes|guide&group=week|term&week=3&kinds=lectures,summaries`
-   * (the Study quick menu's "Open in AI tab"). Unknown values are ignored; nothing is planned or sent.
+   * Fill the Create panel from a link: `#/ai/create?module=…&make=notes|guide|audio&group=week|term&week=3&kinds=lectures,summaries`
+   * (the Study quick menu's "Open in AI tab"; `make=audio&rel=<note>` picks the audio guide's source). Unknown values are ignored; nothing is planned or sent.
    * @param {string} q the part after `create?`
    */
   function prefill(q) {
     const p = new URLSearchParams(q);
     if (p.get('module')) mod = p.get('module');
-    if (['notes', 'guide'].includes(p.get('make'))) make = p.get('make');
+    if (MAKES.some(([k]) => k === p.get('make'))) make = p.get('make');
+    if (p.get('rel')) { au.rel = p.get('rel'); au.module = null; }
     if (GROUPS.some(([g]) => g === p.get('group'))) group = p.get('group');
     week = /^\d{1,2}$/.test(p.get('week') || '') ? p.get('week') : '';
     if (p.get('kinds')) { const ks = p.get('kinds').split(','); KINDS.forEach(([k]) => { on[k] = ks.includes(k); }); }

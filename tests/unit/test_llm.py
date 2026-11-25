@@ -74,6 +74,67 @@ def test_openai_compat_shape_and_local_detection():
     assert llm.OpenAICompatProvider("m", "https://api.example.com/v1", "k").remote
 
 
+def _reply(text="yo", **msg):
+    return (200, {"choices": [{"message": {"content": text, **msg}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+
+
+def test_openai_compat_local_has_no_token_limit_and_asks_for_no_thinking():
+    s = Srv([_reply(), _reply(), _reply(), _reply()])
+    try:
+        llm.OpenAICompatProvider("m", s.url + "/v1").complete("S", "P", 3000)                          # local: no limit, no thinking
+        llm.OpenAICompatProvider("m", s.url + "/v1", local=False).complete("S", "P", 3000)             # hosted: capped, model left alone
+        llm.OpenAICompatProvider("m", s.url + "/v1", local=False, thinking=False).complete("S", "P", 5)
+        llm.OpenAICompatProvider("m", s.url + "/v1", cap_output=True, thinking=True).complete("S", "P", 7)
+    finally:
+        s.close()
+    local, hosted, hosted_off, capped = (b for _, _, b in s.seen)
+    assert "max_tokens" not in local and local["chat_template_kwargs"] == {"enable_thinking": False}
+    assert not {"reasoning_effort", "enable_thinking"} & set(local)                                  # only the documented field is sent
+    assert hosted["max_tokens"] == 3000 and "chat_template_kwargs" not in hosted
+    assert hosted_off["max_tokens"] == 5 and hosted_off["chat_template_kwargs"] == {"enable_thinking": False}
+    assert capped["max_tokens"] == 7 and "chat_template_kwargs" not in capped
+
+
+def test_openai_compat_retries_without_the_no_thinking_fields_on_http_400():
+    s = Srv([(400, {"error": "unknown field enable_thinking"}), _reply("ok"), _reply("again")])
+    try:
+        p = llm.OpenAICompatProvider("m", s.url + "/v1")
+        assert p.complete("S", "P", 10).text == "ok"
+        assert p.complete("S", "P", 10).text == "again"                                               # remembered: not tried a third time
+    finally:
+        s.close()
+    first, second, third = (b for _, _, b in s.seen)
+    assert "chat_template_kwargs" in first and "chat_template_kwargs" not in second and "chat_template_kwargs" not in third
+
+
+def test_openai_compat_says_when_the_model_only_thought():
+    s = Srv([_reply("", reasoning_content="Thinking Process: 1. Analyze..."), _reply("")])
+    try:
+        p = llm.OpenAICompatProvider("m", s.url + "/v1")
+        with pytest.raises(llm.LLMError, match="only its reasoning and no answer.*Turn thinking off"):
+            p.complete("S", "P", 10)
+        with pytest.raises(llm.LLMError, match="^empty answer$"):
+            p.complete("S", "P", 10)
+    finally:
+        s.close()
+
+
+def test_openai_compat_waits_longer_for_a_local_server(monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm, "_post_json", lambda url, headers, body, **kw: seen.append(kw) or _reply("ok")[1])
+    llm.OpenAICompatProvider("m", "http://localhost:1234/v1").complete("S", "P", 5)
+    llm.OpenAICompatProvider("m", "https://api.example.com/v1", "k").complete("S", "P", 5)
+    llm.OpenAICompatProvider("m", "http://localhost:1234/v1", timeout=90).complete("S", "P", 5)
+    assert [k["timeout"] for k in seen] == [3600.0, 300.0, 90.0]
+
+
+def test_make_provider_passes_thinking_and_cap_output(tmp_path):
+    p = llm.make_provider({"provider": "openai_compat", "model": "m", "base_url": "http://localhost:1234/v1", "thinking": True, "cap_output": True}, tmp_path)
+    assert p.thinking is True and p.cap_output is True and not p._no_think()
+    p = llm.make_provider({"provider": "openai_compat", "model": "m", "base_url": "http://localhost:1234/v1"}, tmp_path)
+    assert p.thinking is None and p.cap_output is False and p._no_think()
+
+
 def test_retry_on_429_then_success_and_hard_failure():
     s = Srv([(429, {"error": "slow"}), (200, {"content": [{"type": "text", "text": "ok"}]})])
     try:
@@ -231,7 +292,7 @@ def test_task_config_falls_back_to_the_default_and_a_new_provider_starts_clean()
     assert llm.task_config(cfg, "guide") == {**default, "model": "sonnet"}                                       # same provider, another model
     # another provider: its own keys only (no Claude model name, no Anthropic key file), shared keys kept
     assert llm.task_config(cfg, "audio_script") == {"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "qwen3:14b", "stop_at": 0.7}
-    assert llm.task_config(None, "notes") == {} and set(llm.TASKS) == {"notes", "guide", "audio_script", "chat", "ask"}
+    assert llm.task_config(None, "notes") == {} and set(llm.TASKS) == {"notes", "guide", "audio_script", "chat", "ask", "vision"}
 
 
 def test_make_provider_per_task(tmp_path, monkeypatch):
@@ -306,3 +367,21 @@ def test_a_command_line_is_split_the_same_way_it_is_shown_on_every_system():
     assert config.join_args(["opencode", "run", "{prompt}"], False) == "opencode run {prompt}"       # no quotes where none are needed
     with pytest.raises(ValueError):
         config.split_args('unclosed "quote', windows=False)
+
+
+def test_describe_image_bodies_and_refusals(monkeypatch):
+    import base64
+    from moodle_app.llm import providers as P
+    seen = []
+    monkeypatch.setattr(P, "_post_json", lambda url, headers, body, **kw: seen.append((url, body)) or
+                        ({"choices": [{"message": {"content": "a graph"}, "finish_reason": "stop"}], "usage": {}} if "chat/completions" in url
+                         else {"content": [{"type": "text", "text": "a graph"}], "usage": {}}))
+    png = b"\x89PNGdata"
+    b64 = base64.b64encode(png).decode()
+    assert P.OpenAICompatProvider("m", "http://localhost:1234/v1").describe_image("s", "p", png, 50).text == "a graph"
+    part = seen[-1][1]["messages"][1]["content"][1]
+    assert part == {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}}
+    assert P.ClaudeProvider("m", "k").describe_image("s", "p", png, 50).text == "a graph"
+    assert seen[-1][1]["messages"][0]["content"][0]["source"]["data"] == b64
+    with pytest.raises(P.LLMError, match="cannot read images"):
+        P.CLIProvider(["echo"], "m").describe_image("s", "p", png, 50)

@@ -7,9 +7,13 @@
 All return a Result, with real token counts when the backend reports them and an estimate otherwise. CachedProvider wraps
 one and stores answers on disk keyed by (provider, model, system, prompt, max_tokens), so re-running an unchanged job costs nothing.
 
+Pictures: `describe_image` (OpenAI-compatible and Anthropic API only) sends one image with a prompt, for the `vision` task that reads
+slides whose text is missing or garbled; every other provider refuses with a clear error instead of answering blind.
+
 A model per task: `make_provider(cfg, ..., task=)` reads `llm.tasks.<task>` over the top-level `llm` settings (`task_config`).
 Every provider says where text goes (`remote`, `where`), which is what the confirm before a send shows.
 """
+import base64
 import hashlib
 import json
 import os
@@ -123,6 +127,7 @@ class Provider:
     remote = True
     base_url = ""
     who = ""
+    sees = False                 # True when `describe_image` works (a vision-capable model is still the user's choice)
 
     @property
     def destination(self):
@@ -141,6 +146,12 @@ class Provider:
         """Send one prompt; return a Result or raise LLMError (LLMLimit when a plan limit stops it)."""
         raise NotImplementedError
 
+    def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
+        """Send one prompt with one picture (`image` is the file's bytes); same result as `complete`. Only providers that can
+        take a picture override it: a model that cannot see must say so, never answer from the text alone."""
+        raise LLMError(f"{self.name} cannot read images. Use an OpenAI-compatible server with a vision model, or the Anthropic API, "
+                       "for the vision task (llm.tasks.vision).")
+
     def probe(self):
         """Refresh `limits` with one tiny call (only Claude's own login knows them). Returns the limits or None."""
         return None
@@ -156,6 +167,7 @@ class ClaudeProvider(Provider):
     """Anthropic's Messages API with an API key (billed per use)."""
     name = "claude"
     who = "Anthropic"
+    sees = True
 
     def __init__(self, model, api_key, base_url="https://api.anthropic.com"):
         if not api_key:
@@ -167,6 +179,19 @@ class ClaudeProvider(Provider):
                          {"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
                          {"model": self.model, "max_tokens": max_tokens, "system": system,
                           "messages": [{"role": "user", "content": prompt}]})
+        text = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+        if not text.strip():
+            raise LLMError(f"empty answer (stop_reason={out.get('stop_reason')})")
+        u = out.get("usage") or {}
+        return Result(text, u.get("input_tokens", 0), u.get("output_tokens", 0), out.get("stop_reason") == "max_tokens")
+
+    def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
+        out = _post_json(f"{self.base_url}/v1/messages",
+                         {"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                         {"model": self.model, "max_tokens": max_tokens, "system": system,
+                          "messages": [{"role": "user", "content": [
+                              {"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(image).decode("ascii")}},
+                              {"type": "text", "text": prompt}]}]})
         text = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
         if not text.strip():
             raise LLMError(f"empty answer (stop_reason={out.get('stop_reason')})")
@@ -276,31 +301,85 @@ class OpenAICompatProvider(Provider):
     """Any server with an OpenAI-style /chat/completions endpoint.
 
     `local` says whether the server runs on this computer. None = decide from the address (localhost is local);
-    set it in config when the address cannot tell, e.g. a container name such as http://ollama:11434/v1."""
-    name = "openai_compat"
+    set it in config when the address cannot tell, e.g. a container name such as http://ollama:11434/v1.
 
-    def __init__(self, model, base_url, api_key="", local=None):
+    Three settings follow from that (per task in config: `thinking`, `cap_output`, `timeout`):
+    - `cap_output`: whether `max_tokens` is sent. A local server gets no limit (its context window is the limit), because a reasoning
+      model can spend the whole budget thinking and answer nothing; a hosted API is capped, as it costs money.
+    - `timeout`: seconds to wait for one answer; 300 for a hosted API, 3600 for a local server (a client that hangs up makes the server stop).
+    - `thinking`: False asks the server not to think (`chat_template_kwargs: {"enable_thinking": false}`, as the Qwen3.5 model card
+      describes for vLLM and SGLang); None does that for a local server only; True leaves the model alone. A server that rejects the
+      field (HTTP 400) is asked again without it. LM Studio does not document it for /v1/chat/completions: if it is ignored, switch
+      thinking off in LM Studio's model settings (see `_no_answer`)."""
+    name = "openai_compat"
+    sees = True
+    NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}      # the way the Qwen3.5 model card turns thinking off on an OpenAI-style server
+
+    def __init__(self, model, base_url, api_key="", local=None, thinking=None, cap_output=None, timeout=None):
         if not model or not base_url:
             raise LLMError("openai_compat needs a model and a base_url (e.g. http://localhost:11434/v1 for Ollama).")
         self.model, self.base_url, self.api_key = model, base_url.rstrip("/"), api_key
         self.remote = urlparse(self.base_url).hostname not in ("localhost", "127.0.0.1", "::1") if local is None else not local
+        self.thinking = thinking if isinstance(thinking, bool) else None
+        self.cap_output = self.remote if cap_output is None else bool(cap_output)
+        # seconds to wait for one answer: a hosted API answers in well under 5 minutes, a local model reading a long lecture and
+        # (maybe) thinking can need much more, and a client that gives up makes the server stop generating
+        self.timeout = float(timeout) if timeout else (300.0 if self.remote else 3600.0)
+        self._flags_ok = True
 
-    def complete(self, system, prompt, max_tokens):
+    def _no_think(self):
+        return self._flags_ok and (self.thinking is False or (self.thinking is None and not self.remote))
+
+    def _body(self, messages, max_tokens):
+        body = {"model": self.model, "messages": messages}
+        if self.cap_output:
+            body["max_tokens"] = max_tokens
+        if self._no_think():
+            body.update(self.NO_THINK)
+        return body
+
+    @staticmethod
+    def _no_answer(msg, out, choice):
+        """Why a reply has no text: the model only 'thought' (its reasoning came back, the answer is empty), or it said nothing."""
+        u = out.get("usage") or {}
+        if (msg.get("reasoning_content") or msg.get("reasoning") or "").strip():
+            n = (u.get("completion_tokens_details") or {}).get("reasoning_tokens") or u.get("completion_tokens") or "many"
+            return LLMError(f"the model returned only its reasoning and no answer ({n} tokens spent thinking, finish_reason {choice.get('finish_reason')}). "
+                            "Turn thinking off for this model (LM Studio: the model's Thinking switch, or a prompt template without it) or use a "
+                            "non-thinking model; the app already asks the server for that, and some servers ignore it.")
+        return LLMError("empty answer")
+
+    def _chat(self, messages, max_tokens):
         headers = {"content-type": "application/json"}
         if self.api_key:
             headers["authorization"] = f"Bearer {self.api_key}"
-        out = _post_json(f"{self.base_url}/chat/completions", headers,
-                         {"model": self.model, "max_tokens": max_tokens,
-                          "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
+        url = f"{self.base_url}/chat/completions"
+        try:
+            out = _post_json(url, headers, self._body(messages, max_tokens), timeout=self.timeout)
+        except LLMError as e:
+            if "HTTP 400" not in str(e) or not self._no_think():
+                raise
+            self._flags_ok = False                  # this server does not know the no-thinking fields: ask again without them
+            out = _post_json(url, headers, self._body(messages, max_tokens), timeout=self.timeout)
         try:
             choice = out["choices"][0]
-            text = choice["message"]["content"] or ""
+            msg = choice["message"]
+            text = msg["content"] or ""
         except (KeyError, IndexError, TypeError):
             raise LLMError(f"unexpected response shape: {str(out)[:200]}")
         if not text.strip():
-            raise LLMError("empty answer")
+            raise self._no_answer(msg, out, choice)
         u = out.get("usage") or {}
         return Result(text, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), choice.get("finish_reason") == "length")
+
+    def complete(self, system, prompt, max_tokens):
+        return self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens)
+
+    def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
+        """The picture goes as a data URL in an `image_url` part: what vision models in LM Studio, Ollama and vLLM accept."""
+        url = f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}"
+        return self._chat([{"role": "system", "content": system},
+                           {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": url}}]}], max_tokens)
 
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -381,6 +460,7 @@ class CachedProvider(Provider):
     def __init__(self, inner, cache_dir, read=True):
         self.inner, self.cache_dir, self.read = inner, Path(cache_dir), read
         self.name, self.model, self.remote, self.base_url, self.who = inner.name, inner.model, inner.remote, inner.base_url, inner.who
+        self.sees = inner.sees
 
     @property
     def where(self):
@@ -402,6 +482,9 @@ class CachedProvider(Provider):
 
     def runnable_probe(self):
         return self.inner.runnable_probe()
+
+    def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
+        return self.inner.describe_image(system, prompt, image, max_tokens, mime)       # answers are kept per page by notes/pages.py
 
     def complete(self, system, prompt, max_tokens):
         h = hashlib.sha256(json.dumps([self.name, self.model, system, prompt, max_tokens]).encode()).hexdigest()
@@ -461,9 +544,9 @@ def diagnose(llm_cfg, key_dir):
     return lines
 
 
-TASKS = ("notes", "guide", "audio_script", "chat", "ask")
+TASKS = ("notes", "guide", "audio_script", "chat", "ask", "vision")
 PROVIDERS = ("auto", "claude", "claude_cli", "openai_compat", "cli")
-OWN_KEYS = ("model", "base_url", "command", "local", "key_file", "key_env", "executable", "env", "timeout")     # belong to one provider
+OWN_KEYS = ("model", "base_url", "command", "local", "key_file", "key_env", "executable", "env", "timeout", "thinking", "cap_output")     # belong to one provider
 
 
 def task_config(llm_cfg, task=None):
@@ -500,9 +583,12 @@ def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None, fres
         p = ClaudeCLIProvider(model, cfg.get("executable"), stop_at=float(cfg.get("stop_at", 0.8)), limits=limits)
     elif kind == "openai_compat":
         p = OpenAICompatProvider(cfg.get("model"), cfg.get("base_url"), _read_key(cfg, key_dir, own + ("OPENAI_API_KEY", "LLM_API_KEY")),
-                                 local=cfg.get("local") if isinstance(cfg.get("local"), bool) else None)
+                                 local=cfg.get("local") if isinstance(cfg.get("local"), bool) else None,
+                                 thinking=cfg.get("thinking") if isinstance(cfg.get("thinking"), bool) else None,
+                                 cap_output=cfg.get("cap_output") if isinstance(cfg.get("cap_output"), bool) else None,
+                                 timeout=cfg.get("timeout"))
     elif kind == "cli":
         p = CLIProvider(cfg.get("command"), cfg.get("model") or "", local=bool(cfg.get("local")), timeout=cfg.get("timeout") or 600, env=cfg.get("env"))
     else:
-        raise LLMError(f'Unknown provider "{kind}". Use one of: {", ".join(PROVIDERS)} (see README, AI notes).')
+        raise LLMError(f'Unknown provider "{kind}". Use one of: {", ".join(PROVIDERS)} (see docs/GUIDE.md, Models).')
     return CachedProvider(p, cache_dir, read=not fresh) if cache_dir else p        # fresh: ask again, keep the new answer

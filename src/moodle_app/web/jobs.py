@@ -45,6 +45,13 @@ def progress(done, total):
         j.progress(done, total)
 
 
+def detail(text):
+    """A short line shown next to the current job's progress (what has been made so far, the time left)."""
+    j = current()
+    if j is not None:
+        j.detail = str(text)[:120]
+
+
 def bound(fn):
     """`fn` wrapped so that it runs for the calling thread's job when another thread (a pool worker) executes it."""
     job = current()
@@ -102,7 +109,7 @@ class Job:
         self.id, self.name, self.title, self.priority, self.fn = secrets.token_hex(4), name, title or name, priority, fn
         self.log, self.state, self.error = [], "queued", None
         self.created, self.started, self.finished = time.time(), None, None
-        self.done, self.total = 0, 0
+        self.done, self.total, self.detail = 0, 0, ""
         self._cancel, self._over = threading.Event(), threading.Event()
 
     @property
@@ -130,7 +137,7 @@ class Job:
 
     def info(self):
         return {"id": self.id, "n": getattr(self, "seq", 0), "name": self.name, "title": self.title, "state": self.state, "error": self.error,
-                "done": self.done, "total": self.total, "created": self.created, "started": self.started,
+                "done": self.done, "total": self.total, "detail": self.detail, "created": self.created, "started": self.started,
                 "finished": self.finished, "lines": len(self.log), "last": self.log[-1] if self.log else "",
                 "cancelling": self._cancel.is_set() and self.state == "running"}
 

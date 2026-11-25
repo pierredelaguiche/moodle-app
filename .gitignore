@@ -3,6 +3,7 @@ config.json
 token
 web_token
 .llm_key
+.claude_token
 *.db
 *.db-wal
 *.db-shm

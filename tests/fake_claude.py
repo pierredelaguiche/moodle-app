@@ -1,6 +1,6 @@
 """A stand-in for the `claude` command in -p stream-json mode: prints the same kinds of events, slowly enough to stream.
 
-Writes its arguments, working directory and prompt to $FAKE_CLAUDE_LOG (one JSON line per run) when that is set.
+Writes its arguments, working directory, prompt and whether a Claude token is in its environment (never the token) to $FAKE_CLAUDE_LOG (one JSON line per run) when that is set.
 $FAKE_CLAUDE_MODE: "ok" (default), "fail" (exits 1 with a login message on stderr), "slow" (keeps streaming for ~10 s),
 "lostsession" (fails on --resume, as the real command does for a session it no longer has)."""
 import json
@@ -14,7 +14,7 @@ prompt = sys.stdin.read()
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 if os.environ.get("FAKE_CLAUDE_LOG"):
     with open(os.environ["FAKE_CLAUDE_LOG"], "a") as f:
-        f.write(json.dumps({"args": args, "cwd": os.getcwd(), "prompt": prompt}) + "\n")
+        f.write(json.dumps({"args": args, "cwd": os.getcwd(), "prompt": prompt, "token_set": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))}) + "\n")
 if mode == "fail":
     sys.stderr.write("Invalid API key · Please run /login\n")
     sys.exit(1)

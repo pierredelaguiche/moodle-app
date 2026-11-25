@@ -20,4 +20,5 @@ config.json
 token
 web_token
 .llm_key
+.claude_token
 .DS_Store

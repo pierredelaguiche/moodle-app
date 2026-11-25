@@ -7,7 +7,8 @@
   F.parent = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
   F.base = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
   F.TEXT = new Set(['md', 'markdown', 'txt', 'py', 'tex', 'bib', 'c', 'h', 'cpp', 'hpp', 'java', 'js', 'ts', 'json', 'csv', 'sh', 'sql', 'html', 'css', 'yml', 'yaml', 'toml', 'ini', 'r', 'rs', 'go', 'm', 'hs', 'log']);
-  F.RAW = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp']);
+  F.RAW = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'mp3', 'wav', 'm4a']);
+  F.AUDIO = new Set(['mp3', 'wav', 'm4a']);
   F.ext = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '');
   F.inEditor = (name) => F.TEXT.has(F.ext(name)) || F.RAW.has(F.ext(name));
   F.changed = async () => { await refreshBadges(); if (F.reload) await F.reload(); };
@@ -162,7 +163,7 @@
         } else if (F.TEXT.has(ext)) { const r = await api('/api/file?rel=' + encodeURIComponent(rel)); text = r.text; if (text === undefined) throw new Error(r.note || 'This file cannot be shown as text'); }
         else throw new Error(`${ext ? '.' + ext : 'This type of'} files have no preview here.` + (there ? '' : ' Download it to open it with your own program.'));
         if (my !== seq) return;
-        if (blob) { url = URL.createObjectURL(blob); clear(body).append(ext === 'pdf' ? h('iframe', { src: url, title: name }) : h('img', { src: url, alt: name })); }
+        if (blob) { url = URL.createObjectURL(blob); clear(body).append(ext === 'pdf' ? h('iframe', { src: url, title: name }) : F.AUDIO.has(ext) ? h('audio', { src: url, controls: true, title: name }) : h('img', { src: url, alt: name })); }
         else clear(body).append(h('pre', { class: 'pvtext', text: text.length > 200000 ? text.slice(0, 200000) + '\n… (shortened)' : text }));
       } catch (e) { say(e.message, true); }
     }

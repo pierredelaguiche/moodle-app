@@ -1,7 +1,7 @@
 'use strict';
-/* Chat: Claude Code working in a folder you pick, like the chat panel of an editor. Projects (module folders, the study folder,
-   folders you add) on the left with their conversations; the conversation in the middle; what Claude may do and the model above
-   the message box. Every call says it comes from this page (X-Page: chat); the server refuses /api/chat/* from anywhere else. */
+/* Chat: two engines. Claude Code works in a folder you pick, like the chat panel of an editor; Model chat answers from files you add
+   as context, with the model of the `chat` task. Projects (module folders, the study folder, folders you add) on the left with their
+   conversations; the conversation in the middle; the engine's options above the message box. Every call says it comes from this page (X-Page: chat); the server refuses /api/chat/* from anywhere else. */
 (function () {
   const chatApi = (op, body) => api('/api/chat/' + op, body || {}, { 'X-Page': 'chat' });
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('chat.' + k); localStorage.setItem('chat.' + k, v); } catch (e) {} return null; };
@@ -15,9 +15,12 @@
     stopPoll(); conv = id ? await chatApi('get', { id }) : null; shownV = -1; ls('last.' + project, id || '');
     drawSide(); drawMain(); if (conv && conv.running) poll();
   }
+  /** The engine a new conversation in this project starts with: your choice, else the setting; a folder you added needs Claude Code. */
+  const engineNow = () => { const p = projOf(project), want = ls('engine') || st.engine; return p && p.kind === 'folder' && st.cli ? 'claude_code' : want === 'claude_code' && !st.cli ? 'model' : want; };
+  const engineOf = () => (conv ? conv.engine : engineNow());
   async function newChat() {
     const last = conv || {};
-    conv = await chatApi('create', { project, model: last.model || ls('model') || undefined, mode: last.mode || ls('mode') || 'ask' });
+    conv = await chatApi('create', { project, engine: engineNow(), model: last.model || ls('model') || undefined, mode: last.mode || ls('mode') || 'ask', rels: last.engine === 'model' ? last.rels : undefined });
     shownV = -1; ls('last.' + project, conv.id); await loadList(); drawMain();
     const box = $('.ch-ask textarea', host); if (box) box.focus();
   }
@@ -33,6 +36,7 @@
 
   const send = safe(async () => {
     const box = $('.ch-ask textarea', host); const text = box ? box.value.trim() : ''; if (!text) return;
+    if (engineOf() === 'model' && !(await confirmSend(st.target))) return;          // names the model and where the files and the question go
     if (!conv) await newChat();
     conv = await chatApi('send', { id: conv.id, text }); draft = '';
     const b = $('.ch-ask textarea', host); if (b) b.value = '';
@@ -79,7 +83,10 @@
         h('div', { class: 'row' }, h('button', { class: 'ghost', text: '+ Add folder', title: 'Add a folder from anywhere on this computer as a project', onclick: addFolder }), h('span', { class: 'sp' }),
           p && p.kind === 'folder' ? h('button', { class: 'ghost', text: 'Remove', title: 'Take this folder off the list (nothing is deleted)', onclick: () => removeFolder(p) }) : null),
         h('div', { class: 'ch-path', title: p ? p.path : '', text: p ? (p.path.length > 44 ? '…' + p.path.slice(-43) : p.path) : '' })),
-      h('button', { class: 'primary', id: 'newchat', text: 'New chat', disabled: !project || !st.cli, onclick: safe(newChat) }), list);
+      h('label', { class: 'ch-eng muted' }, 'Engine', h('select', { 'aria-label': 'Engine', title: 'Used by the next new chat. Claude Code works in the folder; Model chat answers from files you add.',
+        onchange: (e) => { ls('engine', e.target.value); conv = null; drawSide(); drawMain(); } },
+        st.engines.map((e) => h('option', { value: e.id, text: e.label, selected: e.id === engineNow(), disabled: e.id === 'claude_code' && !st.cli })))),
+      h('button', { class: 'primary', id: 'newchat', text: 'New chat', disabled: !project || (engineNow() === 'claude_code' && !st.cli), onclick: safe(newChat) }), list);
   }
 
   /* ---------- middle: the conversation */
@@ -94,7 +101,7 @@
     const box = h('div', { class: 'msg ai ch-ai' + (m.error && !m.stopped ? ' err' : '') });
     if (m.note) box.append(h('div', { class: 'faint ch-note', text: m.note }));
     (m.parts || []).forEach((p) => box.append(part(p)));
-    if (last && conv.running && !(m.parts || []).length) box.append(h('div', { class: 'msg wait' }, h('span', { class: 'spin' }), 'Claude is working in ' + ((projOf(conv.project) || {}).name || 'the folder') + '…'));
+    if (last && conv.running && !(m.parts || []).length) box.append(h('div', { class: 'msg wait' }, h('span', { class: 'spin' }), (conv.engine === 'model' ? 'The model is answering…' : 'Claude is working in ' + ((projOf(conv.project) || {}).name || 'the folder') + '…')));
     if (m.error) box.append(h('div', { class: m.stopped ? 'faint' : 'ch-err', text: m.stopped ? 'Stopped.' : m.error }));
     else if (m.stopped) box.append(h('div', { class: 'faint', text: 'Stopped.' }));
     const bits = [m.model, m.tokens ? `${(m.tokens.in || 0).toLocaleString()} in / ${(m.tokens.out || 0).toLocaleString()} out` : '', typeof m.cost === 'number' && m.cost > 0 ? '$' + m.cost.toFixed(4) : ''].filter(Boolean);
@@ -110,8 +117,11 @@
     if (!conv || !conv.messages.length) {
       const p = projOf(project);
       th.append(h('div', { class: 'ch-hello' }, h('b', { text: p ? 'Chat about ' + p.name : 'Pick a project' }),
-        h('p', { class: 'muted', text: 'Claude Code reads this folder to answer. Choose below what else it may do.' }),
-        !st.cli ? h('p', { class: 'ch-err', text: 'Claude Code was not found. Run `claude` once in Terminal to sign in, or set llm.executable in config.json.' }) : null));
+        engineOf() === 'model'
+          ? [h('p', { class: 'muted', text: 'Add files as context, then ask. Only those files and your messages go to the model.' }),
+             st.suggest_claude && st.cli ? h('p', { class: 'muted' }, 'Use Claude Code? It can work inside your project folders. ', h('button', { class: 'ghost', text: 'Switch', onclick: () => { ls('engine', 'claude_code'); conv = null; drawSide(); drawMain(); } })) : null]
+          : [h('p', { class: 'muted', text: 'Claude Code reads this folder to answer. Choose below what else it may do.' }),
+             !st.cli ? h('p', { class: 'ch-err', text: 'Claude Code was not found. Run `claude` once in Terminal, set a token in Settings, or use Model chat.' }) : null]));
     } else conv.messages.forEach((m, i) => { const el = message(m, i === conv.messages.length - 1); $$('details', el).forEach((d, j) => { d.dataset.k = i + ':' + j; if (open.has(d.dataset.k)) d.open = true; }); th.append(el); });
     shownV = conv ? conv.v : -1;
     const t = $('.ch-bar h1', host); if (t) t.textContent = conv && conv.title ? conv.title : 'Chat';
@@ -120,7 +130,8 @@
   function drawAsk() {
     const el = host && $('.ch-ask', host); if (!el) return;
     const running = !!(conv && conv.running), old = $('textarea', el), val = old ? old.value : draft;
-    const box = h('textarea', { rows: 3, placeholder: st.cli ? 'Ask Claude about this project…  (Enter sends, Shift+Enter: new line)' : 'Claude Code is not available', 'aria-label': 'Message to Claude', disabled: !st.cli || !project });
+    const eng = engineOf(), usable = project && (eng === 'model' || st.cli);
+    const box = h('textarea', { rows: 3, placeholder: eng === 'model' ? 'Ask about the files you added…  (Enter sends, Shift+Enter: new line)' : st.cli ? 'Ask Claude about this project…  (Enter sends, Shift+Enter: new line)' : 'Claude Code is not available', 'aria-label': 'Message', disabled: !usable });
     box.value = val; box.addEventListener('input', () => { draft = box.value; });
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!running) send(); } });
     const cur = conv || { model: ls('model') || st.model, mode: ls('mode') || 'ask' };
@@ -129,20 +140,41 @@
     const modeSel = h('select', { 'aria-label': 'What Claude may do', disabled: running, onchange: (e) => set('mode', e.target.value), title: 'What Claude may do in the folder. Anything else is refused: a background run cannot ask you.' }, st.modes.map((m) => h('option', { value: m.id, text: m.label, selected: m.id === cur.mode })));
     const modelSel = h('select', { 'aria-label': 'Model', disabled: running, onchange: (e) => set('model', e.target.value) }, models.map((m) => h('option', { value: m, text: m, selected: m === cur.model })));
     const p = projOf(project);
+    const n = conv ? conv.rels.length : 0;
+    const ctxBtn = h('button', { text: n ? `Context: ${n} file${n === 1 ? '' : 's'}` : 'Add context…', title: 'The files whose text is sent with each message', disabled: running || !conv && !project, onclick: safe(async () => { if (!conv) await newChat(); const r = await pickContext(projOf(conv.project), conv.rels); if (r) { conv = await chatApi('update', { id: conv.id, rels: r }); drawAsk(); } }) });
     clear(el).append(
-      h('div', { class: 'ch-opts' }, modeSel, modelSel, h('span', { class: 'sp' }), h('span', { class: 'faint ch-where', title: p ? p.path : '', text: p ? 'Runs `claude` in ' + p.name : '' })),
-      cur.mode === 'run' ? h('div', { class: 'ch-warn', text: 'Commands run without asking first. Use this only in a folder you have a copy of (git).' }) : null,
-      h('div', { class: 'row ch-send' }, box, running ? h('button', { class: 'danger', text: 'Stop', onclick: stop }) : h('button', { class: 'primary', text: 'Send', disabled: !st.cli || !project, onclick: send })));
+      eng === 'model'
+        ? h('div', { class: 'ch-opts' }, ctxBtn, h('span', { class: 'sp' }), h('span', { class: 'faint ch-where', title: st.target && st.target.to || '', text: 'Answers with ' + modelLine(st.target) }))
+        : h('div', { class: 'ch-opts' }, modeSel, modelSel, h('span', { class: 'sp' }), h('span', { class: 'faint ch-where', title: p ? p.path : '', text: p ? 'Runs `claude` in ' + p.name : '' })),
+      eng !== 'model' && cur.mode === 'run' ? h('div', { class: 'ch-warn', text: 'Commands run without asking first. Use this only in a folder you have a copy of (git).' }) : null,
+      h('div', { class: 'row ch-send' }, box, running ? h('button', { class: 'danger', text: 'Stop', onclick: stop }) : h('button', { class: 'primary', text: 'Send', disabled: !usable, onclick: send })));
     if (document.activeElement === document.body || (old && document.activeElement === old)) box.focus();
   }
   function drawMain() {
     const main = host && $('.ch-main', host); if (!main) return;
     const p = projOf(project);
     clear(main).append(
-      h('div', { class: 'ch-bar' }, h('h1', { text: conv && conv.title ? conv.title : 'Chat' }), h('span', { class: 'faint', text: p ? p.name : '' }), h('span', { class: 'sp' }),
+      h('div', { class: 'ch-bar' }, h('h1', { text: conv && conv.title ? conv.title : 'Chat' }), h('span', { class: 'faint', text: p ? p.name : '' }), conv ? h('span', { class: 'pill', text: (st.engines.find((e) => e.id === conv.engine) || {}).label || '' }) : null, h('span', { class: 'sp' }),
         conv ? h('button', { class: 'ghost', text: 'New chat', onclick: safe(newChat) }) : null),
       h('div', { class: 'ch-thread', 'aria-live': 'polite' }), h('div', { class: 'ch-ask' }));
     drawThread(true); drawAsk();
+  }
+
+  /** Model chat: choose the files whose text is sent as context (up to 20). Lists a module's files; for the study folder, pick the module first. */
+  async function pickContext(p, current) {
+    if (!p || p.kind === 'folder') { toast('Model chat reads files of the study folder. Use Claude Code for a folder you added.', { err: true }); return null; }
+    const chosen = new Set(current), mods = p.kind === 'module' ? [p.name] : (await api('/api/ai/state', {})).modules;
+    let files = [];
+    return new Promise((resolve) => {
+      const list = h('div', { class: 'ch-ctx' }), count = h('span', { class: 'muted' });
+      const sel = h('select', { 'aria-label': 'Module', hidden: mods.length < 2, onchange: () => load(sel.value) }, mods.map((m) => h('option', { value: m, text: m })));
+      const paint = () => { clear(list).append(...files.map((r) => h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: chosen.has(r), onchange: (e) => { e.target.checked ? chosen.add(r) : chosen.delete(r); paint(); } }), r.slice(sel.value.length + 1)))); count.textContent = `${chosen.size} of 20 chosen`; };
+      async function load(m) { try { files = (await api('/api/ai/files', { module: m })).files; } catch (e) { files = []; } paint(); }
+      const dlg = h('dialog', {}, h('h3', { text: 'Context files' }), h('p', { text: 'Their text is sent to the model with every message.' }), sel, list, count,
+        h('div', { class: 'btns' }, h('button', { text: 'Cancel', onclick: () => dlg.close('no') }), h('button', { class: 'primary', text: 'Use these', onclick: () => dlg.close('yes') })));
+      dlg.addEventListener('close', () => { const ok = dlg.returnValue === 'yes'; dlg.remove(); resolve(ok ? [...chosen] : null); });
+      document.body.append(dlg); dlg.showModal(); load(sel.value);
+    });
   }
 
   App.pages.chat = { title: 'Chat', async mount(el, arg) {

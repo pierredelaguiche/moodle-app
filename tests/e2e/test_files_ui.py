@@ -739,7 +739,7 @@ def test_settings_open_on_connections_with_one_card_per_connector(fui):
     page.evaluate("location.hash = '#/settings'")
     page.wait_for_selector(".conn")
     assert page.locator(".set-nav .navitem[aria-current=page]").inner_text().strip() == "Connections"
-    assert page.locator(".conn").evaluate_all("els => els.map(e => e.dataset.id)") == ["moodle", "folder", "model", "calendar"]
+    assert page.locator(".conn").evaluate_all("els => els.map(e => e.dataset.id)") == ["moodle", "folder", "model", "voice", "calendar"]
     moodle = page.locator(".conn[data-id=moodle]")
     assert "Signed in" in moodle.inner_text() and "1 course matched" in moodle.inner_text() and "s-ok" in moodle.get_attribute("class")
     assert str(fui.root) in page.locator(".conn[data-id=folder]").inner_text()

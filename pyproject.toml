@@ -4,17 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moodle-app"
-version = "0.2.0"
+version = "1.0.0b1"
 description = "Local Moodle companion: files, deadlines, announcements and on-request study notes, stored in SQLite."
 readme = "README.md"
 license = {text = "MIT"}
 keywords = ["moodle", "study", "notes", "deadlines"]
-classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License", "Topic :: Education"]
+classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License", "Topic :: Education", "Development Status :: 4 - Beta"]
 requires-python = ">=3.9"
 dependencies = []
 
 [project.optional-dependencies]
 pdf = ["pymupdf"]
+audio = ["kokoro", "soundfile", "numpy"]
 test = ["pytest", "pymupdf"]
 
 [project.scripts]

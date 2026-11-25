@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import prompts
+from . import pages, prompts
 from ..domain.weeks import LEAD_NUM, NAME_WEEK
 from .extract import SOURCE_SUFFIXES, extract, has_text, split_text
 from ..llm.providers import LLMError, LLMLimit, estimate_tokens
@@ -156,6 +156,7 @@ class Plan:
     cfg: dict
     manifest: dict
     root: "Path | None" = None       # the study folder: manifest keys are relative to it (the module's parent when None)
+    pending_pages: dict = field(default_factory=dict)   # PDF -> pages to describe from an image (notes.pages.mode "auto"); empty = nothing to send
 
     def runnable(self):
         return [j for j in self.jobs if j.runs]
@@ -168,8 +169,13 @@ class Plan:
     def out_tokens(self):
         return sum(j.out_tokens for j in self.runnable())
 
+    @property
+    def page_count(self):
+        return sum(len(v) for v in self.pending_pages.values())
+
     def needs_confirm(self):
-        return any(j.kind == "study_guide" for j in self.runnable()) or self.in_tokens > self.cfg["confirm_tokens"]
+        return (any(j.kind == "study_guide" for j in self.runnable()) or self.in_tokens > self.cfg["confirm_tokens"]
+                or bool(self.page_count))                       # pictures of slides leave the computer: always ask
 
 
 # ---------- discovery ----------
@@ -248,9 +254,18 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
     jobs, taken = [], set()
     text_cache = {}
 
+    pending = {}
+    use_pages = pages.enabled(nc)
+
     def text_of(src):
         if src not in text_cache:
-            text_cache[src] = extract(src)
+            raw = extract(src)
+            if use_pages:                                 # weak slides: add descriptions made earlier, remember the rest
+                todo = pages.pending(src, raw, nc)
+                if todo:
+                    pending[src] = todo
+                raw = pages.apply(raw, pages.cached(src))
+            text_cache[src] = raw
         return text_cache[src]
 
     sources = []
@@ -347,7 +362,12 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
     if "study_guide" in what and week is None and only is None and (select is None or job_key("study_guide", "") in select):
         jobs.append(_guide_job(module, out_root, nc, manifest, jobs, force, root))
     jobs.sort(key=lambda j: (KIND_ORDER.index(j.kind), j.week or 0, j.title.lower()))
-    return Plan(module, out_root, jobs, nc, manifest, root)
+    plan = Plan(module, out_root, jobs, nc, manifest, root)
+    for j in plan.runnable():                             # only files a note will really read are described
+        for f in (j.sources or ([j.source] if j.source else [])):
+            if f in pending:
+                plan.pending_pages[f] = pending[f]
+    return plan
 
 
 # ---------- one note per category for the whole term ----------
@@ -492,8 +512,8 @@ def _guide_job(module, out_root, nc, manifest, jobs, force, root):
 
 # ---------- reporting ----------
 def task_of(kind):
-    """The model task a note kind runs as (`llm.tasks.<task>`): the study guide has its own, everything else is 'notes'."""
-    return "guide" if kind == "study_guide" else "notes"
+    """The model task a note kind runs as (`llm.tasks.<task>`): the study guide and slide images (kind "vision") have their own, everything else is 'notes'."""
+    return "guide" if kind == "study_guide" else "vision" if kind == "vision" else "notes"
 
 
 def describe(plan, provider=None, root=None):
@@ -521,6 +541,9 @@ def describe(plan, provider=None, root=None):
                     used.append(p.destination)
             lines.append(f"Sends the text of {len(srcs)} course file(s)" + (" and your generated notes" if any(j.kind == 'study_guide' for j in run) else "")
                          + f" to: {'; '.join(used)}")
+    if plan.page_count:
+        lines.append(f"Slide images: {plan.page_count} page(s) in {len(plan.pending_pages)} file(s) have no readable text; each is sent as a picture"
+                     + (f" to: {vision.destination}." if (vision := (provider("vision") if callable(provider) else None)) is not None else "."))
     return "\n".join(lines)
 
 

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from ..llm.providers import LLMError, LLMLimit, make_provider
-from ..notes import planner
+from ..notes import pages, planner
 from . import usage as usage_service
 
 
@@ -87,6 +87,15 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
             return 1
         log(f"(no LLM configured yet: {e})")
         made.clear()
+    if plan.page_count and not dry_run:
+        try:
+            vp = pick("vision")
+            if not vp.sees:
+                raise LLMError(f"The Slide images model ({vp.model or vp.name}) cannot read pictures. Pick an OpenAI-compatible vision model or the "
+                               "Anthropic API under Settings > Connections, or set notes.pages.mode to off.")
+        except LLMError as e:
+            log(f"{e}\nNothing was sent.")
+            return 1
     log(planner.describe(plan, pick if made else None))
     if not plan.runnable():
         return 0
@@ -99,14 +108,24 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
         return 1
     log(usage_service.cli_line(ctx))
     if plan.needs_confirm() and not yes:
-        why = "includes the study guide" if any(j.kind == "study_guide" for j in plan.runnable()) \
-            else f"is over {plan.cfg['confirm_tokens']:,} input tokens"
+        why = ("includes the study guide" if any(j.kind == "study_guide" for j in plan.runnable())
+               else f"is over {plan.cfg['confirm_tokens']:,} input tokens" if plan.in_tokens > plan.cfg["confirm_tokens"]
+               else f"sends {plan.page_count} slide image(s) to a model")
         if not confirm(f"\nThis run {why}. Send it?", input_fn, interactive):
             log("Cancelled. Nothing was sent. (Use --yes to skip this question, or --what/--week to make it smaller.)")
             return 1
     run_id = ctx.history.start("notes", ctx.ts())
     ctx.conn.commit()
     try:
+        if plan.page_count:                                     # describe weak slides once, then plan again so the notes read the descriptions
+            check = getattr(ctx, "check", None)
+            seen = failed = 0
+            for src, nums in plan.pending_pages.items():
+                d, f = pages.describe_pages(src, nums, pick("vision"), s.notes, log=log, check=check)
+                seen, failed = seen + d, failed + f
+            log(f"Slide images: {seen} described, {failed} failed.")
+            plan = planner.build_plan(module, kinds, week, s.notes, ctx.notes_manifest.all(), force=force, log=log, only=only, select=select,
+                                      week_hint=week_hints(ctx), exclude=exclude, root=ctx.root, group=group)
         totals = planner.execute(plan, pick, ctx.notes_manifest, log=log, force=force, check=getattr(ctx, "check", None))
     except BaseException as e:                                     # cancelled or crashed: what was written is kept, the run is closed
         with ctx.conn:

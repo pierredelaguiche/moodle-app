@@ -276,7 +276,7 @@ def test_quick_menu_plans_one_job_confirms_it_and_opens_what_it_wrote(ui, tmp_pa
     page = ui.page
     goto(ui, "edit/" + quote(f"{MOD}/Lectures/Week 02/02 Trees.txt", safe=""))
     page.wait_for_selector(".st-menu .chip >> text=Notes for week 2")
-    assert page.locator(".st-menu .chip").all_inner_texts() == ["Notes for week 2", "Lectures, all weeks", "Study guide", "+ Module notes", "Open in AI tab ›"]
+    assert page.locator(".st-menu .chip").all_inner_texts() == ["Notes for week 2", "Lectures, all weeks", "Study guide", "Audio guide for this note", "+ Module notes", "Open in AI tab ›"]
     page.locator(".st-menu .chip", has_text="Notes for week 2").click()
     page.wait_for_selector("dialog[open]")
     said = page.locator("dialog[open]").inner_text()

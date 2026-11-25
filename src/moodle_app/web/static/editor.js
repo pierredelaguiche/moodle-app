@@ -75,7 +75,7 @@
     if (docs.has(rel)) return docs.get(rel);
     const r = await api('/api/file?rel=' + encodeURIComponent(rel));
     const d = { rel: r.rel, name: r.name, kind: r.kind, text: r.text || '', orig: r.text || '', sha: r.sha, eol: r.eol || 'lf', lang: r.lang, dirty: false, editable: r.editable, note: r.note, mode: null, wrap: r.lang === 'markdown', savedAt: null, url: null, conflict: false };
-    if (r.kind === 'pdf' || r.kind === 'image') { const resp = await fetch('/api/raw?rel=' + encodeURIComponent(rel), { headers: { 'X-Token': TOKEN } }); if (!resp.ok) throw new Error('Could not load the preview'); d.url = URL.createObjectURL(await resp.blob()); }
+    if (r.kind === 'pdf' || r.kind === 'image' || r.kind === 'audio') { const resp = await fetch('/api/raw?rel=' + encodeURIComponent(rel), { headers: { 'X-Token': TOKEN } }); if (!resp.ok) throw new Error('Could not load the preview'); d.url = URL.createObjectURL(await resp.blob()); }
     docs.set(rel, d); return d;
   }
   /* ---------- the workspace: four sections, each a stack of tabs. A file is open in one section at a time; empty sections take no room. */
@@ -264,7 +264,7 @@
   }
   function status() {
     const el = host && $('.edbar', host); if (!el) return; const d = cur(); clear(el); if (!d) return;
-    if (d.kind !== 'text') { el.append(h('span', { text: d.kind === 'pdf' ? 'PDF' : d.kind === 'image' ? 'Image' : 'Read only' }), h('span', { text: d.rel })); return; }
+    if (d.kind !== 'text') { el.append(h('span', { text: d.kind === 'pdf' ? 'PDF' : d.kind === 'image' ? 'Image' : d.kind === 'audio' ? 'Audio' : 'Read only' }), h('span', { text: d.rel })); return; }
     const ta = refs[focus] && refs[focus].ta; let ln = 1, col = 1; if (ta) { const p = ta.selectionStart, before = d.text.slice(0, p); ln = before.split('\n').length; col = p - before.lastIndexOf('\n'); }
     const words = (d.text.match(/\S+/g) || []).length;
     el.append(h('span', { text: d.rel.split('/').join(' › ') }), ta ? h('span', { text: `Ln ${ln}, Col ${col}` }) : null, h('span', { text: `${words} words` }), h('span', { class: 'sp' }), h('span', { text: d.dirty ? 'Unsaved changes' : d.savedAt ? 'Saved ' + d.savedAt.toLocaleTimeString() : 'Up to date' }));
@@ -293,7 +293,8 @@
       h('button', { class: 'ghost icon arr', 'aria-label': 'Arrange ' + d.name, title: 'Move to another section', onclick: (e) => arrangeMenu(e, rel, i) }, icon('more'))));
     if (d.kind === 'pdf') body.append(h('iframe', { src: d.url, title: d.name }));
     else if (d.kind === 'image') body.append(h('img', { src: d.url, alt: d.name }));
-    else if (d.kind !== 'text') body.append(h('div', { class: 'empty', style: { margin: 'auto' } }, h('b', { text: 'This file cannot be shown here' }), d.note || (d.kind === 'toolarge' ? 'It is larger than 2 MB.' : 'Only text files, PDFs and images open here.')));
+    else if (d.kind === 'audio') body.append(h('audio', { src: d.url, controls: true, title: d.name, style: { margin: 'auto', width: 'min(32rem, 90%)' } }));
+    else if (d.kind !== 'text') body.append(h('div', { class: 'empty', style: { margin: 'auto' } }, h('b', { text: 'This file cannot be shown here' }), d.note || (d.kind === 'toolarge' ? 'It is larger than 2 MB.' : 'Only text files, PDFs, images and audio open here.')));
     else {
       if (mode !== 'preview') {
         const ta = r.ta = h('textarea', { spellcheck: 'false', 'aria-label': 'Editing ' + d.name, wrap: d.wrap ? 'soft' : 'off', style: { 'white-space': d.wrap ? 'pre-wrap' : 'pre' } }); ta.value = d.text;
@@ -479,6 +480,18 @@
     const first = body.module + '/' + jobs[0].out;
     if (moduleFiles().some((f) => f.rel === first)) await show(first, true);
   }
+  /**
+   * The quick menu's audio guide: the same plan, confirm and jobs as the AI tab (`audioGuide` in core.js), for the file in focus,
+   * then the audio opens beside it. A script you edited is kept and only spoken.
+   * @param {string} rel the focused note, study guide, text file or script
+   */
+  async function quickAudio(rel) {
+    const r = await audioGuide(rel, { headers: { 'X-Page': 'study' }, paths: { plan: '/api/ai/audio/plan', script: '/api/ai/audio/script', speak: '/api/ai/audio/speak' } });
+    if (!r) return;
+    tree = App.S.tree = await api('/api/tree'); drawSide();
+    if (r.audio_rel && moduleFiles().some((f) => f.rel === r.audio_rel)) await show(r.audio_rel, true);
+    else if (r.script_rel && moduleFiles().some((f) => f.rel === r.script_rel)) await show(r.script_rel, true);
+  }
   /** The buttons above the assistant, recomputed when the focused file or the module changes. */
   async function quickMenu() {
     const box = host && $('.st-menu', host); if (!box) return;
@@ -495,6 +508,7 @@
       about.week ? run(`Notes for week ${about.week}`, { what: 'lectures,summaries', group: 'week', week: about.week }) : null,
       run(`${cat[1]}, all weeks`, { what: cat[0], group: 'term' }),
       run('Study guide', { what: 'course', group: 'week' }),
+      rel && /\.(md|markdown|txt|pdf)$/i.test(rel) ? h('button', { class: 'chip', text: 'Audio guide for this note', title: 'A spoken script, then speech. Shows the plan, the model and where the text goes first', onclick: safe(() => quickAudio(rel)) }) : null,
       h('button', { class: 'chip', text: '+ Module notes', title: 'Every note of this module as context (cut to fit)', disabled: pins.some((p) => p.module === m),
         onclick: (e) => { e.currentTarget.disabled = true; pins.push({ module: m, label: 'Notes of ' + m.split('/').pop().split(' ')[0] }); quickKey = null; ctxLine(); quickMenu(); } }),     // disabled at once: the redraw waits for /api/ai/week
       h('button', { class: 'chip ghost', text: 'Open in AI tab ›', title: 'The Create panel, filled in for this module and week', onclick: () => go('ai', 'create?' + link) }));

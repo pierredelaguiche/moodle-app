@@ -150,7 +150,7 @@ def test_missing_cli_is_explained(web, monkeypatch):
     monkeypatch.setattr("moodle_app.services.chat.find_claude_cli", lambda: "")
     chat = Chat(web.ctx, web.app.lock)
     assert chat.state()["cli"] == ""
-    c = chat.create(chat.projects()[0]["id"])
+    c = chat.create(chat.projects()[0]["id"], engine="claude_code")
     with pytest.raises(ChatError, match="claude"):
         chat.send(c["id"], "hi")
 

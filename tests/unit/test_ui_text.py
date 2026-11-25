@@ -1,6 +1,6 @@
 """UI text stays short: no long string literals in the page scripts, and card intros fit one line.
 
-Phase 1 of docs/DESIGN_AI.md cut repeated and long text; these checks stop it creeping back. The Help page (guide.js)
+The UI text was cut down once; these checks stop it creeping back. The Help page (guide.js)
 is prose by design and is exempt."""
 import re
 

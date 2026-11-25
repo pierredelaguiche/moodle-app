@@ -53,6 +53,8 @@ class Settings:
     tree_hide: list = field(default_factory=lambda: list(HIDE_DEFAULT))
     llm: dict = field(default_factory=dict)
     notes: dict = field(default_factory=dict)
+    chat: dict = field(default_factory=dict)         # the Chat page: `engine` (auto | claude_code | model)
+    tts: dict = field(default_factory=dict)          # the voice: engine address, voice, speed, language, minutes (see tts/providers.py)
     sync: dict = field(default_factory=lambda: dict(DEFAULT_SYNC))
     timezone: str = "Europe/Berlin"
     open_on_launch: str = "tab"            # tab | window | none (none: just print the address, for a bookmark)
@@ -110,6 +112,8 @@ def load(home: "Path | str | None" = None) -> Settings:
         s.tree_hide = raw.get("tree_hide", s.tree_hide)
         s.llm = raw.get("llm") or {}
         s.notes = raw.get("notes") or {}
+        s.tts = raw.get("tts") or {}
+        s.chat = raw.get("chat") or {}
         s.notes.setdefault("prompts_dir", str(home / "prompts"))          # edit prompts on the AI page; overrides live here
         s.sync = {**DEFAULT_SYNC, **(raw.get("sync") or {})}
         s.timezone = raw.get("timezone", s.timezone)
@@ -184,15 +188,32 @@ FIELDS = [
     ("week_folders.threshold", "Split into week folders from", "int", "Files", "A category with at least this many files gets week folders.", {"min": 1, "max": 50}),
     ("tree_hide", "Hide in Files", "list", "Files", "Folder names the Files page does not show. Names starting with a dot are always hidden.", {}),
     ("llm.stop_at", "Stop at this share of your plan limit", "float", "AI", "0.8 = stop when 80% of the 5-hour or weekly limit is used.", {"min": 0.05, "max": 1}),
+    ("chat.engine", "Chat engine", "choice", "AI", "Claude Code works in your folders; Model chat answers from files you add, with any model.",
+     {"options": [["auto", "Claude Code if found, else Model chat"], ["claude_code", "Claude Code"], ["model", "Model chat"]]}),
     ("notes.output_dir", "Notes folder name", "text", "AI", "Created inside each module.", {}),
     ("notes.group", "Notes are written", "choice", "AI", "What the AI page and `notes` start with; both can choose per run.",
      {"options": [["week", "Per week"], ["term", "Per category (whole term)"]]}),
+    ("notes.pages.mode", "Slides without readable text", "choice", "AI", "Auto: describe such pages with the Slide images model (Settings > Connections) before the notes are written. Asks before sending.",
+     {"options": [["off", "Skip them"], ["auto", "Describe them from a page image"]]}),
+    ("tts.provider", "Engine", "choice", "Voice", "Audio guides: the speech server first (auto), then the in-process engine (`[audio]` extra).",
+     {"options": [["auto", "Auto"], ["container", "Voice server"], ["inprocess", "In this app (`[audio]` extra)"], ["design", "Voice-design server"]]}),
+    ("tts.base_url", "Voice server address", "text", "Voice", "Kokoro-FastAPI in Docker: http://kokoro:8880/v1. Empty uses $TTS_BASE_URL.", {}),
+    ("tts.design_url", "Voice-design server address", "text", "Voice", "Engine: Voice-design server. e.g. mlx_audio.server on this Mac: http://host.docker.internal:8000/v1. Empty uses $TTS_DESIGN_URL.", {}),
+    ("tts.design_model", "Voice-design model", "text", "Voice", "Sent as `model`. Empty: mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16.", {}),
+    ("tts.model", "Voice model", "text", "Voice", "Sent to the server as `model`.", {}),
+    ("tts.format", "Audio file", "choice", "Voice", "MP3 is about a tenth the size of WAV.", {"options": [["mp3", "MP3"], ["wav", "WAV"]]}),
+    ("tts.local", "Server runs on this computer", "bool", "Voice", "Turn on when the address cannot say (a name with dots).", {}),
+    ("tts.voice", "Voice", "text", "Voice", "A voice name such as af_heart or bf_emma; the voice card lists them. With the voice-design engine: a preset (narrator, lecturer, bright) or a description of the voice.", {}),
+    ("tts.speed", "Speed", "float", "Voice", "0.5 to 2.0.", {"min": 0.5, "max": 2.0}),
+    ("tts.lang", "Language", "choice", "Voice", "The script is written in this language.",
+     {"options": [[k, v] for k, v in (("en", "English"), ("es", "Spanish"), ("fr", "French"), ("hi", "Hindi"), ("it", "Italian"), ("ja", "Japanese"), ("pt", "Portuguese"), ("zh", "Chinese"))]}),
+    ("tts.minutes", "Audio guide length (minutes)", "int", "Voice", "About 1,000 characters of script per minute.", {"min": 1, "max": 60}),
 ]
 
 # ---------------------------------------------------------------- a model per task (Settings > Connections > AI model)
 # The same five fields for the default ("llm") and for every task ("llm.tasks.<task>"). They are validated like the
 # fields above but shown as one table, not as an option group (extra["table"]).
-TASK_LABELS = {"notes": "Notes", "guide": "Study guide", "audio_script": "Audio script", "chat": "Chat", "ask": "Ask"}
+TASK_LABELS = {"notes": "Notes", "guide": "Study guide", "audio_script": "Audio script", "chat": "Chat", "ask": "Ask", "vision": "Slide images"}
 PROVIDER_OPTIONS = [["claude_cli", "Claude command (signed-in)"], ["claude", "Anthropic API key"],
                     ["openai_compat", "OpenAI-compatible server"], ["cli", "Any command"]]
 
@@ -243,7 +264,8 @@ def _raw(s: Settings) -> dict:
 
 DEFAULTS = {"open_on_launch": "tab", "port": 8765, "timezone": "Europe/Berlin", "sync.files": True, "sync.deadlines": True,
             "sync.announcements": True, "sync.min_interval_minutes": 15, "sync.parallel_downloads": 4, "sync.submission_status_days": 30,
-            "week_folders.threshold": DEFAULT_WEEK_RULE["threshold"], "tree_hide": HIDE_DEFAULT, "llm.stop_at": 0.8, "notes.output_dir": "Notes", "notes.group": "week"}
+            "week_folders.threshold": DEFAULT_WEEK_RULE["threshold"], "tree_hide": HIDE_DEFAULT, "llm.stop_at": 0.8, "notes.output_dir": "Notes", "notes.group": "week", "notes.pages.mode": "off", "chat.engine": "auto",
+            "tts.provider": "auto", "tts.model": "kokoro", "tts.format": "mp3", "tts.voice": "af_heart", "tts.speed": 1.0, "tts.lang": "en", "tts.minutes": 10}
 
 
 def editable(s: Settings) -> dict:
@@ -271,7 +293,7 @@ def _clean(key, kind, extra, v):
             raise ValueError(f"{_FIELD[key][1]}: needs a number")
         if (extra.get("min") is not None and n < extra["min"]) or (extra.get("max") is not None and n > extra["max"]):
             raise ValueError(f"{_FIELD[key][1]}: between {extra.get('min')} and {extra.get('max')}")
-        return n
+        return round(n, 2) if kind == "float" else n
     if kind == "choice":
         if v not in [o[0] for o in extra["options"]]:
             raise ValueError(f"{_FIELD[key][1]}: not one of the choices")
@@ -343,7 +365,7 @@ def update(s: Settings, changes: dict) -> list:
         except ValueError as e:
             errors.append(str(e))
             continue
-        if (key in ("dest_root", "site_url") or extra.get("table")) and clean in ("", [], False):
+        if (key in ("dest_root", "site_url", "tts.base_url", "tts.design_url", "tts.design_model") or extra.get("table")) and clean in ("", [], False):
             _unset(raw, key)                       # empty = back to the default
         else:
             _set(raw, key, clean)
@@ -360,7 +382,7 @@ def update(s: Settings, changes: dict) -> list:
         raise ValueError("; ".join(errors))
     write_private(s.config_path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     fresh = load(s.home)
-    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "tree_hide", "llm", "notes", "sync", "open_on_launch")}
+    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "tree_hide", "llm", "notes", "sync", "open_on_launch", "tts", "chat")}
     for k, val in live.items():
         setattr(s, k, val)
     s.site_url, s.dest_root, s.timezone = fresh.site_url, fresh.dest_root, fresh.timezone

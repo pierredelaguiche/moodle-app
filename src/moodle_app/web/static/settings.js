@@ -11,7 +11,7 @@
     async mount(el, arg) {
       const host = h('div', { class: 'page set-page' }, h('div', { class: 'empty', text: 'Loading…' }));
       el.append(host);
-      let data, conn, edits = {}, medits = {}, section = arg || 'connections';
+      let data, conn, edits = {}, medits = {}, section = arg || 'connections', voices = null;      // voices: the engine's list (/api/ai/audio/state), loaded when Voice opens
       const isGroup = (s) => !!data && data.fields.some((f) => f.group === s && !f.table);
       const toGroup = (g) => { const el = document.getElementById('set-' + g); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
       const pick = async (s) => { if (s === section) return; if (isGroup(s) && isGroup(section)) { section = s; history.replaceState(null, '', '#/settings/' + encodeURIComponent(s)); $$('.set-nav .navitem', host).forEach((b) => { if (b.dataset.k === s) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); $('.phead .sub', host).textContent = s; return toGroup(s); }
@@ -31,8 +31,17 @@
           const key = c.api_key
             ? h('button', { class: 'danger', text: 'Remove API key', onclick: safe(async () => { if (await dialog({ title: 'Remove the API key?', text: 'The key file is deleted from the data folder. The signed-in claude command is used instead, if there is one.', ok: 'Remove', danger: true })) { await api('/api/setup/key', { key: '' }); toast('Key removed'); reloadConn(); } }) })
             : h('button', { text: 'Add API key…', onclick: safe(async () => { const f = await dialog({ title: 'Anthropic API key', text: 'Stored in a private file in the data folder (owner-only), never in the repository or the config file.', fields: [{ name: 'key', label: 'Key', type: 'password' }], ok: 'Save key' }); if (f && f.key.trim()) { await api('/api/setup/key', { key: f.key.trim() }); toast('Key saved'); reloadConn(); } }) });
-          return [key, h('button', { text: 'More options', title: 'Plan limit and notes folder', onclick: () => pick('AI') })];
+          const tok = c.claude_oauth
+            ? h('button', { class: 'danger', text: 'Remove Claude token', onclick: safe(async () => { if (await dialog({ title: 'Remove the Claude token?', text: 'The token file is deleted from the data folder. A token set in .env stays.', ok: 'Remove', danger: true })) { await api('/api/setup/claude-token', { token: '' }); toast('Token removed'); reloadConn(); } }) })
+            : h('button', { text: 'Claude token…', title: 'For Docker: no browser to sign in with. Run `claude setup-token` on your computer and paste the result.', onclick: safe(async () => { const f = await dialog({ title: 'Claude token', text: 'From `claude setup-token` on your computer. Stored in a private file in the data folder, never in the config file.', fields: [{ name: 'token', label: 'Token', type: 'password' }], ok: 'Save token' }); if (f && f.token.trim()) { await api('/api/setup/claude-token', { token: f.token.trim() }); toast('Token saved'); reloadConn(); } }) });
+          const test = h('button', { text: 'Test Claude Code', disabled: !c.claude_login, title: 'One tiny call (no course text) with the signed-in command or the token; shows the real error if it fails',
+            onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { await api('/api/setup/claude-test', {}, { 'X-Page': 'settings' }); toast('Claude Code works'); } finally { b.disabled = false; } }) });
+          return [key, tok, test, h('button', { text: 'More options', title: 'Plan limit, chat engine and notes folder', onclick: () => pick('AI') })];
         }
+        if (c.id === 'voice') return [
+          h('button', { text: 'Test voice', title: 'Speaks one sentence and measures how fast this computer makes audio. Nothing is saved to your folder.',
+            onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/ai/tts/check', {}, { 'X-Page': 'settings' }); toast(`Works: ${r.voice}, ${r.audio_seconds}s of audio made in ${r.took_seconds}s`); await reloadConn(); } finally { b.disabled = false; } }) }),
+          h('button', { text: 'Voice options', title: 'Engine, voice, speed, language, length', onclick: () => pick('Voice') })];
         if (c.id === 'calendar') { const url = location.origin + c.path; return [h('button', { text: 'Copy feed address', onclick: () => copy(url) }), h('a', { class: 'btnlink', href: c.path, download: 'deadlines.ics', text: 'Download .ics' }), h('button', { text: 'Open Calendar', onclick: () => go('calendar') })]; }
         return [];
       }
@@ -64,7 +73,7 @@
       }
       function connections() {
         const notes = {
-          model: (c) => [c.claude_login ? 'Claude command found on this computer.' : 'Claude command not found.', c.api_key ? 'An API key is stored.' : 'No API key stored.'].join(' '),
+          model: (c) => [c.claude_login ? 'Claude command found on this computer.' : 'Claude command not found.', c.api_key ? 'An API key is stored.' : 'No API key stored.', c.claude_oauth ? 'A Claude token is set.' : ''].filter(Boolean).join(' '),
           calendar: () => 'Apple Calendar: subscribe under “On My Mac” or import the .ics file (iCloud cannot reach this computer).',
         };
         return [h('p', { class: 'muted', text: 'Only Moodle and the study folder are needed; the model and the calendar feed are optional.' }),
@@ -119,18 +128,31 @@
           try { const r = await api('/api/settings', { changes: edits }); data = r; toast(r.restart.length ? 'Saved. Restart the app for: ' + r.restart.map((k) => data.fields.find((f) => f.key === k).label).join(', ') : 'Saved'); edits = {}; conn = await api('/api/connections'); draw(); }
           catch (e) { toast(e.message, { err: true }); dirty(); }
         };
-        return [...groups.map((group) => h('section', { class: 'card set-card', id: 'set-' + group, dataset: { group } }, h('h2', { text: group }), data.fields.filter((f) => f.group === group).map((f) => {
-          let inp;
-          if (f.kind === 'choice') inp = h('select', {}, f.options.map(([v, t]) => h('option', { value: v, text: t, selected: v === (f.value || '') })));
+        const inputs = {};
+        if (groups.includes('Voice') && section === 'Voice' && !voices) { voices = { voices: [] }; api('/api/ai/audio/state', {}).then((v) => { voices = v; draw(); }).catch(() => {}); }
+        const vc = conn.items.find((c) => c.id === 'voice');                               // the Voice card's state, shown on top of its settings
+        const SPLIT = { Voice: [['Voice engine', ['tts.provider', 'tts.base_url', 'tts.model', 'tts.local']], ['Voice and length', ['tts.voice', 'tts.speed', 'tts.lang', 'tts.format', 'tts.minutes']]] };
+        const parts = (group) => (SPLIT[group] || [[group, null]]).map(([title, keys], i) => [title, keys, i]);
+        return [...groups.map((group) => h('div', { id: 'set-' + group, class: 'set-group', dataset: { group } }, parts(group).map(([title, keys, i]) => h('section', { class: 'card set-card', dataset: { group } }, h('h2', { text: title }),
+          group === 'Voice' && i === 0 && vc ? h('div', { class: 'set-status' }, h('span', { class: 'pill' + (vc.state === 'ok' ? '' : ' hot'), text: vc.summary }), h('span', { class: 'muted', text: vc.state === 'ok' ? vc.detail[0] || '' : 'Run docker compose --profile voice up -d, or install the [audio] extra.', title: vc.detail[0] || null })) : null,
+          data.fields.filter((f) => f.group === group && (!keys || keys.includes(f.key))).map((f) => {
+          let inp, extra = null;
+          if (f.key === 'tts.voice' && voices && voices.voices.length) {                    // the engine's own list, by language and accent
+            inp = h('select', {}, voices.voices.map((g) => h('optgroup', { label: `${g.lang} · ${g.accent}` }, g.voices.map((v) => h('option', { value: v, text: v, selected: v === f.value })))));
+            if (!voices.voices.some((g) => g.voices.includes(f.value))) inp.prepend(h('option', { value: f.value, text: f.value, selected: true }));
+            inp.addEventListener('change', () => { const g = voices.voices.find((x) => x.voices.includes(inp.value)); const l = inputs['tts.lang']; if (g && g.code && l && l.value !== g.code) { l.value = g.code; l.dispatchEvent(new Event('input')); } });   // the script follows the voice's language
+          } else if (f.kind === 'choice') inp = h('select', {}, f.options.map(([v, t]) => h('option', { value: v, text: t, selected: v === (f.value || '') })));
           else if (f.kind === 'bool') inp = h('input', { type: 'checkbox', checked: !!f.value });
           else if (f.kind === 'list') inp = h('textarea', { rows: 2, value: (f.value || []).join('\n') });
           else inp = h('input', { type: f.kind === 'int' || f.kind === 'float' ? 'number' : 'text', value: f.value ?? '', step: f.kind === 'float' ? '0.05' : '1', min: f.min ?? undefined, max: f.max ?? undefined });
-          inp.setAttribute('aria-label', f.label);
-          const browse = f.kind === 'path' ? h('button', { text: 'Browse…', onclick: safe(async (e) => { e.preventDefault(); const p = await pickFolder({ title: f.label, start: inp.value }); if (p) { inp.value = p; inp.dispatchEvent(new Event('input')); } }) }) : null;
+          inp.setAttribute('aria-label', f.label); inputs[f.key] = inp;
+          if (f.key === 'tts.voice') extra = h('button', { text: 'Preview', title: 'One sentence with this voice and speed; nothing is saved',
+            onclick: safe(async (e) => { e.preventDefault(); const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/ai/tts/check', { preview: true, voice: inp.value, speed: +(inputs['tts.speed'] || {}).value || undefined, lang: (inputs['tts.lang'] || {}).value }, { 'X-Page': 'settings' }); await playClip(r.audio, r.fmt); } finally { b.disabled = false; } }) });
+          const browse = extra || (f.kind === 'path' ? h('button', { text: 'Browse…', onclick: safe(async (e) => { e.preventDefault(); const p = await pickFolder({ title: f.label, start: inp.value }); if (p) { inp.value = p; inp.dispatchEvent(new Event('input')); } }) }) : null);
           inp.addEventListener('input', () => { const v = read(f, inp); if (same(v, f.kind === 'list' ? f.value || [] : f.value ?? (f.kind === 'bool' ? false : ''))) delete edits[f.key]; else edits[f.key] = v; dirty(); });
           return h('label', { class: 'set-row' }, h('span', { class: 'set-label' }, f.label, f.restart ? h('span', { class: 'stt', title: 'Takes effect the next time the app starts', text: 'restart' }) : null),
             browse ? h('div', { class: 'row set-path' }, inp, browse) : inp, f.help ? h('span', { class: 'muted set-help', text: f.help }) : null);
-        }))), h('div', { class: 'row set-save' }, save, msg)];
+        }))))), h('div', { class: 'row set-save' }, save, msg)];
       }
       const appearance = () => [h('section', { class: 'card set-card' },
         h('label', { class: 'set-row' }, h('span', { class: 'set-label', text: 'Theme' }),

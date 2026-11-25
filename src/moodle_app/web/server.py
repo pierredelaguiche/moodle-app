@@ -28,7 +28,7 @@ from .app import App  # noqa: F401  (the backend; re-exported for callers and te
 
 STATIC = Path(__file__).parent / "static"
 # scripts and styles only from this server; no inline script; previews are blob: URLs made by the page itself
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; "
        "frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
@@ -39,10 +39,15 @@ class Handler(BaseHTTPRequestHandler):
     # no other page file contains these paths (a unit test checks both). The AI page may use all of them; the Study page
     # its assistant and its quick menu (plan + write one job); Settings only the Test button (one tiny call, no course text).
     LLM_ALLOW = {"/api/ai/check": {"ai", "settings"}, "/api/ai/plan": {"ai", "study"}, "/api/ai/notes": {"ai", "study"},
-                 "/api/ai/ask": {"ai"}, "/api/ai/chat": {"ai", "study"}}
+                 "/api/ai/ask": {"ai"}, "/api/ai/chat": {"ai", "study"},
+                 # audio guides: the script goes to the audio_script model, then to the speech engine; Settings may only test the voice
+                 "/api/ai/audio/script": {"ai", "study"}, "/api/ai/audio/speak": {"ai", "study"}, "/api/ai/tts/check": {"ai", "settings"},
+                 # Settings: store the Claude token, and one tiny `claude -p` call to test the sign-in (no course text)
+                 "/api/setup/claude-test": {"settings"}}
     LLM_PATHS = set(LLM_ALLOW)
-    # the Chat page runs Claude Code in a folder; every /api/chat/* call must say it comes from that page (X-Page: chat),
-    # and no other page file names these paths (a unit test checks)
+    # the Chat page runs Claude Code in a folder, or the Model chat engine (the chat task's model, with files you add as context); every
+    # /api/chat/* call must say it comes from that page (X-Page: chat), and no other page file names these paths (a unit test checks).
+    # The page confirms the model and where the text goes before a Model chat send (`confirmSend`)
     CHAT_PREFIX = "/api/chat/"
 
     def log_message(self, *a):
@@ -161,9 +166,9 @@ class Handler(BaseHTTPRequestHandler):
         if op == "get":
             return self._send(200, c.get(cid))
         if op == "create":
-            return self._send(200, c.create(str(body.get("project", "")), body.get("model"), body.get("mode") or "ask"))
+            return self._send(200, c.create(str(body.get("project", "")), body.get("model"), body.get("mode") or "ask", body.get("engine"), body.get("rels")))
         if op == "update":
-            return self._send(200, c.update(cid, body.get("model"), body.get("mode"), body.get("title")))
+            return self._send(200, c.update(cid, body.get("model"), body.get("mode"), body.get("title"), body.get("rels")))
         if op == "delete":
             return self._send(200, c.delete(cid))
         if op == "send":
@@ -230,6 +235,10 @@ class Handler(BaseHTTPRequestHandler):
                 r = a.setup.finish(body.get("pasted", ""))
                 a.start("refresh", a.refresh)
                 return self._send(200, r)
+            elif path == "/api/setup/claude-token":
+                return self._send(200, a.setup.save_claude_token(body["token"]) if body.get("token") else a.setup.remove_claude_token())
+            elif path == "/api/setup/claude-test":
+                return self._send(200, a.chat.test_claude())
             elif path == "/api/setup/key":
                 return self._send(200, a.setup.save_api_key(body.get("key", "")) if body.get("key") else a.setup.remove_api_key())
             elif path == "/api/settings":
@@ -251,6 +260,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, a.ai.plan(body.get("module", ""), body.get("what"), body.get("week"), list(body.get("rels", [])), bool(body.get("force")), body.get("exclude"), body.get("group") or None))
             elif path == "/api/ai/notes":
                 j = a.start("notes", a.ai.notes_job(body.get("module", ""), body.get("what"), body.get("week"), list(body.get("rels", [])), bool(body.get("force")), body.get("select"), body.get("exclude"), body.get("group") or None))
+            elif path == "/api/ai/audio/plan":                   # the confirm's numbers: reads files and config, calls no model, speaks nothing
+                return self._send(200, a.ai.audio.plan(str(body.get("rel", "")), body.get("minutes"), bool(body.get("force"))))
+            elif path == "/api/ai/audio/state":                  # the voice and its list of voices (asks the engine for names only)
+                return self._send(200, a.ai.audio.state())
+            elif path == "/api/ai/audio/script":
+                j = a.start("audio", a.ai.audio.script_job(str(body.get("rel", "")), body.get("minutes"), bool(body.get("force"))), "Writing audio script")
+            elif path == "/api/ai/audio/speak":
+                j = a.start("audio", a.ai.audio.speak_job(str(body.get("rel", "")), bool(body.get("force")), voice=body.get("voice"), speed=body.get("speed")), "Making audio")
+            elif path == "/api/ai/tts/check":
+                return self._send(200, a.ai.audio.check(bool(body.get("preview")), body.get("voice"), body.get("speed"), body.get("lang")))
             elif path == "/api/ai/chat":
                 return self._send(200, a.ai.chat(body.get("messages"), list(body.get("rels") or []), list(body.get("snippets") or []), list(body.get("modules") or [])))
             elif path == "/api/ai/ask":

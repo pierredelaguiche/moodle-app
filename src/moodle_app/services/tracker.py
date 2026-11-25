@@ -24,8 +24,8 @@ def notes_by_source(ctx, module):
     if not out_dir.is_dir():
         return found
     for f in out_dir.rglob("*"):
-        if not f.is_file() or f.suffix not in (".md", ".py") or f.name.startswith("."):
-            continue
+        if not f.is_file() or f.suffix not in (".md", ".py") or f.name.startswith(".") or "Audio" in f.relative_to(out_dir).parts:
+            continue                                         # an audio script names a note as its source: it is not a note of a course file
         try:
             head = f.read_text(encoding="utf-8", errors="replace")[:600]
         except OSError:

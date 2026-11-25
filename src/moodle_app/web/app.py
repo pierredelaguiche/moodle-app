@@ -41,13 +41,13 @@ class App:
         self.layout = Layout(ctx)
         self._editor = None
         ctx.log = self._log
-        ctx.check, ctx.progress = jobs.check, jobs.progress      # services stop at safe points and report how far they are
+        ctx.check, ctx.progress, ctx.detail = jobs.check, jobs.progress, jobs.detail      # services stop at safe points and report how far they are
 
     def _log(self, msg):
         print(msg)                               # inside a job this lands in the job log; otherwise on the terminal
 
     # ---------- jobs (see jobs.py: queued, cancellable, ordered) ----------
-    TITLES = {"refresh": "Checking Moodle", "download": "Downloading", "notes": "Writing notes"}
+    TITLES = {"refresh": "Checking Moodle", "download": "Downloading", "notes": "Writing notes", "audio": "Audio guide"}
 
     def start(self, name, fn, title=None):
         """Queue a long action and return its Job at once. Checks of Moodle are background work: they wait behind what you
@@ -192,7 +192,7 @@ class App:
     def chat(self):
         from ..services.chat import Chat
         if getattr(self, "_chat", None) is None:
-            self._chat = Chat(self.x, self.lock)
+            self._chat = Chat(self.x, self.lock, ai=self.ai)
         return self._chat
 
     # ---------- sync actions that finish immediately ----------
@@ -471,7 +471,21 @@ class App:
         except LLMError as e:
             llm = ("off", "Not connected (optional)", [str(e)])
         items.append({"id": "model", "role": "Notes and assistant", "name": "AI model", "state": llm[0], "summary": llm[1], "detail": llm[2],
-                      "api_key": st["api_key"], "claude_login": st["claude_login"], "provider": st["provider"], "tasks": self.model_rows()})
+                      "api_key": st["api_key"], "claude_login": st["claude_login"], "claude_oauth": st["claude_token"], "provider": st["provider"], "tasks": self.model_rows()})
+        try:
+            from ..tts import providers as tts
+            e = tts.make_engine(self.x.settings.tts)
+            fac, measured = self.ai.audio.factor(e)
+            reach = None
+            try:
+                e.voices()                                           # a quick call: is the engine there now?
+            except tts.TTSError as err:
+                reach = str(err)
+            voice = ("warn" if reach else "ok", "Not reachable" if reach else "Ready", ([reach] if reach else []) + [e.destination, f"Voice {self.ai.audio.cfg()['voice']}, speed {self.ai.audio.cfg()['speed']}"]
+                     + ([f"Speed: {fac:.2f} s per second of audio"] if measured else ["Speed not measured yet: press Test voice"]))
+        except tts.TTSError as e:
+            voice = ("off", "Not set up (optional)", [str(e)])
+        items.append({"id": "voice", "role": "Audio guides", "name": "Voice", "state": voice[0], "summary": voice[1], "detail": voice[2]})
         items.append({"id": "calendar", "role": "Calendar", "name": "Calendar feed", "state": "ok", "summary": "Available while the app runs",
                       "detail": ["Deadlines and your own events as an iCalendar feed."], "path": f"/calendar.ics?k={self.ics_key()}"})
         return {"items": items, "home": str(s.home), "config_path": str(s.config_path)}

@@ -12,10 +12,19 @@ from ..moodle.client import Moodle
 
 class Setup:
     KEY_FILE = ".llm_key"
+    TOKEN_FILE = ".claude_token"                 # a `claude setup-token` token, owner-only; passed to `claude` as CLAUDE_CODE_OAUTH_TOKEN
 
     def __init__(self, ctx, lock):
         self.x, self.lock = ctx, lock
         self._pending = None                     # (site, passport) of the login link that was handed out
+        self._env_token = bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))      # set outside the app: never changed or removed by it
+        self._load_claude_token()
+
+    def _load_claude_token(self):
+        """Put the stored Claude token in this process's environment so every `claude` run it starts (chat, notes) signs in with it."""
+        f = self.x.settings.home / self.TOKEN_FILE
+        if not self._env_token and f.is_file():
+            os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = f.read_text(encoding="utf-8").strip()
 
     def _has_token(self):
         s = self.x.settings
@@ -26,7 +35,7 @@ class Setup:
         site, root_ok = bool(s.site_url), bool(s.dest_root and Path(s.dest_root).is_dir())
         key = providers._read_key(s.llm, s.home, ("ANTHROPIC_API_KEY", "LLM_API_KEY"))
         return {"site_url": s.site_url, "dest_root": str(s.dest_root or ""), "root_ok": root_ok, "site": site, "token": self._has_token(),
-                "connected": self.x.moodle is not None, "claude_login": bool(providers.find_claude_cli()), "api_key": bool(key),
+                "connected": self.x.moodle is not None, "claude_login": bool(providers.find_claude_cli()), "api_key": bool(key), "claude_token": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")),
                 "provider": s.llm.get("provider") or "auto", "complete": site and root_ok and self._has_token(), "home": str(s.home)}
 
     def _live(self):
@@ -87,4 +96,23 @@ class Setup:
         if p.exists():
             p.unlink()
         config.update(self.x.settings, {"llm.provider": ""})
+        return self.status()
+
+    def save_claude_token(self, token):
+        """Store the token `claude setup-token` printed (the container has no browser to sign in with). It is never logged or returned."""
+        token = (token or "").strip()
+        if len(token) < 20 or any(c.isspace() for c in token):
+            raise ValueError("That does not look like a Claude token (run `claude setup-token` on your computer).")
+        if self._env_token:
+            raise ValueError("CLAUDE_CODE_OAUTH_TOKEN is set in the environment (.env); change it there.")
+        config.write_private(self.x.settings.home / self.TOKEN_FILE, token + "\n")
+        os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        return self.status()
+
+    def remove_claude_token(self):
+        p = self.x.settings.home / self.TOKEN_FILE
+        if p.exists():
+            p.unlink()
+        if not self._env_token:
+            os.environ.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
         return self.status()

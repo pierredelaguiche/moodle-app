@@ -15,7 +15,8 @@ from pathlib import Path
 TEXT_SUFFIXES = {".md", ".markdown", ".txt", ".py", ".tex", ".bib", ".c", ".h", ".cpp", ".hpp", ".java", ".js", ".ts", ".json", ".csv",
                  ".sh", ".sql", ".html", ".css", ".yml", ".yaml", ".toml", ".ini", ".r", ".rs", ".go", ".m", ".hs", ".log"}
 RAW_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-             ".webp": "image/webp"}
+             ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4"}
+AUDIO = {".mp3", ".wav", ".m4a"}
 MAX_BYTES = 2_000_000
 KEEP_BACKUPS = 10
 LANG = {".md": "markdown", ".markdown": "markdown", ".py": "python", ".tex": "latex", ".c": "c", ".h": "c", ".json": "json", ".sh": "shell"}
@@ -65,7 +66,7 @@ class Editor:
         st = p.stat()
         base = {"rel": self.rel(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime, "suffix": suf}
         if suf in RAW_TYPES:
-            return {**base, "kind": "pdf" if suf == ".pdf" else "image", "editable": False}
+            return {**base, "kind": "pdf" if suf == ".pdf" else "audio" if suf in AUDIO else "image", "editable": False}
         if suf not in TEXT_SUFFIXES:
             return {**base, "kind": "binary", "editable": False}
         if st.st_size > MAX_BYTES:

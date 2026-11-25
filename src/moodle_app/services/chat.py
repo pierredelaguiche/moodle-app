@@ -11,6 +11,10 @@ What Claude may do is chosen per conversation:
     run    also run shell commands (Bash), without asking first
 Anything else is unavailable (`--tools`) and refused (`--permission-mode dontAsk`): a headless run cannot ask you.
 
+Two engines (`chat.engine`, chosen per conversation when it is created):
+    claude_code   the above: Claude works inside the folder
+    model         a plain chat: the files you add are the context and any provider of `llm` answers (task `chat`, `AI.chat`);
+                  nothing runs on this computer. The page confirms the model and where the text goes before the first message.
 Conversations are saved as JSON under <data dir>/chat/ and survive restarts. Nothing is sent before you press Send.
 """
 from __future__ import annotations
@@ -25,7 +29,7 @@ import threading
 import time
 from pathlib import Path
 
-from ..llm.providers import find_claude_cli, limits_problem, parse_limits, task_config
+from ..llm.providers import LLMError, find_claude_cli, limits_problem, parse_limits, task_config
 from . import usage as usage_service
 
 MODES = {
@@ -33,6 +37,8 @@ MODES = {
     "edit": ("Read and edit files", "Read,Grep,Glob,Edit,Write"),
     "run": ("Edit files and run commands", "Read,Grep,Glob,Edit,Write,Bash"),
 }
+ENGINES = {"claude_code": "Claude Code", "model": "Model chat"}
+MAX_CONTEXT = 20                # files attached to one Model chat conversation
 MODELS = ("haiku", "sonnet", "opus", "fable")
 # what `claude --model` accepts: an alias (with an optional [1m] context suffix) or a full Claude model id
 CLAUDE_MODEL = re.compile(r"(?:default|opusplan|haiku|sonnet|opus|fable)(?:\[1m\])?|claude-[a-z0-9.\-]+(?:\[1m\])?", re.I)
@@ -126,13 +132,15 @@ class Turn:
 
 
 class Chat:
-    def __init__(self, ctx, lock=None, exe=None):
+    def __init__(self, ctx, lock=None, exe=None, ai=None):
         self.x = ctx
+        self.ai = ai                                          # services.ai.AI: the Model chat engine answers through it
         self.lock = lock or threading.RLock()                 # the app's database lock (limits are stored in the database)
         self.mu = threading.RLock()                          # this service's own state
         self.dir = Path(ctx.settings.home) / "chat"
         self.exe = exe
         self.procs = {}                                      # conversation id -> running Popen
+        self.stopped = set()                                 # Model chat conversations whose pending answer is to be dropped
         self.cache = {}                                      # conversation id -> loaded conversation
 
     # ---------- projects ----------
@@ -207,6 +215,8 @@ class Chat:
             except (OSError, ValueError):
                 raise ChatError("unknown conversation")
             c["running"] = False
+            c.setdefault("engine", "claude_code")                # conversations saved before the second engine
+            c.setdefault("rels", [])
             self.cache[cid] = c
             return c
 
@@ -231,9 +241,37 @@ class Chat:
                         "running": c["running"], "n": len(c["messages"])})
         return sorted(out, key=lambda c: -c["updated"])
 
-    def create(self, project, model=None, mode="ask"):
+    def found(self):
+        """Is the `claude` command (Claude Code) available?"""
+        try:
+            self._exe()
+            return True
+        except ChatError:
+            return False
+
+    def default_engine(self):
+        """`chat.engine`; `auto` (the default) is Claude Code when it is found, otherwise Model chat."""
+        want = (self.x.settings.chat or {}).get("engine") or "auto"
+        return want if want in ENGINES else ("claude_code" if self.found() else "model")
+
+    @staticmethod
+    def _engine(engine):
+        if engine not in ENGINES:
+            raise ChatError("engine is one of: " + ", ".join(ENGINES))
+        return engine
+
+    @staticmethod
+    def _rels(rels):
+        rels = [str(r) for r in (rels or []) if isinstance(r, str) and r.strip()]
+        if len(rels) > MAX_CONTEXT:
+            raise ChatError(f"at most {MAX_CONTEXT} files as context")
+        return list(dict.fromkeys(rels))
+
+    def create(self, project, model=None, mode="ask", engine=None, rels=None):
         p = self._project(project)
+        engine = self._engine(engine or self.default_engine())
         c = {"id": secrets.token_hex(8), "project": p["id"], "title": "", "model": self._model(model), "mode": self._mode(mode),
+             "engine": engine, "rels": self._rels(rels),
              "session": None, "messages": [], "created": time.time(), "updated": time.time(), "v": 0, "running": False}
         with self.mu:
             self.cache[c["id"]] = c
@@ -269,7 +307,7 @@ class Chat:
         with self.mu:
             return {**{k: v for k, v in c.items()}, "modes": {k: v[0] for k, v in MODES.items()}}
 
-    def update(self, cid, model=None, mode=None, title=None):
+    def update(self, cid, model=None, mode=None, title=None, rels=None):
         c = self._load(cid)
         with self.mu:
             if c["running"]:
@@ -280,6 +318,8 @@ class Chat:
                 c["mode"] = self._mode(mode)
             if title is not None:
                 c["title"] = str(title).strip()[:120]
+            if rels is not None:
+                c["rels"] = self._rels(rels)
             c["v"] += 1
             self._save(c)
         return self.get(cid)
@@ -319,6 +359,8 @@ class Chat:
             raise ChatError(f"the message is too long (more than {MAX_TEXT:,} characters)")
         c = self._load(cid)
         p = self._project(c["project"])
+        if c["engine"] == "model":
+            return self._send_model(c, text)
         c["model"] = self._model(c.get("model"))             # a conversation saved with a non-Claude model runs on the default
         with self.lock:
             limits = usage_service.load_limits(self.x)
@@ -341,6 +383,77 @@ class Chat:
             self._save(c)
         threading.Thread(target=self._run, args=(c, reply, cmd, p["path"], text), daemon=True, name=f"chat-{cid}").start()
         return self.get(cid)
+
+    def _send_model(self, c, text):
+        """Model chat: the answer to this message from the model of task `chat`, given the files attached to the conversation.
+        The model call runs in a thread like a Claude Code turn, so the page polls the same way. It cannot be interrupted
+        mid-call: Stop makes the answer be dropped when it arrives."""
+        if self.ai is None:
+            raise ChatError("Model chat is not available")
+        if self._project(c["project"])["kind"] == "folder":
+            raise ChatError("Model chat reads files of the study folder. Use Claude Code for a folder you added.")
+        history = [{"role": m["role"], "text": m["text"] if m["role"] == "user" else "\n\n".join(p.get("text", "") for p in m.get("parts", []) if p.get("type") == "text")}
+                   for m in c["messages"] if not m.get("error")]
+        with self.mu:
+            if c["running"]:
+                raise ChatError("The model is still answering; wait for it")
+            if sum(1 for x in self.cache.values() if x["running"]) >= MAX_RUNNING:
+                raise ChatError(f"{MAX_RUNNING} conversations are already running; wait for one to finish")
+            c["messages"].append({"role": "user", "text": text, "at": time.time()})
+            reply = {"role": "assistant", "parts": [], "at": time.time(), "engine": "model", "model": (self.ai.target("chat") or {}).get("model", "")}
+            c["messages"].append(reply)
+            if not c["title"]:
+                c["title"] = re.sub(r"\s+", " ", text)[:70]
+            c["running"], c["updated"] = True, time.time()
+            c["v"] += 1
+            self._save(c)
+        threading.Thread(target=self._run_model, args=(c, reply, history + [{"role": "user", "text": text}], list(c["rels"])), daemon=True, name=f"chat-{c['id']}").start()
+        return self.get(c["id"])
+
+    def _run_model(self, c, reply, messages, rels):
+        problem = None
+        try:
+            res = self.ai.chat(messages, rels)
+            with self.mu:
+                if c["id"] in self.stopped:
+                    self.stopped.discard(c["id"])
+                    reply["stopped"] = True
+                else:
+                    reply["parts"].append({"type": "text", "text": res["answer"]})
+                    reply["tokens"] = {"in": res.get("in_tokens"), "out": res.get("out_tokens")}
+                    reply["context"] = res.get("context", [])
+                    if res.get("truncated"):
+                        reply["note"] = "Some of the attached text did not fit and was cut."
+        except (ValueError, LLMError) as e:                      # LLMLimit is an LLMError; ValueError: a file that is not text, a path outside the folder
+            problem = str(e)
+        except Exception as e:                                   # a thread must always finish the turn, or the page waits for ever
+            problem = f"the model call failed: {e}"
+        self._finish(c, reply, problem)
+
+    def test_claude(self):
+        """Settings › *Test Claude Code*: one tiny `claude -p` call (no course text) that shows the real error when sign-in fails.
+        Some setup tokens are reported to give 401 in containers, so the output of the command is what the person needs to see."""
+        exe = self._exe()
+        import tempfile
+        env = {**os.environ}
+        env.pop("CLAUDECODE", None)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                p = subprocess.run([exe, "-p", "--model", "haiku", "--tools", "", "--no-session-persistence", "--output-format", "json"],
+                                   input="Reply with the single word OK.", capture_output=True, text=True, timeout=90, cwd=d, env=env)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ChatError(f"could not run {exe}: {e}")
+        out = p.stdout.strip()
+        try:
+            ev = json.loads(out.splitlines()[-1]) if out else {}
+        except ValueError:
+            ev = {}
+        if p.returncode or ev.get("is_error"):
+            msg = str(ev.get("result") or p.stderr.strip() or out or f"claude exited with code {p.returncode}")[:600]
+            if re.search(r"401|log ?in|auth|credential|token", msg, re.I):
+                msg += "\nSign in with `claude` in Terminal, or paste a token from `claude setup-token`."
+            raise ChatError(msg)
+        return {"ok": True, "answer": str(ev.get("result") or out)[:200], "token": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))}
 
     def _run(self, c, reply, cmd, cwd, text, retried=False):
         turn, err = Turn(reply), []
@@ -400,7 +513,7 @@ class Chat:
         if proc.returncode and not reply.get("error"):
             problem = (stderr or f"claude exited with code {proc.returncode}")[:600]
             if re.search(r"log ?in|auth|credential", problem, re.I):
-                problem += "\nSign in once: run `claude` in Terminal."
+                problem += "\nSign in once: run `claude` in Terminal, or paste a token in Settings › Connections (needed in Docker)."
         self._finish(c, reply, problem)
 
     def _finish(self, c, reply, problem, stopped=False):
@@ -421,6 +534,9 @@ class Chat:
     def stop(self, cid):
         with self.mu:
             proc = self.procs.pop(cid, None)
+            c = self.cache.get(cid)
+            if c and c["running"] and c.get("engine") == "model":
+                self.stopped.add(cid)
         if proc and proc.poll() is None:
             try:
                 if os.name != "nt":
@@ -442,5 +558,9 @@ class Chat:
             exe = self._exe()
         except ChatError:
             pass
-        return {"cli": exe, "models": list(MODELS), "model": self.default_model(),
+        target = self.ai.target("chat") if self.ai else {"error": "no model"}
+        llm = task_config(self.x.settings.llm, "chat")
+        return {"cli": exe, "engine": self.default_engine(), "engines": [{"id": k, "label": v} for k, v in ENGINES.items()], "target": target,
+                "suggest_claude": bool(exe) and (llm.get("provider") or "auto") in ("claude", "claude_cli"),     # a Claude chat model: Claude Code is the better fit
+                "models": list(MODELS), "model": self.default_model(),
                 "modes": [{"id": k, "label": v[0], "tools": v[1]} for k, v in MODES.items()]}

@@ -1,6 +1,6 @@
 # Design: less text, a new AI tab, audio guides
 
-Status: proposal, not started. No code is changed until this is approved.
+Status: phases 1-6 are implemented (see CHANGELOG). What is left is under *Open points*.
 Order: **1** cleanup → **2** a model per task → **3** AI tab and note modes → **4** Study quick menu → **5** audio guides → **6** two chat engines.
 Each phase ships and is tested on its own.
 

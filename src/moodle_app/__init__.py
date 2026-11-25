@@ -9,4 +9,4 @@ Layers, outermost first (each may import only from the ones below it):
     domain           pure functions and dataclasses (classify, duplicates, weeks); no I/O except reading a folder
     config, host     settings/data directory; operating-system actions (trash, open in editor)
 """
-__version__ = "0.2.0"
+__version__ = "1.0.0b1"

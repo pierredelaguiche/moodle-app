@@ -492,8 +492,9 @@ def test_llm_endpoints_only_answer_to_the_ai_page(web):
     # each script says which page it is (X-Page) and may name only the paths that page may call
     page_of = {"ai.js": "ai", "editor.js": "study", "settings.js": "settings"}
     allowed = {f: {p for p, pages in server.Handler.LLM_ALLOW.items() if page in pages} for f, page in page_of.items()}
-    assert allowed == {"ai.js": set(server.Handler.LLM_PATHS), "editor.js": {"/api/ai/chat", "/api/ai/plan", "/api/ai/notes"},
-                       "settings.js": {"/api/ai/check"}}
+    assert allowed == {"ai.js": set(server.Handler.LLM_PATHS) - {"/api/setup/claude-test"},     # that one is Settings' Test Claude Code button only
+                       "editor.js": {"/api/ai/chat", "/api/ai/plan", "/api/ai/notes", "/api/ai/audio/script", "/api/ai/audio/speak"},
+                       "settings.js": {"/api/ai/check", "/api/ai/tts/check", "/api/setup/claude-test"}}
     for f in server.STATIC.glob("*.js"):
         txt = f.read_text()
         named = {p for p in server.Handler.LLM_PATHS if p in txt}
@@ -587,10 +588,11 @@ def test_connections_lists_every_connector_with_its_state(web):
     assert req(web, "/api/connections", token=False)[0] == 403
     s, r = req(web, "/api/connections")
     by = {i["id"]: i for i in r["items"]}
-    assert s == 200 and list(by) == ["moodle", "folder", "model", "calendar"]
+    assert s == 200 and list(by) == ["moodle", "folder", "model", "voice", "calendar"]
     assert by["moodle"]["state"] == "ok" and by["moodle"]["summary"] == "Signed in" and any("1 course matched" in d for d in by["moodle"]["detail"])
     assert by["folder"]["state"] == "ok" and by["folder"]["detail"] == [str(web.root)]
-    assert by["model"]["state"] in ("ok", "off") and by["calendar"]["path"].startswith("/calendar.ics?k=")
+    assert by["model"]["state"] in ("ok", "off") and by["voice"]["state"] == "off"           # optional, and not set up here
+    assert by["calendar"]["path"].startswith("/calendar.ics?k=")
     assert not any("token" in k for i in r["items"] for k in i)                     # never the token itself
     web.ctx.settings.dest_root = web.root / "gone"
     assert {i["id"]: i for i in req(web, "/api/connections")[1]["items"]}["folder"]["state"] == "todo"
@@ -612,7 +614,7 @@ def test_a_model_per_task_over_http(web, tmp_path):
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake), "tasks": {"chat": cli, "guide": {"model": "sonnet"}}}
     s, st = req(web, "/api/ai/state", {}, page="ai")
     t = st["targets"]
-    assert set(t) == {"notes", "guide", "audio_script", "chat", "ask"}
+    assert set(t) == {"notes", "guide", "audio_script", "chat", "ask", "vision"}
     assert (t["notes"]["provider"], t["notes"]["model"], t["notes"]["local"], t["notes"]["where"]) == ("claude_cli", "haiku", False, "sent to Anthropic")
     assert t["guide"]["model"] == "sonnet" and t["ask"] == {**t["notes"], "task": "ask"}                 # no entry: the default
     assert (t["chat"]["provider"], t["chat"]["model"], t["chat"]["local"], t["chat"]["where"]) == ("cli", "local-1", True, "stays on this computer")
@@ -638,7 +640,7 @@ def test_a_model_per_task_over_http(web, tmp_path):
     # a task whose model is not usable says so in its own row and does not break the others
     web.ctx.settings.llm["tasks"]["ask"] = {"provider": "cli", "command": ["no-such-program-xyz"]}
     rows = {r["task"]: r for r in next(i for i in req(web, "/api/connections")[1]["items"] if i["id"] == "model")["tasks"]}
-    assert list(rows) == [None, "notes", "guide", "audio_script", "chat", "ask"]
+    assert list(rows) == [None, "notes", "guide", "audio_script", "chat", "ask", "vision"]
     assert "was not found" in rows["ask"]["target"]["error"] and rows["chat"]["target"]["model"] == "local-1"
     assert rows["chat"]["provider"] == "cli" and rows["chat"]["local"] is True and rows["chat"]["command"].endswith("fake_cli.py {model}")
     assert rows["notes"]["provider"] == "" and rows[None]["provider"] == "claude_cli" and rows["guide"]["model"] == "sonnet"

@@ -131,6 +131,59 @@ async function confirmSend(t) {
   return true;
 }
 
+/* ---------- audio guides: the same plan, confirm and two jobs on the AI page and in the Study quick menu */
+/** An audio file as a Blob URL (the page's CSP allows `media-src blob:`). @param {string} rel path in the study folder @returns {Promise<string>} */
+async function audioUrl(rel) {
+  const r = await fetch('/api/raw?rel=' + encodeURIComponent(rel), { headers: { 'X-Token': TOKEN } });
+  if (!r.ok) throw new Error('Could not load the audio');
+  return URL.createObjectURL(await r.blob());
+}
+/** Play a short clip the server sent as base64 (the voice preview). @param {string} b64 audio bytes @param {string} fmt `mp3` or `wav` */
+function playClip(b64, fmt) {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const a = new Audio(URL.createObjectURL(new Blob([bytes], { type: fmt === 'wav' ? 'audio/wav' : 'audio/mpeg' })));
+  a.addEventListener('ended', () => URL.revokeObjectURL(a.src));
+  return a.play();
+}
+/**
+ * Plan an audio guide for a note (or only speak its edited script), confirm it, run the script job and then the speech job.
+ * The script step is skipped when it is up to date or edited by you. Nothing is sent before the confirm, which names the model
+ * for the script and says where the text goes for the speech.
+ * @param {string} rel the note, study guide, text file or script, as a path in the study folder
+ * @param {{paths: {plan: string, script: string, speak: string}, headers: object, minutes?: number, voice?: string, speed?: number,
+ *   force?: boolean, speakOnly?: boolean, onStep?: function(string, function(): ?Object)}} o
+ *   the calling page names the paths and its X-Page header; `onStep(label, job)` lets a button show the running job
+ * @returns {Promise<?{script_rel: string, audio_rel: ?string}>} what exists now, or null when cancelled or nothing was done
+ */
+async function audioGuide(rel, o) {
+  const plan = await api(o.paths.plan, { rel, minutes: o.minutes, force: !!o.force }, o.headers);
+  const sc = plan.script, sp = plan.speech, base = (p) => p.split('/').pop();
+  const doScript = !o.speakOnly && sc.runs, doSpeech = sp.ok && (o.speakOnly ? true : sp.runs || sc.runs || o.force);
+  if (sc.error && doScript) throw new Error(sc.error);
+  if (sc.limit_problem && doScript) throw new Error(sc.limit_problem);
+  if (!sp.ok && !doScript) throw new Error(sp.error);
+  if (!doScript && !(doSpeech && (sp.runs || o.force))) { toast('Nothing to do: the script and the audio are up to date.'); return { script_rel: plan.script_rel, audio_rel: sp.audio_rel }; }
+  let only = false;
+  if (!sp.ok && !(await dialog({ title: 'Voice is not set up', text: sp.error + ' Write the script only?', ok: 'Script only' }))) return null;
+  if (!sp.ok) only = true;
+  const lines = [];
+  if (doScript) lines.push(`Script: ${modelLine(sc.target)}. About ${sc.in_tokens.toLocaleString()} tokens in, up to ${sc.out_tokens.toLocaleString()} out.`);
+  else lines.push(sc.status === 'kept' ? 'Uses your edited script.' : 'Uses the script you have.');
+  if (!only) lines.push(`Speech: ${sp.target.engine}, ${sp.target.where}. ${sp.text}.`);
+  const writes = [doScript ? base(plan.script_rel) : null, only ? null : base(sp.audio_rel)].filter(Boolean).join(' and ');
+  if (!(await dialog({ title: o.speakOnly ? 'Make audio?' : 'Create audio guide?', text: lines.join(' '), path: 'Writes ' + writes + ' in Notes/Audio', ok: 'Create' }))) return null;
+  const run = async (path, body, label) => {
+    const r = await api(path, body, o.headers);
+    const j = await Jobs.run(Promise.resolve(r), (x) => o.onStep && o.onStep(label + ' · ' + Jobs.say(x)));
+    if (j && j.state === 'failed') throw new Error(j.error || 'The job failed');
+    if (!j || j.state !== 'done') return false;                  // cancelled
+    return true;
+  };
+  if (doScript && !(await run(o.paths.script, { rel, minutes: o.minutes, force: !!o.force }, 'Script'))) return null;
+  if (!only && !(await run(o.paths.speak, { rel: plan.script_rel, force: !!o.force, voice: o.voice, speed: o.speed }, 'Audio'))) return null;
+  return { script_rel: plan.script_rel, audio_rel: only ? null : sp.audio_rel };
+}
+
 /* ---------- the folder picker (a browser cannot hand a page a real path, so the server lists folders: /api/fs/dirs) */
 /**
  * Let the user choose a folder by clicking through folders, or by typing a path and pressing Enter.
@@ -353,10 +406,11 @@ function swipeable(el, { onRight, onLeft, rightLabel = 'Done', leftLabel = 'Hide
    Clicking that line opens the activity list (progress, cancel, and the log for whoever wants it). */
 const Jobs = {
   list: [], known: new Map(), at: new Map(), waiters: new Map(), timer: null, busy: false, panel: null, logs: new Map(), openLog: new Set(), unseen: null, flash: null, term: false, termJob: null,
-  async run(startPromise) {
+  async run(startPromise, onTick) {
     document.documentElement.dataset.busy = '1';             // at once, so nothing reads "idle" between the click and the first poll
     let j; try { j = await startPromise; } catch (e) { toast(e.message, { err: true }); Jobs.poll(); return; }
     if (!j || !j.job) { Jobs.poll(); return; }
+    if (onTick) { const t = setInterval(() => { const x = Jobs.list.find((y) => y.id === j.job); if (x) onTick(x); }, 500); const stop = () => clearInterval(t); Jobs.waiters.set(j.job, [...(Jobs.waiters.get(j.job) || []), stop]); }
     return new Promise((resolve) => { if (!Jobs.waiters.has(j.job)) Jobs.waiters.set(j.job, []); Jobs.waiters.get(j.job).push(resolve); Jobs.poll(); });
   },
   follow() { return Jobs.poll(); },
@@ -381,7 +435,7 @@ const Jobs = {
   },
   say(j) {
     if (j.state === 'queued') return 'waiting';
-    if (j.state === 'running') return j.cancelling ? 'stopping…' : j.total ? `${j.done} of ${j.total}` : 'working…';
+    if (j.state === 'running') return j.cancelling ? 'stopping…' : (j.total ? `${j.done} of ${j.total}` : 'working…') + (j.detail ? ' · ' + j.detail : '');
     if (j.state === 'failed') return 'failed';
     if (j.state === 'cancelled') return 'cancelled';
     return 'done' + (j.finished ? ' ' + fmtTime(j.finished) : '');

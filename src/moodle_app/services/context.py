@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from ..db import repos
-from ..notes import extract
+from ..notes import extract, pages
 
 
 class Cancelled(BaseException):
@@ -15,15 +15,17 @@ class Cancelled(BaseException):
 
 class Ctx:
     """Everything a service needs, passed explicitly so tests can swap the clock, the logger and the Moodle client.
-    `check` and `progress` are hooks of whoever runs the service: `check()` raises Cancelled when the operation should
-    stop, `progress(done, total)` reports how far it is. By default they do nothing."""
+    `check`, `progress` and `detail` are hooks of whoever runs the service: `check()` raises Cancelled when the operation should
+    stop, `progress(done, total)` reports how far it is, `detail(text)` adds a short line to it. By default they do nothing."""
 
     def __init__(self, settings, conn, moodle=None, log=print, clock=time.time):
         self.settings, self.conn, self.moodle, self.log, self.clock = settings, conn, moodle, log, clock
         self.run_id = None
         self.check = lambda: None
         self.progress = lambda done, total: None
+        self.detail = lambda text: None         # one short line next to a job's progress ("1:30 of audio · about 2 min left")
         extract.configure_cache(settings.home / "cache" / "text")      # one place for extracted PDF text
+        pages.configure_cache(settings.home / "cache" / "pages")       # slide descriptions made by the vision model
         self.urls = {}                          # key -> Moodle download link of every file in the latest sync (memory only; used for previews)
         self.pending = {}                       # key -> files.Pending from the latest sync (needs fileurl, so memory only)
         self.site_url = settings.site_url

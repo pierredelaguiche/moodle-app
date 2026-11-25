@@ -13,12 +13,13 @@ SYSTEM = (
     "Use only the supplied text; do not add facts that are not in it. If something is unclear, cut off or looks like an "
     "image-only slide, say so briefly instead of guessing. Cite slide/page numbers as (p.N) using the <!-- p.N --> markers. "
     "Be concise and exact: definitions, formulas, algorithms and worked examples matter more than prose. "
-    "Write maths as LaTeX between dollar signs: $x^2$ inline, $$ ... $$ on its own lines for display. Never put maths in backticks."
+    "Write maths as LaTeX between dollar signs: $x^2$ inline, $$ ... $$ on its own lines for display. Never put maths in backticks. "
+    "Reply with the finished Markdown only: no reasoning, no drafts, no commentary about these instructions."
 )
 
 DEFAULTS = {
-    "lecture_notes": (2, """Make lecture notes from the lecture material below. It is everything for one week, or one lecture
-when the week is not known; several files are each introduced by a line "=== File: <name> ===".
+    "lecture_notes": (3, """Make lecture notes from the lecture material below. It is everything for one week, or one lecture
+when the week is not known. If it contains lines of the form "=== File: <name> ===", each starts a new file; if it has none, it is one file.
 
 Module: {{module}}
 Notes for: {{title}}  (week {{week}}; files: {{source}}) {{part}}
@@ -34,8 +35,8 @@ Format (Markdown, no preamble):
 Lecture material:
 {{text}}"""),
 
-    "workshop_summary": (2, """Summarise the workshop material below for a student who is about to attempt it. It is everything for
-one week, or one sheet when the week is not known; several files are each introduced by a line "=== File: <name> ===".
+    "workshop_summary": (3, """Summarise the workshop material below for a student who is about to attempt it. It is everything for
+one week, or one sheet when the week is not known. If it contains lines of the form "=== File: <name> ===", each starts a new file; if it has none, it is one file.
 
 Module: {{module}}
 Summary for: {{title}}  (week {{week}}; files: {{source}}) {{part}}
@@ -115,6 +116,26 @@ Module: {{module}}
 Notes for: {{title}}
 
 Partial notes:
+{{text}}"""),
+
+    "audio_script": (1, """Rewrite the text below as a spoken script, to be read aloud by a text-to-speech voice while the student follows it on screen.
+It is a read-along that explains MORE than the page: where the page only lists, say what each item means.
+
+Module: {{module}}
+Script for: {{title}} {{part}}
+Language of the script: {{language}}. Aim for about {{chars}} characters for this part.
+
+Rules (this text is spoken, so nothing may need to be seen):
+- MATHS: write every formula, symbol, unit, subscript, superscript and Greek letter as it is spoken, then explain it in one plain sentence.
+  "$x^2 + 2x$" becomes "x squared plus two x"; "$10^{-3}$" becomes "ten to the minus three"; "$\\alpha_i$" becomes "alpha sub i".
+  Say each step of a derivation in words. Never output LaTeX, dollar signs, backticks or symbols such as =, +, ^, _ or Greek characters.
+- Expand abbreviations the first time. Describe tables and code in words (what they show or do); never read them out character by character.
+- Keep the section headings of the text as short spoken signposts on their own line, written as plain words ("Section: Key concepts").
+- Plain paragraphs only: no bullets, no numbering, no Markdown, no page markers like (p.N).
+- Use only the supplied text; add explanations, not new facts.
+{{closing}}
+
+Text:
 {{text}}"""),
 
     "study_guide": (1, """Condense the notes below into one study guide for the module.

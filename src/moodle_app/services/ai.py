@@ -16,6 +16,7 @@ from ..llm.providers import TASKS, LLMError, LLMLimit, estimate_tokens, make_pro
 from ..notes import planner, prompts
 from ..notes.extract import SOURCE_SUFFIXES, extract_info, has_text
 from . import usage as usage_service
+from .audio import AUDIO_SUFFIXES, SCRIPT_SUFFIX, Audio
 from .notes import run_notes, week_hints
 
 ASK_SYSTEM = ("You answer questions about course material for a university student. Use only the text given; say so when it "
@@ -37,6 +38,7 @@ class AI:
     def __init__(self, ctx, lock=None):
         self.x = ctx
         self.lock = lock or threading.RLock()          # the app's database lock: held for database work only, never during an LLM call
+        self.audio = Audio(self)                       # audio guides: script (task `audio_script`), then speech (services/audio.py)
 
     def _usage(self):
         """Plan usage as data (`usage.summary`); the page formats it once, as the chip in the AI header."""
@@ -97,7 +99,8 @@ class AI:
                         rel = f"{name}/{f.relative_to(m).as_posix()}"
                         mf = manifest.get(rel)
                         info["state"] = "yours" if not mf else "generated"
-                        info["kind"] = "guide" if f.stem.startswith("Study guide") else "note"       # the Library lists them apart
+                        info["kind"] = ("audio" if f.suffix.lower() in AUDIO_SUFFIXES else "script" if f.name.endswith(SCRIPT_SUFFIX)
+                                        else "guide" if f.stem.startswith("Study guide") else "note")       # the Library lists them apart
                         notes.append(info)
             if notes:
                 mods.append({"module": name, "notes": notes})
@@ -279,7 +282,7 @@ class AI:
                 pick(k)
         except LLMError as e:
             return {"error": str(e)}
-        jobs, texts, skipped = [], [], 0
+        jobs, texts, skipped, images = [], [], 0, 0
         with self.lock:
             hints = week_hints(self.x)
         for name in names:
@@ -296,16 +299,21 @@ class AI:
                              "files": [f.relative_to(mod).as_posix() for f in j.sources], "excluded": j.excluded,
                              "kind": j.kind, "runs": j.runs, "task": planner.task_of(j.kind), "via": j.via, "title": j.title, "week": j.week, "status": j.status, "note": j.note,
                              "out": j.out.relative_to(mod).as_posix(), "in_tokens": j.in_tokens, "out_tokens": j.out_tokens})
+            images += plan.page_count
             if any(j.runs for j in plan.jobs):
+                try:
+                    pick("vision") if plan.page_count else None
+                except LLMError as e:
+                    return {"error": str(e)}
                 texts.append(planner.describe(plan, pick))
-        used = [t for t in made if any(j["task"] == t for j in jobs)] or ["notes"]
+        used = [t for t in made if any(j["task"] == t for j in jobs) or (t == "vision" and images)] or ["notes"]
         for t in used:
             if usage_service.stale(made[t].limits) and made[t].runnable_probe():
                 made[t].probe()
                 self._save(made[t].limits)
         return {"usage": self._usage(), "limit_problem": next((made[t].limit_problem() for t in used if made[t].limit_problem()), None),
                 "jobs": jobs, "skipped": skipped, "text": "\n\n".join(texts),
-                "runnable": len(jobs), "in_tokens": sum(j["in_tokens"] for j in jobs), "out_tokens": sum(j["out_tokens"] for j in jobs),
+                "runnable": len(jobs), "images": images, "in_tokens": sum(j["in_tokens"] for j in jobs), "out_tokens": sum(j["out_tokens"] for j in jobs),
                 "targets": [self.describe(made[t], t) for t in used], "to": "; ".join(dict.fromkeys(made[t].destination for t in used)),
                 "scope": "all" if module == self.ALL else "module"}
 
@@ -349,12 +357,12 @@ class AI:
     # ---------- a free question
     def module_notes(self, module):
         """Every Markdown note under <module>/<notes folder>, as paths relative to the study folder, in path order.
-        Backups (`.bak`), hidden files and generated audio scripts' siblings that are not Markdown are left out."""
+        Backups (`.bak`), hidden files and the audio scripts (`Notes/Audio`: spoken rewrites, not notes) are left out."""
         nd = self._module(module) / self.x.settings.notes.get("output_dir", "Notes")
         if not nd.is_dir():
             return []
         return [f.relative_to(self._root()).as_posix() for f in sorted(nd.rglob("*.md"), key=lambda f: f.as_posix().lower())
-                if f.is_file() and not any(x.startswith(".") for x in f.relative_to(nd).parts)]
+                if f.is_file() and not any(x.startswith(".") or x == "Audio" for x in f.relative_to(nd).parts)]
 
     def week(self, rel):
         """What the Study quick menu needs about a file: its module, its week and its category ("lectures" or
