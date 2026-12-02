@@ -1,8 +1,4 @@
-"""A stand-in for the `claude` command in -p stream-json mode: prints the same kinds of events, slowly enough to stream.
 
-Writes its arguments, working directory, prompt and whether a Claude token is in its environment (never the token) to $FAKE_CLAUDE_LOG (one JSON line per run) when that is set.
-$FAKE_CLAUDE_MODE: "ok" (default), "fail" (exits 1 with a login message on stderr), "slow" (keeps streaming for ~10 s),
-"lostsession" (fails on --resume, as the real command does for a session it no longer has)."""
 import json
 import os
 import sys

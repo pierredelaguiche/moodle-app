@@ -5,8 +5,18 @@ import re
 from pathlib import Path
 
 
+WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))})
+
+
+def is_reserved_name(name):
+    return str(name).split(".")[0].strip().upper() in WINDOWS_RESERVED
+
+
 def safe_name(name, fallback="untitled"):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
+    if is_reserved_name(name):
+        stem, dot, ext = name.partition(".")
+        name = f"{stem}_{dot}{ext}"
     return (name or fallback)[:120]
 
 

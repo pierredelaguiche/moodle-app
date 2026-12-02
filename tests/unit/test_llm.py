@@ -81,15 +81,15 @@ def _reply(text="yo", **msg):
 def test_openai_compat_local_has_no_token_limit_and_asks_for_no_thinking():
     s = Srv([_reply(), _reply(), _reply(), _reply()])
     try:
-        llm.OpenAICompatProvider("m", s.url + "/v1").complete("S", "P", 3000)                          # local: no limit, no thinking
-        llm.OpenAICompatProvider("m", s.url + "/v1", local=False).complete("S", "P", 3000)             # hosted: capped, model left alone
+        llm.OpenAICompatProvider("m", s.url + "/v1").complete("S", "P", 3000)
+        llm.OpenAICompatProvider("m", s.url + "/v1", local=False).complete("S", "P", 3000)
         llm.OpenAICompatProvider("m", s.url + "/v1", local=False, thinking=False).complete("S", "P", 5)
         llm.OpenAICompatProvider("m", s.url + "/v1", cap_output=True, thinking=True).complete("S", "P", 7)
     finally:
         s.close()
     local, hosted, hosted_off, capped = (b for _, _, b in s.seen)
     assert "max_tokens" not in local and local["chat_template_kwargs"] == {"enable_thinking": False}
-    assert not {"reasoning_effort", "enable_thinking"} & set(local)                                  # only the documented field is sent
+    assert not {"reasoning_effort", "enable_thinking"} & set(local)
     assert hosted["max_tokens"] == 3000 and "chat_template_kwargs" not in hosted
     assert hosted_off["max_tokens"] == 5 and hosted_off["chat_template_kwargs"] == {"enable_thinking": False}
     assert capped["max_tokens"] == 7 and "chat_template_kwargs" not in capped
@@ -100,7 +100,7 @@ def test_openai_compat_retries_without_the_no_thinking_fields_on_http_400():
     try:
         p = llm.OpenAICompatProvider("m", s.url + "/v1")
         assert p.complete("S", "P", 10).text == "ok"
-        assert p.complete("S", "P", 10).text == "again"                                               # remembered: not tried a third time
+        assert p.complete("S", "P", 10).text == "again"
     finally:
         s.close()
     first, second, third = (b for _, _, b in s.seen)
@@ -159,7 +159,7 @@ def test_cache_hits_skip_the_network_and_truncated_is_not_cached(tmp_path):
         again = c.complete("s", "p", 5)
         assert again.text == "one" and again.cached and len(s.seen) == 1
         assert c.complete("s", "other", 5).truncated
-        assert c.complete("s", "other", 5).text == "full"      # the cut-off answer was not cached
+        assert c.complete("s", "other", 5).text == "full"
     finally:
         s.close()
 
@@ -192,7 +192,7 @@ def test_claude_cli_provider(tmp_path, monkeypatch):
     exe = _fake_claude(tmp_path, 'cat >/dev/null; echo "$@" > %s/args; echo \'{"result":"hi","is_error":false,"stop_reason":"end_turn",'
                                  '"usage":{"input_tokens":3,"cache_read_input_tokens":10,"output_tokens":2}}\'' % tmp_path)
     monkeypatch.setattr(llm, "find_claude_cli", lambda: exe)
-    p = llm.make_provider({}, tmp_path)                       # default: auto, no key -> CLI, haiku
+    p = llm.make_provider({}, tmp_path)
     assert p.name == "claude_cli" and p.model == "haiku" and "claude command" in p.destination
     r = p.complete("sys", "prompt", 100)
     assert (r.text, r.input_tokens, r.output_tokens) == ("hi", 13, 2)
@@ -218,15 +218,15 @@ def test_pdf_text_is_extracted_once(tmp_path, monkeypatch):
         pdf = tmp_path / "a.pdf"
         pdf.write_bytes(b"%PDF-1")
         assert ex.extract_info(pdf) == ("<!-- p.1 -->\nhello", False)
-        assert ex.extract_info(pdf) == ("<!-- p.1 -->\nhello", True)         # second ask: from the shared cache
+        assert ex.extract_info(pdf) == ("<!-- p.1 -->\nhello", True)
         assert len(calls) == 1
-        pdf.write_bytes(b"%PDF-1 changed")                                   # file changed: read again
+        pdf.write_bytes(b"%PDF-1 changed")
         assert ex.extract_info(pdf)[1] is False and len(calls) == 2
         files = sorted((tmp_path / "cache").glob("*.txt"), key=lambda f: f.stat().st_mtime)
-        assert len(files) == 2                                               # the text of the old version is left behind...
+        assert len(files) == 2
         import os
         os.utime(files[0], (1, 1))
-        assert ex.prune_cache() == 1 and ex.extract_info(pdf)[1] is True     # ...and pruned once it is long unused
+        assert ex.prune_cache() == 1 and ex.extract_info(pdf)[1] is True
     finally:
         ex.configure_cache(None)
 
@@ -254,7 +254,7 @@ def test_limits_parse_and_guard():
     lim = llm.parse_limits(info, now)
     assert "85%" in llm.limits_problem(lim, 0.8, now)
     assert llm.limits_problem(lim, 0.9, now) is None
-    assert llm.limits_problem(lim, 0.8, now + 700) is None                   # that window has reset since
+    assert llm.limits_problem(lim, 0.8, now + 700) is None
     lim["using_overage"] = True
     assert "extra" in llm.limits_problem(lim, 0.9, now)
     lim["using_overage"] = False
@@ -270,11 +270,11 @@ def test_claude_cli_stream_learns_limits_and_refuses_when_high(tmp_path):
     p = llm.ClaudeCLIProvider("haiku", exe)
     assert p.complete("s", "p", 100).text == "hi" and p.limits["windows"]["five_hour"]["util"] == 0.9
     with pytest.raises(llm.LLMLimit, match="90%"):
-        p.complete("s", "p", 100)                                           # next call is refused before anything is sent
+        p.complete("s", "p", 100)
     assert p.complete("s", "p", 100, check=False).text == "hi"
 
 
-# ---------------------------------------------------------------- a model per task, and the generic cli provider
+
 FAKE_CLI = [__import__("sys").executable, str(__import__("pathlib").Path(__file__).resolve().parent.parent / "fake_cli.py")]
 
 
@@ -287,10 +287,10 @@ def test_task_config_falls_back_to_the_default_and_a_new_provider_starts_clean()
            "tasks": {"audio_script": {"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "qwen3:14b"},
                      "guide": {"model": "sonnet"}, "ask": {"provider": "", "model": ""}}}
     default = {"provider": "claude", "model": "haiku", "key_file": ".llm_key", "stop_at": 0.7}
-    assert llm.task_config(cfg) == llm.task_config(cfg, "notes") == llm.task_config(cfg, "nope") == default       # no entry: the default
-    assert llm.task_config(cfg, "ask") == default                                                                # an empty entry too
-    assert llm.task_config(cfg, "guide") == {**default, "model": "sonnet"}                                       # same provider, another model
-    # another provider: its own keys only (no Claude model name, no Anthropic key file), shared keys kept
+    assert llm.task_config(cfg) == llm.task_config(cfg, "notes") == llm.task_config(cfg, "nope") == default
+    assert llm.task_config(cfg, "ask") == default
+    assert llm.task_config(cfg, "guide") == {**default, "model": "sonnet"}
+
     assert llm.task_config(cfg, "audio_script") == {"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "qwen3:14b", "stop_at": 0.7}
     assert llm.task_config(None, "notes") == {} and set(llm.TASKS) == {"notes", "guide", "audio_script", "chat", "ask", "vision"}
 
@@ -306,9 +306,9 @@ def test_make_provider_per_task(tmp_path, monkeypatch):
     notes, audio, chat, ask = (llm.make_provider(cfg, tmp_path, task=t) for t in ("notes", "audio_script", "chat", "ask"))
     assert (notes.name, notes.model, notes.where) == ("claude", llm.ALIASES["haiku"], "sent to Anthropic")
     assert (audio.name, audio.model, audio.where) == ("openai_compat", "qwen3:14b", "stays on this computer")
-    assert audio.api_key == ""                                    # the Anthropic key file is not handed to another server
+    assert audio.api_key == ""
     assert (chat.name, chat.model, chat.remote) == ("cli", "x/y", True) and chat.where.startswith("sent to the ")
-    assert ask.where == "stays on this computer"                   # a container name cannot tell: "local": true says so
+    assert ask.where == "stays on this computer"
     monkeypatch.setenv("MY_KEY", "k2")
     assert llm.make_provider(cfg, tmp_path, task="ask").api_key == "k2"
     assert llm.OpenAICompatProvider("m", "https://api.example.com/v1").where == "sent to api.example.com"
@@ -320,10 +320,10 @@ def test_cli_provider_prompt_on_stdin(tmp_path):
     p = llm.CLIProvider(FAKE_CLI + ["run", "-m", "{model}"], model="qwen", env={"FAKE_CLI_LOG": str(log), "FAKE_CLI_ANSWER": "hello"})
     r = p.complete("SYS", "PROMPT", 50)
     (run,) = _runs(log)
-    assert r.text == "hello"                                       # colour codes are stripped
-    assert run["args"] == ["run", "-m", "qwen"] and run["stdin"] == "SYS\n\nPROMPT"       # no {system}: it goes in front of the prompt
-    assert run["cwd"] != str(tmp_path) and not __import__("os").path.exists(run["cwd"])      # an empty temporary folder, gone afterwards
-    assert (r.input_tokens, r.output_tokens) == (llm.estimate_tokens("SYS\n\nPROMPT"), llm.estimate_tokens("hello"))    # estimates
+    assert r.text == "hello"
+    assert run["args"] == ["run", "-m", "qwen"] and run["stdin"] == "SYS\n\nPROMPT"
+    assert run["cwd"] != str(tmp_path) and not __import__("os").path.exists(run["cwd"])
+    assert (r.input_tokens, r.output_tokens) == (llm.estimate_tokens("SYS\n\nPROMPT"), llm.estimate_tokens("hello"))
     assert p.destination.endswith("command, model qwen") and p.remote
 
 
@@ -333,7 +333,7 @@ def test_cli_provider_prompt_and_system_as_arguments(tmp_path):
     p = llm.CLIProvider(FAKE_CLI + ["-s", "{system}", "--", "say: {prompt}"], local=True, env={"FAKE_CLI_LOG": str(log)})
     assert p.complete("SYS", nasty, 50).text == "ready"
     (run,) = _runs(log)
-    assert run["args"] == ["-s", "SYS", "--", "say: " + nasty] and run["stdin"] == ""       # one argument, no shell, no second substitution
+    assert run["args"] == ["-s", "SYS", "--", "say: " + nasty] and run["stdin"] == ""
     assert p.where == "stays on this computer" and "local" in p.destination
     with pytest.raises(llm.LLMError, match="too long"):
         p.complete("s", "x" * (llm.ARG_MAX + 1), 5)
@@ -348,7 +348,7 @@ def test_cli_provider_errors_and_command_forms(tmp_path):
         llm.CLIProvider(FAKE_CLI, env={"FAKE_CLI_MODE": "fail"}).complete("s", "p", 5)
     with pytest.raises(llm.LLMError, match="printed no answer"):
         llm.CLIProvider(FAKE_CLI, env={"FAKE_CLI_MODE": "empty"}).complete("s", "p", 5)
-    assert llm.split_command('opencode run -m "{model}" {prompt}') == ["opencode", "run", "-m", "{model}", "{prompt}"]     # one line, as typed in Settings
+    assert llm.split_command('opencode run -m "{model}" {prompt}') == ["opencode", "run", "-m", "{model}", "{prompt}"]
     with pytest.raises(llm.LLMError, match="cli command"):
         llm.split_command('unclosed "quote')
     p = llm.make_provider({"provider": "cli", "command": FAKE_CLI, "local": True}, tmp_path, cache_dir=tmp_path / "c")
@@ -358,13 +358,13 @@ def test_cli_provider_errors_and_command_forms(tmp_path):
 def test_a_command_line_is_split_the_same_way_it_is_shown_on_every_system():
     from moodle_app import config
     assert config.split_args('opencode run -m "{model}" {prompt}') == ["opencode", "run", "-m", "{model}", "{prompt}"]
-    # Windows: a backslash is part of the path, quotes still group words
+
     win = config.split_args('C:\\Tools\\llm.exe -m {model} "two words" \'x y\'', windows=True)
     assert win == ["C:\\Tools\\llm.exe", "-m", "{model}", "two words", "x y"]
     assert config.split_args('"C:\\Program Files\\o\\o.exe" run', windows=True) == ["C:\\Program Files\\o\\o.exe", "run"]
     for args, windows in ((["C:\\Program Files\\o\\o.exe", "run", "{prompt}", "a b"], True), (["/opt/my tools/llm", "-s", "{system}", "it's"], False)):
-        assert config.split_args(config.join_args(args, windows), windows) == args        # what Settings shows saves back unchanged
-    assert config.join_args(["opencode", "run", "{prompt}"], False) == "opencode run {prompt}"       # no quotes where none are needed
+        assert config.split_args(config.join_args(args, windows), windows) == args
+    assert config.join_args(["opencode", "run", "{prompt}"], False) == "opencode run {prompt}"
     with pytest.raises(ValueError):
         config.split_args('unclosed "quote', windows=False)
 

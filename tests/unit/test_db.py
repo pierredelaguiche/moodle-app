@@ -1,9 +1,11 @@
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
 from moodle_app import db
 from moodle_app.db import repos
+from moodle_app.services import tracker
 
 
 def test_fresh_migrate_and_idempotent(tmp_path):
@@ -19,7 +21,7 @@ def test_failed_migration_rolls_back(tmp_path, monkeypatch):
     bad = tmp_path / "mig"
     bad.mkdir()
     (bad / "0001_ok.sql").write_text("CREATE TABLE a(x);")
-    (bad / "0002_bad.sql").write_text("CREATE TABLE b(x);\nCREATE TABLE a(x);")      # second statement fails
+    (bad / "0002_bad.sql").write_text("CREATE TABLE b(x);\nCREATE TABLE a(x);")
     monkeypatch.setattr(db, "MIGRATIONS", bad)
     c = db.connect(tmp_path / "b.db")
     with pytest.raises(sqlite3.OperationalError):
@@ -61,3 +63,27 @@ def test_settings_roundtrip_and_deadline_put_keeps_user_flags(tmp_path):
     assert dl.put({**d, "due_ts": 200}, 3) == ("moved", 100)
     r = dl.get("1:2:assign")
     assert (r["hidden"], r["done"], r["note"], r["seq"], r["title"]) == (1, 1, "mine", 1, "T")
+
+
+def test_course_todos_validate_scope_and_preserve_fields(tmp_path):
+    c = db.connect(tmp_path / "todos.db")
+    db.migrate(c)
+    courses = repos.Courses(c)
+    courses.upsert({"id": 1, "shortname": "S"}, "S", True, 1)
+    ctx = SimpleNamespace(conn=c, courses=courses, todos=repos.Todos(c), ts=lambda: 123)
+
+    todo_id = tracker.add_todo(ctx, 1, "  Read chapter  ", 456, "https://example.test/course")
+    row = ctx.todos.by_course(1)[0]
+    assert (row["id"], row["text"], row["done"], row["due_ts"], row["url"], row["created"]) == (
+        todo_id, "Read chapter", 0, 456, "https://example.test/course", 123)
+
+    tracker.update_todo(ctx, todo_id, 1, "Read chapter 2", True, None, "")
+    assert ctx.todos.get(todo_id)["done"] == 1
+    with pytest.raises(ValueError, match="not found"):
+        tracker.update_todo(ctx, todo_id, 2, "Wrong course", False)
+    with pytest.raises(ValueError, match="tracked courses"):
+        tracker.add_todo(ctx, 2, "Untracked")
+    with pytest.raises(ValueError, match="http or https"):
+        tracker.add_todo(ctx, 1, "Unsafe link", url="javascript:alert(1)")
+    tracker.delete_todo(ctx, todo_id, 1)
+    assert ctx.todos.by_course(1) == []

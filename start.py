@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Start moodle-app on macOS, Windows or Linux.
 
-    python3 start.py [serve options]      macOS / Linux
-    py start.py [serve options]           Windows (PowerShell or cmd)
-
-Creates a private virtual environment (.venv) on the first run, installs the app into it, then runs `moodle-app serve`.
-It calls `python -m moodle_app`, so it does not depend on the `moodle-app` command being on your PATH
-(on Windows the pip scripts folder usually is not). Any arguments are passed to `serve`, e.g. `--port 9000 --open none`.
-"""
 import hashlib
 import subprocess
 import sys
@@ -38,7 +30,7 @@ def ensure_installed():
         return
     print("→ Installing moodle-app")
     r = subprocess.run([str(PY), "-m", "pip", "install", "-e", f"{ROOT}[pdf]"])
-    if r.returncode:                                  # pymupdf has no wheel everywhere: the app works without it, minus PDF reading
+    if r.returncode:
         print("→ Retrying without PDF support (pymupdf could not be installed)")
         r = subprocess.run([str(PY), "-m", "pip", "install", "-e", str(ROOT)])
         if r.returncode:

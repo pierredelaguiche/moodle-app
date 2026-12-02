@@ -1,5 +1,5 @@
 'use strict';
-/* Help: a quick start that does the first-run setup, then the usage guide, then keyboard and mouse. */
+
 (function () {
   const KEYS = [
     ['Ctrl/Cmd K', 'Jump to a page or file'],
@@ -60,7 +60,7 @@
               h('li', {}, 'Press ', h('b', { text: 'Open Moodle sign-in' }), ' and log in to Moodle in the tab that opens.'),
               h('li', {}, 'Moodle then tries to open an address starting ', code('moodlemobile://token='), '. Your browser cannot open it, and that is expected. Copy that address: if the page shows an "Open in app" or "Go" link, right-click it and copy the link address. Otherwise open the browser developer tools (Network tab, tick "Preserve log") before logging in, click the ', code('launch.php'), ' request and copy the ', code('location'), ' response header.'),
               h('li', {}, 'Paste it below and press ', h('b', { text: 'Connect' }), '.')),
-            h('div', { class: 'row' }, open), pasted, h('div', { class: 'row' }, connect, st.token ? h('span', { class: 'muted', text: 'A token is saved. Repeat these steps to replace it.' }) : null)),
+            h('div', { class: 'row' }, open, loginUrl ? h('button', { text: 'Copy sign-in link', onclick: () => copy(loginUrl) }) : null), pasted, h('div', { class: 'row' }, connect, st.token ? h('span', { class: 'muted', text: 'A token is saved. Repeat these steps to replace it.' }) : null)),
           step(3, false, 'Fetch your files',
             P('Press ', h('b', { text: 'Check Moodle' }), ' (bottom left, or Shift R). The app asks Moodle for your courses, files, deadlines and announcements. Nothing is downloaded yet.'),
             P('Open ', h('a', { href: '#/files', text: 'Files' }), ', tick the files you want and press ', h('b', { text: 'Download' }), '. See the Files section below for how the folders are chosen.'),

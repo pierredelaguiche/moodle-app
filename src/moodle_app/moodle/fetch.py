@@ -1,5 +1,4 @@
-"""Fetchers: turn Moodle responses into plain records. All field reads are defensive (.get) because Moodle versions differ;
-anything unexpected is reported through `warn`, never raised."""
+
 from __future__ import annotations
 
 import re
@@ -26,13 +25,13 @@ class FileItem:
 
     @property
     def key(self):
-        # stable across Moodle bumping the revision number in the URL
+
         return f"{self.course_id}:{self.cmid}:{self.filepath or '/'}{self.filename}"
 
 
 class Capabilities:
     def __init__(self, functions=None):
-        self.functions = set(functions) if functions is not None else None   # None = unknown, assume everything
+        self.functions = set(functions) if functions is not None else None
 
     def has(self, fn):
         return self.functions is None or fn in self.functions
@@ -49,7 +48,7 @@ def fetch_courses(m: Moodle, userid):
 
 
 def fetch_courses_by_id(m: Moodle, ids):
-    """Courses you are not enrolled in but can open (added by hand). Returns the ones Moodle lets you see."""
+
     ids = [int(i) for i in ids]
     if not ids:
         return []
@@ -58,12 +57,9 @@ def fetch_courses_by_id(m: Moodle, ids):
 
 
 def fetch_contents(m: Moodle, course_id):
-    """Returns (sections, activities, files).
 
-    Moodle 4.5 'subsection' activities own a delegated section (component mod_subsection). Files inside one belong to
-    the week of the section that contains the subsection, so they are re-homed to that week."""
     raw = m.call("core_course_get_contents", courseid=course_id)
-    parent_of = {}                     # subsection instance id -> (section_no, section_name) of the containing section
+    parent_of = {}
     for sec in raw:
         if sec.get("component") == "mod_subsection":
             continue
@@ -106,7 +102,7 @@ def _try(m, fn, caps, warn, **params):
 def fetch_assignments(m: Moodle, caps, course_ids, site_url, warn: Callable = print):
     out = _try(m, "mod_assign_get_assignments", caps, warn, courseids=list(course_ids))
     if out is None:
-        return None                      # unavailable or failed: the caller must not treat this as "no assignments"
+        return None
     items = []
     for c in (out or {}).get("courses", []):
         for a in c.get("assignments", []):
@@ -125,7 +121,7 @@ def fetch_assignments(m: Moodle, caps, course_ids, site_url, warn: Callable = pr
 
 
 def fetch_submission_status(m: Moodle, caps, assignid, warn: Callable = print):
-    """Returns ('open'|'submitted'|'graded', grade_text, extension_ts) or None when unavailable."""
+
     out = _try(m, "mod_assign_get_submission_status", caps, warn, assignid=assignid)
     if out is None:
         return None
@@ -155,12 +151,12 @@ def fetch_quizzes(m: Moodle, caps, course_ids, site_url, warn: Callable = print)
     return items
 
 
-EVENT_PAGE = 50            # Moodle rejects limitnum outside 1..50
-EVENT_MAX_PAGES = 12       # at most 600 events per sync
+EVENT_PAGE = 50
+EVENT_MAX_PAGES = 12
 
 
 def fetch_events(m: Moodle, caps, tracked_ids, now, warn: Callable = print, horizon_days=240):
-    """Calendar action events that are not already covered by assignments/quizzes. Pages through the results 50 at a time."""
+
     raw, after = [], 0
     for _ in range(EVENT_MAX_PAGES):
         params = dict(timesortfrom=now - 86400, timesortto=now + horizon_days * 86400, limitnum=EVENT_PAGE)
@@ -168,7 +164,7 @@ def fetch_events(m: Moodle, caps, tracked_ids, now, warn: Callable = print, hori
             params["aftereventid"] = after
         out = _try(m, "core_calendar_get_action_events_by_timesort", caps, warn, **params)
         if out is None:
-            return None if not raw else _events(raw, tracked_ids)      # keep what earlier pages gave us
+            return None if not raw else _events(raw, tracked_ids)
         page = (out or {}).get("events", []) or []
         raw += page
         last = (out or {}).get("lastid")

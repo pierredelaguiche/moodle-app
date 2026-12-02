@@ -1,11 +1,11 @@
-"""Small text helpers shared by services and the web layer."""
+
 from __future__ import annotations
 
 from html.parser import HTMLParser
 
 
 def html_to_text(html):
-    """Announcement bodies come from teachers as HTML. Everything downstream only ever receives plain text."""
+
     class P(HTMLParser):
         def __init__(self):
             super().__init__()
@@ -32,7 +32,7 @@ def html_to_text(html):
     text = "".join(p.out)
     lines = [line.rstrip() for line in text.splitlines()]
     out = []
-    for ln in lines:                      # at most one blank line in a row
+    for ln in lines:
         if ln or (out and out[-1]):
             out.append(ln)
     return "\n".join(out).strip()

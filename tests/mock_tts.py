@@ -1,10 +1,4 @@
-"""A stand-in for a Kokoro-FastAPI server (an OpenAI-style speech endpoint), for the audio tests. No network beyond 127.0.0.1.
 
-  POST /v1/audio/speech   {model, input, voice, response_format, speed} -> WAV (a quiet tone, 1 s per 20 characters / speed) or
-                          fake MP3 bytes (an ID3 tag, then frames of 0xFF 0xFB)
-  GET  /v1/audio/voices   {"voices": [...]}
-`requests` records every speech request. `fail_on` is a set of 1-based request numbers answered with HTTP 500;
-`delay` sleeps before answering; `down` answers 503 to everything (the container is up but not ready)."""
 import io
 import json
 import struct
@@ -61,7 +55,7 @@ class MockTTS:
                     return self._send(500 if not mock.down else 503, {"error": "boom"})
                 if body.get("response_format") == "wav":
                     return self._send(200, tone(len(body["input"]) / 20.0 / float(body.get("speed") or 1)), "audio/wav")
-                tag = b"ID3\x04\x00\x00\x00\x00\x00\x05" + b"xxxxx"           # a 5-byte ID3v2 body
+                tag = b"ID3\x04\x00\x00\x00\x00\x00\x05" + b"xxxxx"
                 return self._send(200, tag + b"\xff\xfb\x90\x00" + body["input"].encode()[:40].ljust(40, b"."), "audio/mpeg")
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"

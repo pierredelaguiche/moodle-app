@@ -1,5 +1,4 @@
-"""The Chat page's two engines (Claude Code, Model chat), the `chat.engine` setting, the stored Claude token and *Test Claude Code*.
-The model is tests/fake_cli.py and the `claude` command tests/fake_claude.py; nothing leaves this computer."""
+
 import json
 import os
 import stat
@@ -19,7 +18,7 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake command is a s
 
 @pytest.fixture
 def model(web, tmp_path):
-    """A study-folder note, a local fake model for the `chat` task, and a Chat service wired to the app's AI."""
+
     log = tmp_path / "cli.jsonl"
     web.ctx.settings.llm = {"provider": "cli", "command": FAKE_CLI, "model": "qwen3", "local": True,
                             "env": {"FAKE_CLI_LOG": str(log), "FAKE_CLI_ANSWER": "It says 42."}}
@@ -34,11 +33,11 @@ def model(web, tmp_path):
 
 def test_default_engine_follows_the_setting_and_whether_claude_code_is_there(web, claude, monkeypatch):
     ai = web.app.ai
-    assert Chat(web.ctx, web.app.lock, exe=str(claude[0]), ai=ai).default_engine() == "claude_code"      # auto: Claude Code when found
+    assert Chat(web.ctx, web.app.lock, exe=str(claude[0]), ai=ai).default_engine() == "claude_code"
     monkeypatch.setattr("moodle_app.services.chat.find_claude_cli", lambda: "")
-    assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "model"                              # ... else Model chat
+    assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "model"
     web.ctx.settings.chat = {"engine": "claude_code"}
-    assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "claude_code"                        # an explicit choice wins
+    assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "claude_code"
     web.ctx.settings.chat = {"engine": "nonsense"}
     assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "model"
     with pytest.raises(ChatError, match="engine is one of"):
@@ -69,13 +68,13 @@ def test_model_chat_refuses_what_it_cannot_do_and_reports_errors_in_the_conversa
     chat.add_folder(str(outside))
     c = chat.create(str(outside), engine="model")
     with pytest.raises(ChatError, match="Use Claude Code"):
-        chat.send(c["id"], "hi")                                              # a folder you added is Claude Code's, not the model's
+        chat.send(c["id"], "hi")
     with pytest.raises(ChatError, match="at most 20"):
         chat.create(chat.projects()[0]["id"], engine="model", rels=[f"f{i}" for i in range(21)])
     c = chat.create(chat.projects()[0]["id"], engine="model", rels=["../secret.txt"])
     chat.send(c["id"], "hi")
     err = wait(chat, c["id"])["messages"][-1]
-    assert err["error"] and not err["parts"] and not log.exists()             # refused before the model: nothing was sent
+    assert err["error"] and not err["parts"] and not log.exists()
     chat.update(c["id"], rels=[rel])
     chat.send(c["id"], "hi again")
     assert wait(chat, c["id"])["messages"][-1]["parts"][0]["text"] == "It says 42."
@@ -90,7 +89,7 @@ def test_model_chat_stop_drops_the_answer_and_a_claude_code_chat_is_untouched(mo
     chat.send(c["id"], "stop me")
     chat.stop(c["id"])
     last = wait(chat, c["id"])["messages"][-1]
-    assert last.get("stopped") or last["parts"]                                # (a very fast model may already have answered)
+    assert last.get("stopped") or last["parts"]
     k = web_exe.create(web_exe.projects()[0]["id"], engine="claude_code")
     web_exe.send(k["id"], "look")
     assert wait(web_exe, k["id"])["messages"][-1]["parts"] and len(runs(claude[1])) == 1
@@ -131,9 +130,9 @@ def test_claude_token_is_stored_private_reaches_claude_and_is_never_returned(web
     chat.send(c["id"], "hi")
     done = wait(chat, c["id"])
     assert runs(claude[1])[-1]["token_set"] is True
-    assert token not in json.dumps(done) and token not in " ".join(runs(claude[1])[-1]["args"])          # not in the saved chat, not on the command line
+    assert token not in json.dumps(done) and token not in " ".join(runs(claude[1])[-1]["args"])
     assert req(web, "/api/connections")[1]["items"][2]["claude_oauth"] is True
-    s, r = req(web, "/api/setup/claude-token", {"token": ""})                                           # empty = remove
+    s, r = req(web, "/api/setup/claude-token", {"token": ""})
     assert s == 200 and r["claude_token"] is False and not f.exists() and "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
 
 
@@ -150,7 +149,7 @@ def test_test_claude_runs_one_tiny_call_and_shows_the_real_error(web, claude, mo
     assert req(web, "/api/setup/claude-test", {}, page="settings")[1]["ok"] is True
     (run,) = runs(claude[1])
     assert run["prompt"] == "Reply with the single word OK." and "--no-session-persistence" in run["args"] and run["args"][run["args"].index("--tools") + 1] == ""
-    assert not Path(run["cwd"]).exists() or run["cwd"] != str(web.ctx.root)                              # an empty scratch folder, not your files
+    assert not Path(run["cwd"]).exists() or run["cwd"] != str(web.ctx.root)
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "fail")
     s, r = req(web, "/api/setup/claude-test", {}, page="settings")
     assert s == 400 and "Invalid API key" in r["error"] and "claude setup-token" in r["error"]

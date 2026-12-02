@@ -1,5 +1,5 @@
 'use strict';
-/* Core: DOM helper (never innerHTML), api, router, selection controller, menus, palette, toasts, job runner. */
+
 const TOKEN = new URLSearchParams(location.search).get('t') || sessionStorage.getItem('tok') || '';
 if (TOKEN) { try { sessionStorage.setItem('tok', TOKEN); } catch (e) {} }
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,6 +15,7 @@ function h(tag, props, ...kids) {
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k === 'style') for (const [a, b] of Object.entries(v)) el.style.setProperty(a, b);
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' && tag === 'textarea') el.value = v;
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, v);
   }
@@ -22,7 +23,7 @@ function h(tag, props, ...kids) {
   kids.forEach(add);
   return el;
 }
-/* Element.append that also accepts arrays, null and false (so pages can pass lists of nodes) */
+
 const _append = Element.prototype.append;
 Element.prototype.append = function (...kids) { _append.apply(this, kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false)); };
 const natCmp = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0);
@@ -52,7 +53,7 @@ function icon(name) {
   return s;
 }
 
-/* ---------- formatting */
+
 const DAY = 86400;
 const pad = (n) => String(n).padStart(2, '0');
 const fmtSize = (n) => { n = n || 0; const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
@@ -74,7 +75,7 @@ function relTime(ts, now) {
 }
 function ago(ts) { if (!ts) return 'never'; const a = Date.now() / 1000 - ts; if (a < 60) return 'just now'; if (a < 3600) return `${Math.round(a / 60)} min ago`; if (a < DAY) return `${Math.round(a / 3600)} h ago`; return `${Math.round(a / DAY)} d ago`; }
 
-/* ---------- api */
+
 async function api(path, body, headers) {
   const opt = { headers: { 'X-Token': TOKEN, ...(headers || {}) } };
   if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
@@ -85,7 +86,7 @@ async function api(path, body, headers) {
 }
 const safe = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, { err: true }); } };
 
-/* ---------- toasts & dialogs */
+
 function toast(msg, o = {}) {
   const box = $('#toasts');
   const t = h('div', { class: 'toast' + (o.err ? ' err' : ''), role: 'status' }, h('span', { text: msg }));
@@ -97,7 +98,7 @@ function dialog({ title, text, path, ok = 'OK', cancel = 'Cancel', danger = fals
   return new Promise((resolve) => {
     const inputs = {};
     const dlg = h('dialog', {}, h('h3', { text: title }), text && h('p', { text }), path && h('div', { class: 'path', text: path }),
-      fields && fields.map((f, n) => { const id = 'df' + n + Math.random().toString(36).slice(2, 6); const inp = f.type === 'textarea' ? h('textarea', { rows: 3, id }) : h('input', { type: f.type || 'text', id }); inp.value = f.value || ''; inputs[f.name] = inp; return [h('label', { text: f.label, for: id }), inp]; }),
+      fields && fields.map((f, n) => { const id = 'df' + n + Math.random().toString(36).slice(2, 6); const inp = f.type === 'textarea' ? h('textarea', { rows: 3, id }) : f.type === 'select' ? h('select', { id }, (f.options || []).map(([v, t]) => h('option', { value: v, text: t }))) : h('input', { type: f.type || 'text', id }); inp.value = f.value || ''; inputs[f.name] = inp; return [h('label', { text: f.label, for: id }), inp]; }),
       h('div', { class: 'btns' }, h('button', { text: cancel, onclick: () => dlg.close('no') }), h('button', { class: danger ? 'danger' : 'primary', text: ok, onclick: () => dlg.close('yes') })));
     dlg.addEventListener('close', () => { const res = dlg.returnValue === 'yes' ? (fields ? Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.value])) : true) : null; dlg.remove(); resolve(res); });
     dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !e.isComposing) { e.preventDefault(); dlg.close('yes'); } });
@@ -106,20 +107,20 @@ function dialog({ title, text, path, ok = 'OK', cancel = 'Cancel', danger = fals
   });
 }
 
-/* ---------- which model, and does the text leave this computer: said the same way everywhere */
-/**
- * The model a send will use and where the text goes, as one short phrase.
- * @param {?{model: string, where: string, error?: string}} t a target from the server (`AI.describe`)
- * @returns {string} e.g. `haiku, sent to Anthropic` or `qwen3:14b, stays on this computer`; `No model` when it is not set up
- */
+
+
+
+
+
+
 function modelLine(t) { return !t || t.error ? 'No model' : `${t.model}, ${t.where}`; }
-/**
- * The confirm in front of a chat-style send: names the model and says whether the text leaves this computer.
- * Asked once per model and destination in this tab, so a conversation is not a row of dialogs; a changed model asks again.
- * A target that is not set up passes: the server then answers with the set-up error and nothing is sent.
- * @param {{provider: string, model: string, where: string, local: boolean, error?: string}} t
- * @returns {Promise<boolean>} false: nothing may be sent
- */
+
+
+
+
+
+
+
 async function confirmSend(t) {
   if (!t || t.error) return true;
   const id = [t.provider, t.model, t.where].join('|');
@@ -131,30 +132,30 @@ async function confirmSend(t) {
   return true;
 }
 
-/* ---------- audio guides: the same plan, confirm and two jobs on the AI page and in the Study quick menu */
-/** An audio file as a Blob URL (the page's CSP allows `media-src blob:`). @param {string} rel path in the study folder @returns {Promise<string>} */
+
+
 async function audioUrl(rel) {
   const r = await fetch('/api/raw?rel=' + encodeURIComponent(rel), { headers: { 'X-Token': TOKEN } });
   if (!r.ok) throw new Error('Could not load the audio');
   return URL.createObjectURL(await r.blob());
 }
-/** Play a short clip the server sent as base64 (the voice preview). @param {string} b64 audio bytes @param {string} fmt `mp3` or `wav` */
+
 function playClip(b64, fmt) {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const a = new Audio(URL.createObjectURL(new Blob([bytes], { type: fmt === 'wav' ? 'audio/wav' : 'audio/mpeg' })));
   a.addEventListener('ended', () => URL.revokeObjectURL(a.src));
   return a.play();
 }
-/**
- * Plan an audio guide for a note (or only speak its edited script), confirm it, run the script job and then the speech job.
- * The script step is skipped when it is up to date or edited by you. Nothing is sent before the confirm, which names the model
- * for the script and says where the text goes for the speech.
- * @param {string} rel the note, study guide, text file or script, as a path in the study folder
- * @param {{paths: {plan: string, script: string, speak: string}, headers: object, minutes?: number, voice?: string, speed?: number,
- *   force?: boolean, speakOnly?: boolean, onStep?: function(string, function(): ?Object)}} o
- *   the calling page names the paths and its X-Page header; `onStep(label, job)` lets a button show the running job
- * @returns {Promise<?{script_rel: string, audio_rel: ?string}>} what exists now, or null when cancelled or nothing was done
- */
+
+
+
+
+
+
+
+
+
+
 async function audioGuide(rel, o) {
   const plan = await api(o.paths.plan, { rel, minutes: o.minutes, force: !!o.force }, o.headers);
   const sc = plan.script, sp = plan.speech, base = (p) => p.split('/').pop();
@@ -176,7 +177,7 @@ async function audioGuide(rel, o) {
     const r = await api(path, body, o.headers);
     const j = await Jobs.run(Promise.resolve(r), (x) => o.onStep && o.onStep(label + ' · ' + Jobs.say(x)));
     if (j && j.state === 'failed') throw new Error(j.error || 'The job failed');
-    if (!j || j.state !== 'done') return false;                  // cancelled
+    if (!j || j.state !== 'done') return false;
     return true;
   };
   if (doScript && !(await run(o.paths.script, { rel, minutes: o.minutes, force: !!o.force }, 'Script'))) return null;
@@ -184,17 +185,17 @@ async function audioGuide(rel, o) {
   return { script_rel: plan.script_rel, audio_rel: only ? null : sp.audio_rel };
 }
 
-/* ---------- the folder picker (a browser cannot hand a page a real path, so the server lists folders: /api/fs/dirs) */
-/**
- * Let the user choose a folder by clicking through folders, or by typing a path and pressing Enter.
- * Only folder names are shown, never files, and only inside the folders the app may list (your home folder; in Docker
- * the mounted /study and /projects, named after the folders on your computer they stand for).
- * @param {{title?: string, start?: string, ok?: string}} o where to start (a path; empty = the top level) and the labels
- * @returns {Promise<?string>} the chosen folder's full path, or null when cancelled
- */
+
+
+
+
+
+
+
+
 function pickFolder(o = {}) {
   return new Promise((resolve) => {
-    let cur = null, seq = 0, typed = false;        // seq: only the latest request may draw; typed: a path being typed is not overwritten
+    let cur = null, seq = 0, typed = false;
     const where = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'Folder path', placeholder: 'Type a path and press Enter' });
     const list = h('div', { class: 'pick-list', role: 'listbox', 'aria-label': 'Folders' }), msg = h('div', { class: 'pick-msg muted' }), onHost = h('div', { class: 'pick-msg muted' });
     const choose = h('button', { class: 'primary', text: o.ok || 'Choose this folder', disabled: true });
@@ -205,7 +206,7 @@ function pickFolder(o = {}) {
         const r = await api('/api/fs/dirs' + (path ? '?path=' + encodeURIComponent(path) : ''));
         if (n !== seq) return;
         cur = r.path; if (!typed) where.value = r.path || '';
-        onHost.textContent = r.host ? 'On your computer: ' + r.host : '';           // Docker: the container path alone does not say where this is
+        onHost.textContent = r.host ? 'On your computer: ' + r.host : '';
         choose.disabled = !r.path; up.disabled = !r.path;
         up.onclick = () => go(r.parent || '');
         clear(list).append(...r.dirs.map((d) => h('button', { class: 'pick-dir', role: 'option', title: d.path, onclick: () => go(d.path) }, icon('folder'), h('span', { text: d.name }))));
@@ -222,7 +223,7 @@ function pickFolder(o = {}) {
   });
 }
 
-/* ---------- context menu */
+
 function ctxMenu(x, y, items) {
   closeCtx();
   const m = h('div', { id: 'ctx', role: 'menu' });
@@ -240,7 +241,7 @@ function closeCtx() { const m = $('#ctx'); if (m) m.remove(); }
 addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctx')) closeCtx(); }, true);
 addEventListener('blur', closeCtx);
 
-/* ---------- floating selection bar */
+
 const SelBar = {
   show(info, buttons) {
     const bar = $('#selbar'); clear(bar);
@@ -248,7 +249,7 @@ const SelBar = {
     bar.classList.add('on');
   },
   hide() { $('#selbar').classList.remove('on'); },
-  /* the selection controller adds "Select all" once a bar is up, so every list offers it the same way */
+
   extend(n, total, fn) {
     const bar = $('#selbar'); if (!bar.classList.contains('on') || !n || n >= total || $('.selall', bar)) return;
     const b = h('button', { class: 'selall', text: `Select all ${total}`, onclick: fn }), last = bar.lastElementChild;
@@ -256,16 +257,17 @@ const SelBar = {
   },
 };
 
-/* ---------- selection controller, one for every list.
-   Rows carry data-sel="<id>". Click selects one row; Ctrl/Cmd+click or the round box toggles; Shift+click (or Shift on the box) extends a range
-   from the anchor and a second Shift+click only moves the end of that range; drag a box on empty space; Space/arrows/Home/End/Ctrl+A/Esc on the
-   keyboard; long-press or tap on touch. The round box on each row appears on hover and on every row once something is selected.
-   A row with data-group is a heading: its box and click stand for the rows inside its [data-gscope] container (checked, half, or unchecked). */
+
+
+
+
+
 function Selectable(root, o) {
   o = o || {};
   const rowSel = o.rowSel || '[data-sel]', sel = new Set(), winL = [];
-  let anchor = null, focus = null, base = new Set(), swallow = false, band = null, start = null, bandBase = null, lp = null;   // base: what was selected before the current Shift range began
+  let anchor = null, focus = null, base = new Set(), swallow = false, band = null, start = null, bandBase = null, lp = null;
   root.tabIndex = 0;
+  if (!root.getAttribute('aria-label')) root.setAttribute('aria-label', o.label || 'List; arrow keys move, Space selects');
   const all = () => $$(rowSel, root), isGroup = (r) => r.hasAttribute('data-group'), idOf = (r) => r.dataset.sel;
   const shown = (r) => r.offsetParent !== null, leaves = () => all().filter((r) => !isGroup(r)), rows = () => all().filter(shown);
   const members = (r) => $$(rowSel, r.closest('[data-gscope]') || r.parentElement).filter((x) => !isGroup(x)).map(idOf);
@@ -296,13 +298,13 @@ function Selectable(root, o) {
     all() { api.set(leaves().filter(shown).map(idOf)); root.focus({ preventScroll: true }); },
     refresh() { const have = new Set(leaves().map(idOf)); for (const i of [...sel]) if (!have.has(i)) sel.delete(i); if (focus && !all().some((r) => idOf(r) === focus)) focus = null; commit(); change(); },
     pickRow(r) { pick(r, {}); },
-    /* move the selection to the previous/next visible row (used by the quick look) */
+
     step(d) { const rs = leaves().filter(shown); if (!rs.length) return; const ids = rs.map(idOf), cur = api.ids().find((i) => ids.includes(i)), i = cur ? ids.indexOf(cur) : -1;
       const r = rs[Math.max(0, Math.min(rs.length - 1, i < 0 ? 0 : i + d))]; anchor = focus = idOf(r); api.set([anchor]); r.scrollIntoView({ block: 'nearest' }); },
     destroy() { winL.forEach(([t, f]) => removeEventListener(t, f)); winL.length = 0; clearTimeout(lp); if (band) { band.remove(); band = null; } },
   };
 
-  /* one place decides what a click on a row means */
+
   function pick(r, how) {
     const group = isGroup(r), ids = group ? members(r) : [idOf(r)];
     if (how.range && anchor && !group) { sel.clear(); put([...base]); put(rangeIds(anchor, ids[0])); }
@@ -328,7 +330,7 @@ function Selectable(root, o) {
     o.onContext(e, api.ids(), r);
   });
 
-  /* rubber band (mouse) and long-press (touch, pen) */
+
   root.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     if (e.pointerType !== 'mouse') {
@@ -340,7 +342,7 @@ function Selectable(root, o) {
       return;
     }
     if (e.target.closest('button,a,input,select,textarea,.chev,.selbox')) return;
-    if (e.target.closest('[draggable="true"]') || (o.bandOnRows === false && rowOf(e.target))) return;       // a draggable thing starts a drag, not a box
+    if (e.target.closest('[draggable="true"]') || (o.bandOnRows === false && rowOf(e.target))) return;
     start = { x: e.clientX, y: e.clientY }; bandBase = (e.ctrlKey || e.metaKey || e.shiftKey) ? new Set(sel) : new Set();
   });
   const onWin = (type, fn) => { addEventListener(type, fn); winL.push([type, fn]); };
@@ -363,7 +365,7 @@ function Selectable(root, o) {
     const ids = rs.map(idOf); let i = ids.indexOf(focus);
     const go_ = (n) => {
       i = Math.max(0, Math.min(ids.length - 1, (i < 0 ? (n > 0 ? -1 : ids.length) : i) + n)); const r = rs[i]; focus = idOf(r);
-      if (e.ctrlKey || e.metaKey) change();                                                          // only the focus ring moves
+      if (e.ctrlKey || e.metaKey) change();
       else if (e.shiftKey && !isGroup(r)) { if (!anchor) { anchor = focus; commit(); } sel.clear(); put([...base]); put(rangeIds(anchor, focus)); change(); }
       else pick(r, {});
       r.scrollIntoView({ block: 'nearest' }); e.preventDefault();
@@ -376,7 +378,7 @@ function Selectable(root, o) {
     else if (e.key === 'Enter' && focus && rs[i]) { o.onOpen && o.onOpen(focus, rs[i]); e.preventDefault(); }
     else if (o.keys && o.keys[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) { const t = api.ids(); if (t.length) { o.keys[e.key](t, e); e.preventDefault(); } }
   });
-  /* Esc clears the selection wherever the focus is (after pressing a button in the bar, say), unless a dialog, menu or quick look has its own use for it */
+
   onWin('keydown', (e) => {
     if (e.key !== 'Escape' || !sel.size || e.defaultPrevented || !root.isConnected || e.target.closest('input,textarea,select,[contenteditable]') || document.querySelector('dialog[open], #ctx, #palette, .qlook')) return;
     api.clear();
@@ -386,7 +388,7 @@ function Selectable(root, o) {
 }
 
 
-/* swipe (touch/pen only): right = onRight, left = onLeft. Mouse drags are left to the rubber band. */
+
 function swipeable(el, { onRight, onLeft, rightLabel = 'Done', leftLabel = 'Hide' }) {
   let x0 = null, dx = 0, id = null;
   const hint = h('div', { class: 'swipe-hint' }); el.prepend(hint);
@@ -401,13 +403,13 @@ function swipeable(el, { onRight, onLeft, rightLabel = 'Done', leftLabel = 'Hide
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 }
 
-/* ---------- jobs: long actions run in the background of the server (queued, cancellable). The page never waits for one:
-   Jobs.run() returns a promise for whoever wants to know when it ends, and a quiet line in the menu says what is going on.
-   Clicking that line opens the activity list (progress, cancel, and the log for whoever wants it). */
+
+
+
 const Jobs = {
   list: [], known: new Map(), at: new Map(), waiters: new Map(), timer: null, busy: false, panel: null, logs: new Map(), openLog: new Set(), unseen: null, flash: null, term: false, termJob: null,
   async run(startPromise, onTick) {
-    document.documentElement.dataset.busy = '1';             // at once, so nothing reads "idle" between the click and the first poll
+    document.documentElement.dataset.busy = '1';
     let j; try { j = await startPromise; } catch (e) { toast(e.message, { err: true }); Jobs.poll(); return; }
     if (!j || !j.job) { Jobs.poll(); return; }
     if (onTick) { const t = setInterval(() => { const x = Jobs.list.find((y) => y.id === j.job); if (x) onTick(x); }, 500); const stop = () => clearInterval(t); Jobs.waiters.set(j.job, [...(Jobs.waiters.get(j.job) || []), stop]); }
@@ -426,10 +428,10 @@ const Jobs = {
       if (j.state === 'failed') Jobs.unseen = j.id;
       else if (j.state === 'done' && j.name !== 'refresh') { Jobs.flash = j; setTimeout(() => { if (Jobs.flash === j) { Jobs.flash = null; Jobs.draw(); } }, 4000); }
     }
-    for (const id of [...Jobs.waiters.keys()]) if (!r.jobs.some((j) => j.id === id)) { Jobs.waiters.get(id).forEach((f) => f(null)); Jobs.waiters.delete(id); }     // forgotten by the server: do not wait for ever
+    for (const id of [...Jobs.waiters.keys()]) if (!r.jobs.some((j) => j.id === id)) { Jobs.waiters.get(id).forEach((f) => f(null)); Jobs.waiters.delete(id); }
     Jobs.draw();
     if (ended.length) { await refreshBadges(); App.listeners.forEach((f) => f('job')); }
-    else if (moved) App.listeners.forEach((f) => f('progress'));        // files landed while the job is still going: lists that care can refresh
+    else if (moved) App.listeners.forEach((f) => f('progress'));
     if (r.busy || Jobs.waiters.size) Jobs.timer = setTimeout(Jobs.poll, 600);
     if (Jobs.panel) Jobs.drawPanel();
   },
@@ -440,13 +442,13 @@ const Jobs = {
     if (j.state === 'cancelled') return 'cancelled';
     return 'done' + (j.finished ? ' ' + fmtTime(j.finished) : '');
   },
-  draw() {                                   // the small process box above Check Moodle; it opens into a process's terminal
+  draw() {
     const box = $('#proc'), el = $('#activity'); if (!el) return;
     const act = Jobs.list.filter(Jobs.active), run = act.find((x) => x.state === 'running') || act[0], bad = Jobs.unseen && Jobs.list.find((x) => x.id === Jobs.unseen);
     const last = [...Jobs.list].filter((x) => !Jobs.active(x)).sort((a, b) => (b.finished || 0) - (a.finished || 0))[0];
-    const j = run || bad || last || null;                    // whose terminal the box opens: what runs, else what failed, else what finished last
+    const j = run || bad || last || null;
     const order = run ? [run, ...act.filter((x) => x !== run)] : [];
-    const num = (x) => '#' + (order.indexOf(x) + 1);                    // numbered only while running or waiting: #1 is the one running
+    const num = (x) => '#' + (order.indexOf(x) + 1);
     el.className = 'act ' + (run ? 'on' : !j ? '' : j.state === 'failed' ? 'bad' : j.state === 'done' ? 'ok' : '');
     $('.pn', el).textContent = !run ? 'Nothing running' : order.length === 1 ? 'Process #1' : 'Processes ' + order.map(num).join(', ');
     $('.pm', el).textContent = run ? String(order.length) : '–';
@@ -495,18 +497,18 @@ const Jobs = {
   },
 };
 
-/* ---------- badges & sync button */
+
 async function refreshBadges() {
   try { App.S.badges = await api('/api/badges'); } catch (e) { return; }
   const b = App.S.badges;
   const set = (id, n, cls) => { const el = $('#pill-' + id); if (!el) return; el.textContent = n; el.hidden = !n; el.className = 'pill ' + (cls || ''); };
   set('files', b.new_files + b.updates, 'info'); set('deadlines', b.overdue || b.due_soon, b.overdue ? 'hot' : 'info'); set('announcements', b.unread, 'info');
   const sy = $('#sync').parentElement; sy.classList.toggle('busy', !!b.syncing);
-  if (b.running && !Jobs.timer) Jobs.poll();                 // something started elsewhere (the first check, another tab)
+  if (b.running && !Jobs.timer) Jobs.poll();
   const w = $('#syncwhen'); w.textContent = b.syncing ? 'Checking Moodle…' : b.scan_error ? 'Last check failed: ' + b.scan_error : (b.scanned_at ? 'Checked ' + ago(b.scanned_at) : 'Not checked yet'); w.parentElement.classList.toggle('err', !!b.scan_error);
 }
 
-/* ---------- router */
+
 const NAV = [['', 'Dashboard', 'home'], ['files', 'Files', 'files'], ['ai', 'AI', 'ai'], ['tracker', 'Tracker', 'tracker'], ['calendar', 'Calendar', 'calendar'], ['deadlines', 'Deadlines', 'clock'], ['announcements', 'Announcements', 'bell'], ['edit', 'Study', 'study'], ['chat', 'Chat', 'chat'], ['settings', 'Settings', 'settings']];
 function route() { const hsh = decodeURIComponent(location.hash.replace(/^#\/?/, '')); const i = hsh.indexOf('/'); return i < 0 ? { name: hsh, arg: '' } : { name: hsh.slice(0, i), arg: hsh.slice(i + 1) }; }
 function go(name, arg) { location.hash = '#/' + name + (arg ? '/' + encodeURIComponent(arg) : ''); }
@@ -522,7 +524,7 @@ async function render() {
 }
 addEventListener('hashchange', render);
 
-/* ---------- command palette */
+
 function fuzzy(q, s) { q = q.toLowerCase(); s = s.toLowerCase(); let i = 0, score = 0, last = -2; for (let k = 0; k < s.length && i < q.length; k++) if (s[k] === q[i]) { score += (k === last + 1 ? 3 : 1) + (k === 0 || ' /._-'.includes(s[k - 1]) ? 2 : 0); last = k; i++; } return i === q.length ? score : -1; }
 async function openPalette() {
   if ($('#palette')) return;
@@ -541,11 +543,14 @@ async function openPalette() {
   const p = h('div', { id: 'palette', onclick: (e) => { if (e.target === p) close(); } }, h('div', { class: 'box' }, input, ul)); document.body.append(p); draw(); input.focus();
 }
 
-/* ---------- global actions */
+
 const checkMoodle = () => Jobs.run(api('/api/refresh', {}));
-function applyTheme() { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
-const getTheme = () => { try { return localStorage.getItem('theme') || 'system'; } catch (e) { return 'system'; } };
-function setTheme(t) { try { if (t === 'system') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch (e) {} applyTheme(); }
+const PREFS = { theme: ['theme', 'system'], size: ['ui.size', 'normal'], accent: ['ui.accent', 'blue'], motion: ['ui.motion', 'system'], start: ['ui.start', ''] };
+function pref(k) { try { return localStorage.getItem(PREFS[k][0]) || PREFS[k][1]; } catch (e) { return PREFS[k][1]; } }
+function setPref(k, v) { try { if (v === PREFS[k][1]) localStorage.removeItem(PREFS[k][0]); else localStorage.setItem(PREFS[k][0], v); } catch (e) {} applyTheme(); }
+function applyTheme() { const d = document.documentElement.dataset; ['theme', 'size', 'accent', 'motion'].forEach((k) => { const v = pref(k); if (v === PREFS[k][1]) delete d[k]; else d[k] = v; }); }
+const getTheme = () => pref('theme');
+function setTheme(t) { setPref('theme', t); }
 function help(section) { go('help', typeof section === 'string' ? section : ''); }
 async function stopApp() {
   if (!(await dialog({ title: 'Stop Moodle App?', text: 'The page stops working until you start it again from the terminal.', ok: 'Stop', danger: true }))) return;
@@ -571,8 +576,8 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('beforeunload', (e) => { if ([...App.S.docs.values()].some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
-/* ---------- boot */
-async function firstRun() {          // a brand-new install opens the quick start once
+
+async function firstRun() {
   try {
     if (localStorage.getItem('guide.seen')) return;
     const st = await api('/api/setup');
@@ -582,6 +587,7 @@ async function firstRun() {          // a brand-new install opens the quick star
 }
 function boot() {
   applyTheme();
+  if (!location.hash && pref('start')) history.replaceState(null, '', '#/' + pref('start'));
   const app = $('#app'); try { if (localStorage.getItem('side') === 'c') app.classList.add('collapsed'); } catch (e) {}
   const nav = $('#nav');
   NAV.forEach(([k, t, ic]) => nav.append(h('a', { class: 'navitem', href: '#/' + k, 'data-nav': k, title: t }, icon(ic), h('span', { class: 't', text: t }), ['files', 'deadlines', 'announcements'].includes(k) && h('span', { class: 'pill', id: 'pill-' + k, hidden: true }))));

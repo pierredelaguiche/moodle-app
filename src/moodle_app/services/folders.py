@@ -1,16 +1,4 @@
-"""Folder picker: list the sub-folders of a folder, so a path can be chosen by clicking instead of typed.
 
-A browser page cannot open the system's folder dialog and get a real path back, so the app lists folders itself. It
-lists names of folders only (never files or contents), and only inside its roots:
-  - MOODLE_APP_BROWSE_ROOTS (paths separated by os.pathsep), when set;
-  - in the container image (MOODLE_APP_CONTAINER): /study and /projects, the folders compose mounts, since nothing
-    else there is a folder of yours;
-  - otherwise your home folder (and /Volumes on macOS, for external drives).
-Hidden folders and symbolic links are left out, so a link cannot lead the listing outside its roots.
-
-In the container the roots are named after the folders on your computer they stand for (compose passes their paths as
-MOODLE_APP_STUDY_HOST and MOODLE_APP_PROJECTS_HOST), and every listing says where it is on your computer (`host`):
-`/study/Y1` alone does not tell you it is `~/Desktop/Work/Uni …/Y1`."""
 from __future__ import annotations
 
 import os
@@ -21,7 +9,7 @@ MAX_DIRS = 1000
 
 
 def roots():
-    """The folders the picker starts from and may not leave, as resolved paths that exist."""
+
     if os.environ.get("MOODLE_APP_BROWSE_ROOTS"):
         found = [Path(p).expanduser() for p in os.environ["MOODLE_APP_BROWSE_ROOTS"].split(os.pathsep) if p.strip()]
     elif os.environ.get("MOODLE_APP_CONTAINER"):
@@ -32,7 +20,7 @@ def roots():
 
 
 def _hosts():
-    """{container root: the path on your computer it is mounted from}, for the roots compose names."""
+
     if not os.environ.get("MOODLE_APP_CONTAINER"):
         return {}
     pairs = (("/study", "MOODLE_APP_STUDY_HOST"), ("/projects", "MOODLE_APP_PROJECTS_HOST"))
@@ -40,7 +28,7 @@ def _hosts():
 
 
 def _on_host(p, hosts):
-    """Where a container path is on your computer, or None outside the container (there the path is the real one)."""
+
     for root, host in hosts.items():
         if p == root or root in p.parents:
             return host.rstrip("/") + ("/" + p.relative_to(root).as_posix() if p != root else "")
@@ -48,8 +36,7 @@ def _on_host(p, hosts):
 
 
 def browse(path=None):
-    """{path, parent, dirs: [{name, path}], truncated}. No path: the roots themselves (parent None).
-    Raises ValueError for a path that is relative, outside the roots, not a folder, or not readable."""
+
     rs, hosts = roots(), _hosts()
     if not path:
         named = {Path("/study").resolve(): "study folder", Path("/projects").resolve(): "projects"}

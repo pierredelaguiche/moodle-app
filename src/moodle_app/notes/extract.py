@@ -1,4 +1,4 @@
-"""Text extraction for course files, with page markers so generated notes can cite pages."""
+
 import hashlib
 import json
 import os
@@ -13,7 +13,7 @@ _PAGE_RE = re.compile(r"(?m)^<!-- p\.\d+(?::[^>]*)? -->$")
 
 
 class PdfSupportMissing(RuntimeError):
-    """pymupdf is not installed."""
+    pass
 
 
 def _open_pdf(path):
@@ -28,7 +28,7 @@ def _open_pdf(path):
 
 
 def clean_pages(pages):
-    """Drop running headers/footers (lines on >= 60% of pages, only when there are 4+ pages) and bare page numbers."""
+
     lines_per_page = [[ln.strip() for ln in p.splitlines() if ln.strip()] for p in pages]
     repeated = set()
     if len(pages) >= 4:
@@ -47,15 +47,13 @@ CACHE_KEEP_DAYS = 120
 
 
 def configure_cache(directory):
-    """The one place extracted PDF text is kept (the app's data folder, never your study folder). Extraction is an internal
-    step of notes, study guides and questions: a PDF is converted once per (path, size, modified time) and the text is
-    reused, so the same pages are not converted (or paid for) twice."""
+
     global _cache_dir
     _cache_dir = Path(directory) if directory else None
 
 
 def prune_cache(now=None, keep_days=CACHE_KEEP_DAYS) -> int:
-    """Remove cached texts not used for `keep_days` (a changed or deleted PDF leaves its old text behind). Returns the count."""
+
     import time
     if _cache_dir is None or not _cache_dir.is_dir():
         return 0
@@ -80,12 +78,12 @@ def _cache_file(path):
 
 
 def extract(path):
-    """The file's text (see `extract_info`)."""
+
     return extract_info(path)[0]
 
 
 def extract_info(path):
-    """(text, from_cache). PDFs get one `<!-- p.N -->` marker per page (`p.N: no text` for image-only pages)."""
+
     path = Path(path)
     if path.suffix.lower() != ".pdf":
         return path.read_text(encoding="utf-8", errors="replace"), False
@@ -94,7 +92,7 @@ def extract_info(path):
         try:
             text = cf.read_text(encoding="utf-8")
             try:
-                os.utime(cf)                                  # "used now": prune_cache keeps what is still asked for
+                os.utime(cf)
             except OSError:
                 pass
             return text, True
@@ -125,12 +123,12 @@ def _extract_pdf(path):
 
 
 def has_text(text):
-    """False when a document is only page markers (e.g. a scanned PDF)."""
+
     return bool(_PAGE_RE.sub("", text).strip())
 
 
 def split_text(text, max_chars):
-    """Split into chunks of at most max_chars, preferring page boundaries, then line boundaries."""
+
     if len(text) <= max_chars:
         return [text]
     starts = [m.start() for m in _PAGE_RE.finditer(text)] or [0]
@@ -139,7 +137,7 @@ def split_text(text, max_chars):
     blocks = [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
     chunks, cur = [], ""
     for b in blocks:
-        while len(b) > max_chars:                       # a single page longer than the limit: cut on lines
+        while len(b) > max_chars:
             cut = b.rfind("\n", 0, max_chars)
             cut = cut if cut > 0 else max_chars
             if cur:

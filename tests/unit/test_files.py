@@ -1,4 +1,4 @@
-"""Regression tests for the behaviour that must not change (docs/ARCHITECTURE.md), now against the database."""
+
 from pathlib import Path
 
 import pytest
@@ -54,7 +54,7 @@ def test_only_ticked_files_download_unticked_stay_pending(env):
     sync(env)
     assert sorted(r.status for r in env.ctx.files.all()) == ["downloaded", "pending"]
     r = rec(env, "Workshop 1.pdf")
-    assert r.moodle_name == "Resource" and r.sec_name == "Week 1" and r.first_seen          # metadata survives the download
+    assert r.moodle_name == "Resource" and r.sec_name == "Week 1" and r.first_seen
 
 
 def test_existing_file_is_matched_not_new(env):
@@ -125,34 +125,34 @@ def test_week_folder_created_at_threshold_and_existing_reused(env):
 
 
 def test_divided_folder_takes_new_files_into_their_week_below_the_threshold(env):
-    (env.folder / "Lectures" / "Week 1").mkdir(parents=True)                 # the folder is already divided by weeks
-    env.mock.add_file(7, 5, 400, "Lecture 5.pdf", PDF + b"5")                # one file only: far below the threshold of 3
+    (env.folder / "Lectures" / "Week 1").mkdir(parents=True)
+    env.mock.add_file(7, 5, 400, "Lecture 5.pdf", PDF + b"5")
     sync(env)
     dest = pending(env)["Lecture 5.pdf"].dest
-    assert dest.parent == env.folder / "Lectures" / "Week 5"                 # a new week folder, named like its sibling
+    assert dest.parent == env.folder / "Lectures" / "Week 5"
     download(env, "Lecture 5.pdf")
     assert (env.folder / "Lectures" / "Week 5" / "Lecture 5.pdf").exists()
 
 
 def test_divided_rule_covers_any_category_and_leaves_undivided_ones_alone(env):
-    (env.folder / "Coursework" / "week_02").mkdir(parents=True)              # not a week-folder category by default
+    (env.folder / "Coursework" / "week_02").mkdir(parents=True)
     env.mock.add_file(7, 3, 410, "Coursework brief.pdf", PDF + b"c")
     env.mock.add_file(7, 3, 411, "Workshop 3.pdf", PDF + b"w")
     sync(env)
     p = pending(env)
     assert p["Coursework brief.pdf"].dest.parent == env.folder / "Coursework" / "week_03"
-    assert p["Workshop 3.pdf"].dest.parent == env.folder / "Workshops"       # not divided, below the threshold: stays flat
+    assert p["Workshop 3.pdf"].dest.parent == env.folder / "Workshops"
 
 
 def test_divided_folder_keeps_a_file_without_a_week_and_a_chosen_folder(env):
     (env.folder / "Lectures" / "Week 01").mkdir(parents=True)
-    env.mock.add_file(7, 0, 420, "Lecture overview.pdf", PDF + b"o")         # section 0: no week to go to
+    env.mock.add_file(7, 0, 420, "Lecture overview.pdf", PDF + b"o")
     env.mock.add_file(7, 2, 421, "Lecture 2.pdf", PDF + b"2")
     sync(env)
     assert pending(env)["Lecture overview.pdf"].dest.parent == env.folder / "Lectures"
     env.ctx.targets.set(pending(env)["Lecture 2.pdf"].key, "CSCI.999 Test Module/Lectures")
     sync(env)
-    assert pending(env)["Lecture 2.pdf"].dest.parent == env.folder / "Lectures"          # you chose: week grouping leaves it alone
+    assert pending(env)["Lecture 2.pdf"].dest.parent == env.folder / "Lectures"
 
 
 def test_regroup_moves_flat_files_once_threshold_reached(env):
@@ -204,7 +204,7 @@ def test_missing_then_close_stays_closed_and_redownload(env):
     svc.redownload(rec(env, "01 Intro.pdf").key)
     sync(env)
     assert rec(env, "01 Intro.pdf").status == "pending"
-    assert svc.close_missing([rec(env, "01 Intro.pdf").key]) == 0          # not downloaded, so nothing to close
+    assert svc.close_missing([rec(env, "01 Intro.pdf").key]) == 0
 
 
 def test_pending_removed_from_moodle_is_forgotten(env):
@@ -230,7 +230,7 @@ def test_identical_small_file_is_not_kept_twice(env):
     (env.folder / "Misc" / "completely different name.pdf").write_bytes(b"tiny")
     env.mock.add_file(7, 1, 100, "Brand New.pdf", b"tiny")
     sync(env)
-    assert pending(env)                                            # small same-size file is not matched by size alone
+    assert pending(env)
     c = download(env, "Brand New.pdf")
     assert c["same"] == 1 and not (env.folder / "Lectures").exists() and rec(env, "Brand New.pdf").adopted
 

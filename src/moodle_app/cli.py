@@ -1,4 +1,4 @@
-"""Command line. Thin: parse arguments, build a Ctx, call a service."""
+
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,7 @@ from . import __version__, config, db
 from .config import ConfigError
 from .moodle import auth
 from .moodle.client import Moodle, MoodleError, NetworkError
+from .process_lock import WriterBusy, hold_writer
 from .services.context import Ctx
 
 TEMPLATE = {
@@ -30,6 +31,7 @@ TEMPLATE = {
 def build_ctx(args, need_moodle=True, need_root=True):
     s = config.load(args.home)
     s.home.mkdir(parents=True, exist_ok=True)
+    hold_writer(s.home)
     conn = db.connect(s.db_path)
     db.migrate(conn)
     m = None
@@ -44,7 +46,7 @@ def fmt_ts(ts):
     return time.strftime("%a %d %b %H:%M", time.localtime(ts)) if ts else ""
 
 
-# ---------------------------------------------------------------- commands
+
 def cmd_init(args):
     s = config.load(args.home)
     s.home.mkdir(parents=True, exist_ok=True)
@@ -53,6 +55,7 @@ def cmd_init(args):
         print(f"Wrote {s.config_path}. Set \"dest_root\" to the folder that holds one folder per module.")
     else:
         print(f"Config already exists: {s.config_path}")
+    hold_writer(s.home)
     conn = db.connect(s.db_path)
     print(f"Database: {s.db_path} (schema v{db.migrate(conn)})")
     print("Next: `moodle-app token`, then `moodle-app courses`.")
@@ -63,6 +66,25 @@ def cmd_token(args):
     base = s.require_site()
     url, passport = auth.begin(base)
     print("1. Open this link in your browser (logged in to Moodle):\n\n   " + url + "\n")
+    if getattr(args, "copy", False):
+        import shutil
+        try:
+            if sys.platform == "darwin":
+                import subprocess
+                subprocess.run(["pbcopy"], input=url, text=True, check=True)
+                print("The sign-in link was copied to the clipboard.\n")
+            elif shutil.which("wl-copy"):
+                import subprocess
+                subprocess.run(["wl-copy"], input=url, text=True, check=True)
+                print("The sign-in link was copied to the clipboard.\n")
+            elif shutil.which("xclip"):
+                import subprocess
+                subprocess.run(["xclip", "-selection", "clipboard"], input=url, text=True, check=True)
+                print("The sign-in link was copied to the clipboard.\n")
+            else:
+                print("Clipboard copy is unavailable; copy the link above manually.\n")
+        except Exception:
+            print("Clipboard copy is unavailable; copy the link above manually.\n")
     print("2. Moodle redirects to an address starting with  moodlemobile://token=...")
     print("   The browser can't open it, so copy that address instead:")
     print("   - Page shows an 'Open in app'/'Go' link -> right-click it -> Copy link address; or")
@@ -73,7 +95,11 @@ def cmd_token(args):
     except auth.HandshakeError as e:
         sys.exit(str(e))
     if not ok:
-        print("Warning: handshake check did not match (link may be from an earlier attempt). Trying the token anyway.")
+        sys.exit("The pasted address did not match this sign-in attempt. Open the link again and paste the newest address.")
+    try:
+        Moodle(base, tok).call("core_webservice_get_site_info")
+    except (MoodleError, NetworkError) as e:
+        sys.exit(f"Moodle did not accept that token: {e}")
     config.save_token(s, tok)
     print(f"Saved the token to {s.token_path} (mode 0600). Treat it like a password.")
 
@@ -127,8 +153,6 @@ def cmd_download(args):
     svc = FileService(ctx)
     print(f"Downloading {len(chosen)} file(s)...")
     c = svc.download(chosen)
-    with ctx.conn:
-        svc.regroup()
     print(f"Done: {c['new']} new, {c['upd']} updated, {c['same']} identical to existing, {c['failed']} failed.")
 
 
@@ -175,7 +199,7 @@ def cmd_history(args):
 def cmd_ics(args):
     from .services import ics
     ctx = build_ctx(args, need_moodle=False, need_root=False)
-    text = ics.build_ics(ctx.deadlines.all_for_ics(), events=ctx.events.all())
+    text = ics.build_ics(ctx.deadlines.all_for_ics(), events=ctx.events.all_for_ics())
     if args.out:
         Path(args.out).expanduser().write_text(text, encoding="utf-8", newline="")
         print(f"Wrote {args.out}. Import it into your calendar; re-importing updates events in place.")
@@ -207,7 +231,7 @@ def cmd_llm_check(args):
     ctx = build_ctx(args, need_moodle=False, need_root=False)
     cfg = task_config(ctx.settings.llm, args.task)
     print(f"Config{' for ' + args.task if args.task else ''}: provider={cfg.get('provider', 'auto')}, model={cfg.get('model', 'haiku')}")
-    if cfg.get("provider", "auto") in ("auto", "claude", "claude_cli"):          # the key and login report is about Claude only
+    if cfg.get("provider", "auto") in ("auto", "claude", "claude_cli"):
         print("\n".join(diagnose(cfg, ctx.settings.home)))
     from .services import usage
     try:
@@ -226,7 +250,7 @@ def cmd_llm_check(args):
 
 def cmd_serve(args):
     from .web import server
-    ctx = build_ctx(args, need_moodle=False, need_root=False)          # a first run has neither yet: the Help page sets them up
+    ctx = build_ctx(args, need_moodle=False, need_root=False)
     config.ensure_defaults(ctx.settings)
     if ctx.settings.site_url:
         try:
@@ -269,7 +293,8 @@ def main(argv=None):
         return p
 
     add("init", cmd_init, "create the data directory, config template and database")
-    add("token", cmd_token, "get a Moodle token through the browser login")
+    p = add("token", cmd_token, "get a Moodle token through the browser login")
+    p.add_argument("--copy", action="store_true", help="copy the sign-in link to the clipboard when supported")
     add("courses", cmd_courses, "list your courses and which local folder each maps to")
     p = add("sync", cmd_sync, "check Moodle: files, deadlines, announcements")
     p.add_argument("--only", help="comma list of: files,deadlines,announcements")
@@ -316,6 +341,8 @@ def main(argv=None):
         args.fn(args)
     except ConfigError as e:
         sys.exit(f"Config problem: {e}")
+    except WriterBusy as e:
+        sys.exit(str(e))
     except MoodleError as e:
         sys.exit(f"Moodle said no: {e}" + ("  (token expired or wrong? run `moodle-app token`)" if e.code == "invalidtoken" else ""))
     except NetworkError as e:

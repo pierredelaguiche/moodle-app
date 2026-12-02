@@ -11,7 +11,7 @@ license = {text = "MIT"}
 keywords = ["moodle", "study", "notes", "deadlines"]
 classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License", "Topic :: Education", "Development Status :: 4 - Beta"]
 requires-python = ">=3.9"
-dependencies = []
+dependencies = ["tzdata; platform_system == 'Windows'"]
 
 [project.optional-dependencies]
 pdf = ["pymupdf"]

@@ -1,7 +1,4 @@
-"""Repositories: the only place SQL is written. Each takes an open sqlite3 connection.
 
-Writes do not commit by themselves; wrap a unit of work in `with conn:` (services do).
-"""
 from __future__ import annotations
 
 import json
@@ -14,7 +11,7 @@ def now() -> int:
     return int(time.time())
 
 
-# ---------------------------------------------------------------- settings
+
 class Settings:
     def __init__(self, conn):
         self.c = conn
@@ -28,7 +25,7 @@ class Settings:
                        (key, json.dumps(value)))
 
 
-# ---------------------------------------------------------------- courses / sections / activities
+
 class Courses:
     def __init__(self, conn):
         self.c = conn
@@ -55,7 +52,7 @@ class Courses:
 
 
 class Structure:
-    """sections + activities of a course, replaced wholesale on each fetch."""
+
     def __init__(self, conn):
         self.c = conn
 
@@ -86,12 +83,12 @@ class Structure:
         return self.c.execute("SELECT * FROM activities WHERE cmid=?", (cmid,)).fetchone()
 
 
-# ---------------------------------------------------------------- files
+
 @dataclass
 class FileRec:
     key: str
     course_id: int
-    status: str                      # pending | downloaded | ignored
+    status: str
     rel_path: str = ""
     cmid: Optional[int] = None
     section_no: int = 0
@@ -146,7 +143,7 @@ class Files:
         self.c.execute("DELETE FROM files WHERE key=?", (key,))
 
     def rewrite_paths(self, old, new):
-        """A file or folder moved from `old` to `new`: follow it in every record. Returns [(key, course_id, status, old_path, new_path)]."""
+
         n, out = len(old), []
         rows = self.c.execute("SELECT key, course_id, status, rel_path FROM files WHERE rel_path=? OR substr(rel_path,1,?)=?",
                               (old, n + 1, old + "/")).fetchall()
@@ -160,7 +157,7 @@ class Files:
         return {r["status"]: r["n"] for r in self.c.execute("SELECT status, COUNT(*) n FROM files GROUP BY status")}
 
 
-# ---------------------------------------------------------------- deadlines
+
 class Deadlines:
     def __init__(self, conn):
         self.c = conn
@@ -169,7 +166,7 @@ class Deadlines:
         return self.c.execute("SELECT * FROM deadlines WHERE id=?", (id_,)).fetchone()
 
     def put(self, d: dict, ts: int):
-        """Insert or update from Moodle. Your own fields (hidden, done, note) are never touched here."""
+
         old = self.get(d["id"])
         if old is None:
             self.c.execute(
@@ -189,7 +186,7 @@ class Deadlines:
         return "same", None
 
     def mark_gone(self, ids_present, sources, ts):
-        """Deadlines of the given sources that Moodle no longer returns (deleted/hidden there)."""
+
         q = f"SELECT id FROM deadlines WHERE gone=0 AND source IN ({','.join('?' * len(sources))})"
         gone = [r["id"] for r in self.c.execute(q, list(sources)) if r["id"] not in ids_present]
         for i in gone:
@@ -222,7 +219,7 @@ class Deadlines:
             self.c.execute(f"UPDATE deadlines SET {k}=? WHERE id=?", (v, id_))
 
 
-# ---------------------------------------------------------------- announcements
+
 class Announcements:
     def __init__(self, conn):
         self.c = conn
@@ -245,7 +242,7 @@ class Announcements:
         if unread_only:
             q += " WHERE a.read=0"
             return self.c.execute(q + " ORDER BY a.created DESC LIMIT ?", (limit,)).fetchall()
-        # the latest `limit`, plus every unread one however old: the badge counts unread, so the page must be able to show them
+
         return self.c.execute(q + " WHERE a.read=0 OR a.id IN (SELECT id FROM announcements ORDER BY created DESC LIMIT ?)"
                                   " ORDER BY a.created DESC", (limit,)).fetchall()
 
@@ -256,7 +253,7 @@ class Announcements:
         self.c.executemany("UPDATE announcements SET read=? WHERE id=?", [(1 if read else 0, i) for i in ids])
 
 
-# ---------------------------------------------------------------- runs / changes
+
 class History:
     def __init__(self, conn):
         self.c = conn
@@ -285,7 +282,7 @@ class History:
         return self.c.execute(q, (kind,)).fetchone()
 
 
-# ---------------------------------------------------------------- notes manifest
+
 class NotesManifest:
     def __init__(self, conn):
         self.c = conn
@@ -302,13 +299,13 @@ class NotesManifest:
         return {r["rel"]: dict(r) for r in self.c.execute("SELECT * FROM notes_manifest")}
 
     def rewrite(self, old, new):
-        """A generated file (or the folder holding it) was moved by you: keep it known as generated."""
+
         n = len(old)
         for r in self.c.execute("SELECT rel FROM notes_manifest WHERE rel=? OR substr(rel,1,?)=?", (old, n + 1, old + "/")).fetchall():
             self.c.execute("UPDATE notes_manifest SET rel=? WHERE rel=?", (new + r["rel"][n:], r["rel"]))
 
 
-# ---------------------------------------------------------------- where a not-yet-downloaded file should go
+
 class Targets:
     def __init__(self, conn):
         self.c = conn
@@ -329,11 +326,52 @@ class Targets:
             self.c.execute("UPDATE file_targets SET folder_rel=? WHERE key=?", (new + r["folder_rel"][n:], r["key"]))
 
     def prune(self):
-        """Forget choices for files that are no longer waiting to be downloaded."""
+
         self.c.execute("DELETE FROM file_targets WHERE key NOT IN (SELECT key FROM files WHERE status IN ('pending','ignored'))")
 
 
-# ---------------------------------------------------------------- reviewed / todos (schema ready; UI comes with the Tracker)
+class CourseOrganization:
+    def __init__(self, conn):
+        self.c = conn
+
+    def get(self, course_id):
+        row = self.c.execute("SELECT value FROM course_organization WHERE course_id=?", (course_id,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set(self, course_id, value, ts):
+        self.c.execute(
+            "INSERT INTO course_organization(course_id,value,updated) VALUES(?,?,?) "
+            "ON CONFLICT(course_id) DO UPDATE SET value=excluded.value, updated=excluded.updated",
+            (course_id, json.dumps(value, ensure_ascii=False), ts))
+
+    def delete(self, course_id):
+        self.c.execute("DELETE FROM course_organization WHERE course_id=?", (course_id,))
+
+
+class Destinations:
+    def __init__(self, conn):
+        self.c = conn
+
+    def all(self):
+        return {r["key"]: r["folder_rel"] for r in self.c.execute("SELECT key,folder_rel FROM file_destinations")}
+
+    def set(self, key, folder_rel):
+        self.c.execute("INSERT OR REPLACE INTO file_destinations(key,folder_rel) VALUES(?,?)", (key, folder_rel))
+
+    def delete(self, keys):
+        self.c.executemany("DELETE FROM file_destinations WHERE key=?", [(key,) for key in keys])
+
+    def rewrite(self, old, new):
+        size = len(old)
+        rows = self.c.execute(
+            "SELECT key,folder_rel FROM file_destinations WHERE folder_rel=? OR substr(folder_rel,1,?)=?",
+            (old, size + 1, old + "/")).fetchall()
+        for row in rows:
+            self.c.execute("UPDATE file_destinations SET folder_rel=? WHERE key=?",
+                           (new + row["folder_rel"][size:], row["key"]))
+
+
+
 class Reviewed:
     def __init__(self, conn):
         self.c = conn
@@ -351,24 +389,55 @@ class Reviewed:
         return {r["ref"]: r["ts"] for r in self.c.execute("SELECT ref, ts FROM reviewed WHERE scope=?", (scope,))}
 
 
-# ---------------------------------------------------------------- your own calendar entries
+class Todos:
+    def __init__(self, conn):
+        self.c = conn
+
+    def by_course(self, course_id):
+        return self.c.execute(
+            "SELECT id,course_id,text,done,due_ts,url,created FROM todos WHERE course_id=? "
+            "ORDER BY done,due_ts IS NULL,due_ts,created,id", (course_id,)).fetchall()
+
+    def get(self, id_):
+        return self.c.execute("SELECT * FROM todos WHERE id=?", (id_,)).fetchone()
+
+    def add(self, course_id, text, due_ts, url, created):
+        cur = self.c.execute("INSERT INTO todos(course_id,text,due_ts,url,created) VALUES(?,?,?,?,?)",
+                             (course_id, text, due_ts, url, created))
+        return cur.lastrowid
+
+    def update(self, id_, course_id, text, done, due_ts, url):
+        cur = self.c.execute("UPDATE todos SET text=?,done=?,due_ts=?,url=? WHERE id=? AND course_id=?",
+                             (text, 1 if done else 0, due_ts, url, id_, course_id))
+        return cur.rowcount == 1
+
+    def delete(self, id_, course_id):
+        cur = self.c.execute("DELETE FROM todos WHERE id=? AND course_id=?", (id_, course_id))
+        return cur.rowcount == 1
+
+
 class Events:
     def __init__(self, conn):
         self.c = conn
 
-    def add(self, title, start_ts, end_ts=None, all_day=False, course_id=None, note="", ts=0):
-        cur = self.c.execute("INSERT INTO events(title,start_ts,end_ts,all_day,course_id,note,created) VALUES(?,?,?,?,?,?,?)",
-                             (title, start_ts, end_ts, 1 if all_day else 0, course_id, note, ts))
+    def add(self, title, start_ts, end_ts=None, all_day=False, course_id=None, note="", ts=0, timezone="UTC",
+            recurrence="", source_uid=None, source_hash=""):
+        cur = self.c.execute(
+            "INSERT INTO events(title,start_ts,end_ts,all_day,course_id,note,created,timezone,recurrence,source_uid,source_hash) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (title, start_ts, end_ts, 1 if all_day else 0, course_id, note, ts, timezone, recurrence, source_uid, source_hash))
         return cur.lastrowid
 
     def get(self, id_):
         return self.c.execute("SELECT * FROM events WHERE id=?", (id_,)).fetchone()
 
     def update(self, id_, **fields):
-        allowed = {"title", "start_ts", "end_ts", "all_day", "course_id", "note"}
+        allowed = {"title", "start_ts", "end_ts", "all_day", "course_id", "note", "timezone", "recurrence", "source_hash"}
         for k, v in fields.items():
             if k not in allowed:
                 raise ValueError(k)
+            if k == "recurrence" and isinstance(v, dict):
+                v = json.dumps(v)
             self.c.execute(f"UPDATE events SET {k}=? WHERE id=?", (v, id_))
 
     def delete(self, id_):
@@ -377,8 +446,36 @@ class Events:
     def between(self, start_ts, end_ts):
         return self.c.execute(
             "SELECT e.*, c.shortname AS course_short FROM events e LEFT JOIN courses c ON c.id=e.course_id "
-            "WHERE e.start_ts<? AND COALESCE(e.end_ts, e.start_ts)>=? ORDER BY e.start_ts", (end_ts, start_ts)).fetchall()
+            "WHERE (e.recurrence!='' AND e.start_ts<?) OR "
+            "(e.start_ts<? AND COALESCE(e.end_ts, e.start_ts)>=?) ORDER BY e.start_ts",
+            (end_ts, end_ts, start_ts)).fetchall()
+
+    def overrides(self, event_id):
+        return {r["occurrence_key"]: dict(r) for r in self.c.execute(
+            "SELECT * FROM event_overrides WHERE event_id=?", (event_id,))}
+
+    def set_override(self, event_id, occurrence_key, fields, cancelled=False):
+        self.c.execute(
+            "INSERT INTO event_overrides(event_id,occurrence_key,title,start_ts,end_ts,all_day,course_id,note,cancelled) "
+            "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id,occurrence_key) DO UPDATE SET "
+            "title=excluded.title,start_ts=excluded.start_ts,end_ts=excluded.end_ts,all_day=excluded.all_day,"
+            "course_id=excluded.course_id,note=excluded.note,cancelled=excluded.cancelled",
+            (event_id, occurrence_key, fields["title"], fields["start_ts"], fields["end_ts"], fields["all_day"],
+             fields["course_id"], fields["note"], int(bool(cancelled))))
+
+    def clear_overrides(self, event_id):
+        self.c.execute("DELETE FROM event_overrides WHERE event_id=?", (event_id,))
+
+    def by_source_uid(self, source_uid):
+        return self.c.execute("SELECT * FROM events WHERE source_uid=?", (source_uid,)).fetchone()
+
+    def add_override(self, event_id, occurrence_key, fields, cancelled=False):
+        self.set_override(event_id, occurrence_key, fields, cancelled)
 
     def all(self):
         return self.c.execute("SELECT e.*, c.shortname AS course_short FROM events e LEFT JOIN courses c ON c.id=e.course_id "
                               "ORDER BY e.start_ts").fetchall()
+
+    def all_for_ics(self):
+        rows = self.all()
+        return [{**dict(row), "overrides": self.overrides(row["id"])} for row in rows]

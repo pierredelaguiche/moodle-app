@@ -1,7 +1,4 @@
-"""The digest: what changed since you last looked, what is due, where you are behind, and what to do first.
 
-Pure read-model over the database. `build` returns data for the page, `render_text` the same as plain text for the terminal.
-"""
 from __future__ import annotations
 
 import json
@@ -11,6 +8,7 @@ from ..domain.text import html_to_text
 from . import tracker
 
 DAY = 86400
+OVERDUE_WINDOW = 14 * DAY
 
 
 def _day_label(due, now):
@@ -28,7 +26,7 @@ def build(ctx, since=None, now=None):
     now = now or ctx.ts()
     seen = ctx.settings_repo.get("digest_seen")
     since = since if since is not None else (seen or now - 7 * DAY)
-    rows = ctx.deadlines.upcoming(now - 14 * DAY, include_hidden=False)
+    rows = ctx.deadlines.upcoming(now - OVERDUE_WINDOW, include_hidden=False)
     open_ = [r for r in rows if not r["done"] and r["status"] == "open"]
     overdue = [r for r in open_ if r["due_ts"] < now]
     soon = [r for r in open_ if now <= r["due_ts"] < now + 7 * DAY]

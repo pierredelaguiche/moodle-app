@@ -1,8 +1,4 @@
-"""The backend of the web interface: everything the page can ask for, as plain methods that return plain data.
 
-No HTTP here. `server.py` is the only caller and the only code that knows about requests; this module, `jobs.py` and the
-services below it are the back end, and `static/` is the front end, which talks to it through `/api/*` only.
-Long actions are started with `App.start` and run as jobs (queued, cancellable, ordered; see jobs.py)."""
 from __future__ import annotations
 
 import json
@@ -18,6 +14,8 @@ from ..host import get_bridge
 from ..services import calendar as calendar_service
 from ..services import digest as digest_service
 from ..services import ics as ics_service
+from ..services import latex as latex_service
+from ..services import organization as organization_service
 from ..services import sync as sync_service
 from ..services import tracker as tracker_service
 from ..services.editor import MAX_BYTES, RAW_TYPES, TEXT_SUFFIXES, Editor
@@ -33,7 +31,7 @@ class App:
     def __init__(self, ctx, bridge=None):
         self.x = ctx
         self.bridge = bridge or get_bridge(ctx.settings.home)
-        self.lock = threading.RLock()            # guards the one database connection; held for database work only
+        self.lock = threading.RLock()
         self.jobs = Jobs()
         self.scanned_at, self.scan_error = None, None
         self.token = secrets.token_urlsafe(24)
@@ -41,29 +39,28 @@ class App:
         self.layout = Layout(ctx)
         self._editor = None
         ctx.log = self._log
-        ctx.check, ctx.progress, ctx.detail = jobs.check, jobs.progress, jobs.detail      # services stop at safe points and report how far they are
+        ctx.check, ctx.progress, ctx.detail = jobs.check, jobs.progress, jobs.detail
 
     def _log(self, msg):
-        print(msg)                               # inside a job this lands in the job log; otherwise on the terminal
+        print(msg)
 
-    # ---------- jobs (see jobs.py: queued, cancellable, ordered) ----------
+
     TITLES = {"refresh": "Checking Moodle", "download": "Downloading", "notes": "Writing notes", "audio": "Audio guide"}
 
     def start(self, name, fn, title=None):
-        """Queue a long action and return its Job at once. Checks of Moodle are background work: they wait behind what you
-        started yourself, and a second one joins the first."""
+
         background = name == "refresh"
         return self.jobs.submit(name, fn, title or self.TITLES.get(name, name), priority=BACKGROUND if background else USER, coalesce=background)
 
     @property
-    def job(self):                               # the most recent job (what /api/job reports when no id is given)
+    def job(self):
         return self.jobs.latest()
 
     def stop(self, timeout=8.0):
-        """Quitting: interrupt every job at its next safe point, then tidy up. Returns False if a job did not stop in time."""
+
         ok = self.jobs.shutdown(timeout)
         if getattr(self, "_chat", None) is not None:
-            self._chat.stop_all()                # a running chat answer is stopped too; what it wrote so far is kept
+            self._chat.stop_all()
         self.clean_previews()
         if ok:
             with self.lock:
@@ -74,7 +71,7 @@ class App:
         return ok
 
     def _idle_during_network(self, m):
-        """Let the page read the database while a Moodle request is in flight (only when no transaction is open)."""
+
         orig = m.call
 
         def call(fn, **params):
@@ -82,7 +79,7 @@ class App:
             if free:
                 try:
                     self.lock.release()
-                except RuntimeError:                 # this thread does not hold it
+                except RuntimeError:
                     free = False
             try:
                 return orig(fn, **params)
@@ -109,7 +106,7 @@ class App:
             try:
                 sync_service.run_sync(self.x, what=what)
                 self.scanned_at, self.scan_error = time.time(), None
-            except Exception as e:               # network down, token expired, ...
+            except Exception as e:
                 self.scan_error = str(e)
                 print(f"! Moodle check failed: {e}")
             finally:
@@ -125,9 +122,7 @@ class App:
                 print("Nothing to download.")
                 return
             print(f"Downloading {len(chosen)} file(s)...")
-            c = self.files.download(chosen, lock=self.lock)          # fetched in parallel; the lock is held only to put each file in place
-            with self.lock, self.x.conn:
-                self.files.regroup()
+            c = self.files.download(chosen, lock=self.lock)
             print(f"Done: {c['new']} new, {c['upd']} updated, {c['same']} identical to existing, {c['failed']} failed.")
             jobs.check()
             print("Re-checking Moodle to update the record...")
@@ -135,7 +130,7 @@ class App:
         return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}")
 
     def place(self, keys, dir_rel, download=True):
-        """Choose the folder for Moodle files that are not on disk (new, ignored or deleted here) and, if asked, download them there."""
+
         keys = [k for k in keys if self.x.files.get(k)]
         dir_rel = self.layout._norm(dir_rel)
         for part in (dir_rel.split("/") if dir_rel else []):
@@ -153,12 +148,12 @@ class App:
                         if not r:
                             continue
                         if r.status == "downloaded" and r.rel_path and (self.x.root / r.rel_path).exists():
-                            continue                                   # already here: moving it is a different action
+                            continue
                         self.x.targets.set(k, dir_rel)
                         if r.status == "ignored":
                             self.files.unignore([k])
                             need_check = True
-                        elif r.status == "downloaded":                 # deleted here: ask for it again
+                        elif r.status == "downloaded":
                             self.files.redownload(k)
                             need_check = True
                         else:
@@ -179,7 +174,7 @@ class App:
             print(f"Done: {c['new']} new, {c['same']} identical to existing, {c['failed']} failed.")
         return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}" if download else "Saving the destination")
 
-    # ---------- AI page (the only place LLM calls start; see Handler.LLM_PATHS)
+
     @property
     def ai(self):
         from ..services.ai import AI
@@ -187,7 +182,7 @@ class App:
             self._ai = AI(self.x, self.lock)
         return self._ai
 
-    # ---------- Chat page: Claude Code working in a folder you pick (see services/chat.py; Handler.CHAT_PREFIX)
+
     @property
     def chat(self):
         from ..services.chat import Chat
@@ -195,7 +190,7 @@ class App:
             self._chat = Chat(self.x, self.lock, ai=self.ai)
         return self._chat
 
-    # ---------- sync actions that finish immediately ----------
+
     def safe_path(self, rel):
         root = self.x.root.resolve()
         p = (root / rel).resolve()
@@ -208,7 +203,7 @@ class App:
 
     def open_external(self, rel):
         p = self.editor.resolve(rel)
-        if p.suffix.lower() not in self.OPEN_OK:             # never hand programs or scripts to the system
+        if p.suffix.lower() not in self.OPEN_OK:
             raise ValueError(f"{p.suffix or 'this type'} files are not opened from here")
         self.bridge.open(p)
 
@@ -219,7 +214,7 @@ class App:
         return self.x.settings.home / "tmp" / "preview"
 
     def preview(self, key):
-        """Fetch a Moodle file only to look at it. The temporary copy is deleted before this returns; nothing is saved."""
+
         rec, url = self.x.files.get(key), self.x.urls.get(key)
         if not rec:
             raise ValueError("unknown file")
@@ -260,11 +255,11 @@ class App:
     def deadlines(self):
         now = self.x.ts()
         with self.lock:
-            rows = self.x.deadlines.upcoming(now - 3 * 86400, include_hidden=True)
+            rows = self.x.deadlines.upcoming(now - digest_service.OVERDUE_WINDOW, include_hidden=True)
         return {"now": now, "items": [{
             "id": r["id"], "course": r["course_short"], "title": r["title"], "due_ts": r["due_ts"], "kind": r["kind"],
             "status": r["status"], "grade": r["grade_text"], "url": r["url"], "done": bool(r["done"]), "hidden": bool(r["hidden"]),
-            "overdue": r["status"] == "open" and r["due_ts"] < now, "cutoff_ts": r["cutoff_ts"], "gone": bool(r["gone"]),
+            "overdue": not r["done"] and r["status"] == "open" and r["due_ts"] < now, "cutoff_ts": r["cutoff_ts"], "gone": bool(r["gone"]),
             "note": r["note"]} for r in rows]}
 
     def set_deadline(self, id_, **flags):
@@ -299,7 +294,7 @@ class App:
         return self._editor
 
     def badges(self):
-        """Counts for the menu: things that want your attention."""
+
         with self.lock:
             now = self.x.ts()
             c = self.x.conn
@@ -307,7 +302,7 @@ class App:
                     "updates": c.execute("SELECT COUNT(*) FROM files WHERE status='downloaded' AND upd_modified IS NOT NULL").fetchone()[0],
                     "unread": c.execute("SELECT COUNT(*) FROM announcements a JOIN courses c ON c.id=a.course_id WHERE a.read=0").fetchone()[0],
                     "overdue": c.execute("SELECT COUNT(*) FROM deadlines WHERE gone=0 AND hidden=0 AND done=0 AND status='open' AND due_ts<? "
-                                         "AND due_ts>=?", (now, now - 14 * 86400)).fetchone()[0],
+                                         "AND due_ts>=?", (now, now - digest_service.OVERDUE_WINDOW)).fetchone()[0],
                     "due_soon": c.execute("SELECT COUNT(*) FROM deadlines WHERE gone=0 AND hidden=0 AND done=0 AND status='open' "
                                           "AND due_ts>=? AND due_ts<?", (now, now + 3 * 86400)).fetchone()[0],
                     "scanned_at": self.scanned_at, "scan_error": self.scan_error, "now": now,
@@ -327,7 +322,38 @@ class App:
         with self.lock:
             return calendar_service.build(self.x, start, end, include_hidden)
 
-    # ---------- courses: which Moodle courses are followed, and adding the ones the folder names did not match
+    def compile_latex(self, rel):
+        return latex_service.compile_tex(self.editor, rel)
+
+    def organization(self):
+        with self.lock:
+            return organization_service.read(self.x)
+
+    def save_organization(self, value, course_id=None):
+        with self.lock:
+            return organization_service.save(self.x, value, course_id)
+
+    def reset_course_organization(self, course_id):
+        with self.lock:
+            organization_service.reset(self.x, course_id)
+
+    def organization_preview(self, course_id):
+        with self.lock:
+            return organization_service.preview(self.x, course_id)
+
+    def apply_organization(self, course_id, moves, folders=None):
+        with self.lock, self.x.conn:
+            return organization_service.apply(self.x, course_id, moves, self.layout, folders)
+
+    def organization_preview_all(self):
+        with self.lock:
+            return organization_service.preview_all(self.x)
+
+    def apply_organization_all(self, plans):
+        with self.lock, self.x.conn:
+            return organization_service.apply_all(self.x, plans, self.layout)
+
+
     def courses(self):
         with self.lock:
             added = sync_service.course_map(self.x)
@@ -347,9 +373,7 @@ class App:
         return {"courses": rows, "connected": self.x.moodle is not None, "years": divided}
 
     def _folder_name(self, info):
-        """The folder name a course gets, in the style of your module folders: '<CODE> <Title>' (LZSCC.321 Languages and
-        Compilation). The code comes from the short or full name, written with or without the dot like most of your folders;
-        the title loses the code, separators and year tags such as (2025/26)."""
+
         import re
         from ..domain.years import module_dirs
         full, short = (info.get("fullname") or "").strip(), (info.get("shortname") or "").strip()
@@ -358,7 +382,7 @@ class App:
         title = full or short or f"Course {info.get('id')}"
         if m:
             title = re.sub(r"\b" + m.group(1) + r"\.?" + m.group(2) + r"\b", " ", title, flags=re.I)
-        title = re.sub(r"[\(\[]\s*(?:\d{4}(?:\s*[/\-–]\s*\d{2,4})?|20\d\d\w*|AY[^\)\]]*|Y\d)\s*[\)\]]", " ", title)   # (2025/26), [2024-25]
+        title = re.sub(r"[\(\[]\s*(?:\d{4}(?:\s*[/\-–]\s*\d{2,4})?|20\d\d\w*|AY[^\)\]]*|Y\d)\s*[\)\]]", " ", title)
         title = re.sub(r"\b20\d\d\s*[/\-–]\s*\d{2,4}\b", " ", title)
         title = re.sub(r'[\\/:*?"<>|]+', " ", title)
         title = re.sub(r"\s+", " ", title).strip(" -–_.,;")
@@ -372,8 +396,7 @@ class App:
         return f"{code} {title}".strip()[:120] if title and title.upper() != code.upper() else code
 
     def add_all_courses(self):
-        """Follow every course that is not followed yet, each in the folder `courses()` suggests (its year folder when the
-        study folder is divided by years). Returns what was added and what could not be."""
+
         done, failed = [], []
         for c in self.courses()["courses"]:
             if c["tracked"]:
@@ -385,8 +408,7 @@ class App:
         return {"added": done, "failed": failed}
 
     def add_course(self, ref, folder=""):
-        """Follow a course: `ref` is its Moodle id or the address of its page (…/course/view.php?id=123). The course gets a
-        folder in the study folder (made if missing) and is checked from now on, enrolled or not, as long as Moodle lets you open it."""
+
         import re
         from ..moodle import fetch
         from ..services.layout import LayoutError, clean_name
@@ -432,7 +454,7 @@ class App:
         return {"id": cid, "name": info.get("fullname") or "", "folder": name}
 
     def remove_course(self, cid):
-        """Stop following a course you added. Its folder and files stay; a folder named after its module code would still match it."""
+
         with self.lock:
             added = sync_service.course_map(self.x)
             if added.pop(str(int(cid)), None) is None:
@@ -443,8 +465,7 @@ class App:
         return {"removed": int(cid)}
 
     def connections(self):
-        """What the app is plugged into, one entry per connector, for Settings > Connections: where files come from (Moodle),
-        where they live (the study folder), which model writes notes, and the calendar feed other programs read."""
+
         from ..llm.providers import LLMError
         s, st = self.x.settings, self.setup.status()
         with self.lock:
@@ -478,7 +499,7 @@ class App:
             fac, measured = self.ai.audio.factor(e)
             reach = None
             try:
-                e.voices()                                           # a quick call: is the engine there now?
+                e.voices()
             except tts.TTSError as err:
                 reach = str(err)
             voice = ("warn" if reach else "ok", "Not reachable" if reach else "Ready", ([reach] if reach else []) + [e.destination, f"Voice {self.ai.audio.cfg()['voice']}, speed {self.ai.audio.cfg()['speed']}"]
@@ -491,8 +512,7 @@ class App:
         return {"items": items, "home": str(s.home), "config_path": str(s.config_path)}
 
     def model_rows(self):
-        """The model table of Settings > Connections: the default and one row per task, each with what config.json says
-        (empty = inherited) and what it resolves to (`AI.target`: model and where text goes, or the error)."""
+
         from .. import config
         llm = self.x.settings.llm or {}
         rows = []
@@ -501,7 +521,9 @@ class App:
             cmd = raw.get("command") or []
             rows.append({"scope": scope, "task": task, "label": label, "provider": raw.get("provider") or "", "model": raw.get("model") or "",
                          "base_url": raw.get("base_url") or "", "command": cmd if isinstance(cmd, str) else config.join_args(cmd),
-                         "local": raw.get("local") is True, "target": self.ai.target(task)})
+                         "local": raw.get("local") is True, "timeout": raw.get("timeout") if isinstance(raw.get("timeout"), int) else "",
+                         "thinking": {True: "on", False: "off"}.get(raw.get("thinking"), ""),
+                         "cap_output": {True: "on", False: "off"}.get(raw.get("cap_output"), ""), "target": self.ai.target(task)})
         return rows
 
     def ics_key(self):
@@ -514,4 +536,4 @@ class App:
 
     def ics(self):
         with self.lock:
-            return ics_service.build_ics(self.x.deadlines.all_for_ics(), events=self.x.events.all()).encode("utf-8")
+            return ics_service.build_ics(self.x.deadlines.all_for_ics(), events=self.x.events.all_for_ics()).encode("utf-8")

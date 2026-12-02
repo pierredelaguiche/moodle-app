@@ -1,4 +1,4 @@
-"""The folder picker's backend (services/folders.py, GET /api/fs/dirs): folder names only, inside its roots only."""
+
 import os
 
 import pytest
@@ -23,9 +23,9 @@ def tree(tmp_path, monkeypatch):
 def test_lists_folders_only_and_never_leaves_its_roots(tree, tmp_path):
     assert folders.browse() == {"path": None, "parent": None, "host": None, "dirs": [{"name": str(tree), "path": str(tree)}], "truncated": False}
     top = folders.browse(str(tree))
-    assert [d["name"] for d in top["dirs"]] == ["b", "Uni Lancaster Leipzig"]       # no files, no hidden folders, no links; natural case order
-    assert top["host"] is None                                                         # outside Docker the path is the real one
-    assert top["parent"] is None                                                       # a root: nothing above it to go to
+    assert [d["name"] for d in top["dirs"]] == ["b", "Uni Lancaster Leipzig"]
+    assert top["host"] is None
+    assert top["parent"] is None
     inner = folders.browse(str(tree / "Uni Lancaster Leipzig"))
     assert [d["name"] for d in inner["dirs"]] == ["Y1", "Y2"] and inner["parent"] == str(tree)
     for bad in (str(tmp_path / "outside"), str(tree / "link"), str(tree / ".." / ".."), "relative/path", str(tree / "file.txt"), str(tree / "nope")):
@@ -37,10 +37,10 @@ def test_roots_by_where_the_app_runs(tmp_path, monkeypatch):
     monkeypatch.delenv("MOODLE_APP_BROWSE_ROOTS", raising=False)
     monkeypatch.delenv("MOODLE_APP_CONTAINER", raising=False)
     assert folders.roots()[0] == __import__("pathlib").Path.home().resolve()
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")                                   # Docker: only the mounted folders (absent here)
+    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
     assert all(str(r) in ("/study", "/projects") for r in folders.roots())
     monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", os.pathsep.join([str(tmp_path), str(tmp_path / "missing")]))
-    assert folders.roots() == [tmp_path.resolve()]                                    # the override wins; missing roots are dropped
+    assert folders.roots() == [tmp_path.resolve()]
 
 
 def test_the_picker_endpoint_needs_the_token(web, tree):
@@ -73,9 +73,9 @@ def test_in_docker_the_picker_names_the_folders_on_your_computer(tmp_path, monke
     assert inner["host"] == "/Users/pierre/Desktop/Work/Uni Lancaster Leipzig/Y1" and folders.browse(str(study))["host"].endswith("Leipzig")
     monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
     monkeypatch.setenv("MOODLE_APP_STUDY_HOST", "/Users/pierre/S")
-    monkeypatch.undo()                                                            # the real _hosts reads the environment
+    monkeypatch.undo()
     monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
     monkeypatch.setenv("MOODLE_APP_STUDY_HOST", "/Users/pierre/S")
     assert folders._hosts() == {__import__("pathlib").Path("/study").resolve(): "/Users/pierre/S"}
     monkeypatch.delenv("MOODLE_APP_CONTAINER")
-    assert folders._hosts() == {}                                                 # outside Docker paths are already the real ones
+    assert folders._hosts() == {}

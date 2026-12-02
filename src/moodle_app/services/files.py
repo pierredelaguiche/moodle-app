@@ -1,9 +1,4 @@
-"""File tracking: compare what Moodle lists with what you have, download what you pick, keep the record in the database.
 
-Rules preserved from the first version (see docs/ARCHITECTURE.md, "Behaviour that must not change"):
-only ticked files download; every Moodle file is recorded; copies you already have are matched, not re-downloaded;
-moved files are followed; week folders form at a threshold, and a folder already divided by weeks takes new files into their week; old versions are archived, never overwritten.
-"""
 from __future__ import annotations
 
 import contextlib
@@ -15,24 +10,33 @@ from pathlib import Path
 from typing import Optional
 
 from ..db.repos import FileRec
-from ..domain.classify import classify
 from ..domain.duplicates import VERSIONS_DIR, build_index, find_duplicate, find_moved
+from ..domain.naming import format_name
 from ..domain.util import rel_posix, safe_name, sha256_file
-from ..domain.weeks import is_divided, week_dir, week_for
+from ..domain.weeks import is_divided, week_dir, week_dirs, week_for, week_name
 from ..moodle.fetch import FileItem
+from ..process_lock import process_lock
+from . import organization
+
+
+def _week_in(base, week, style):
+    have = week_dirs(base)
+    if week in have:
+        return have[week]
+    return base / format_name(week_name([d.name for d in have.values()], week), style)
 
 
 @dataclass
 class Pending:
     item: FileItem
-    kind: str                        # NEW | UPD
+    kind: str
     prev: Optional[FileRec]
-    dest: Path                       # absolute
-    folder: Path                     # module folder (absolute)
+    dest: Path
+    folder: Path
     index: dict
     cat: Optional[str] = None
     first_seen: int = 0
-    fixed: bool = False              # you chose the folder: week grouping leaves it alone
+    fixed: bool = False
 
     @property
     def key(self):
@@ -53,7 +57,7 @@ class Reconciled:
 
 
 def week_counts(files, folder: Path, root: Path, cats):
-    """(category, section) -> [keys] of files WE downloaded into <folder>/<category>/... (adopted files are never counted or moved)."""
+
     out = {}
     for rec in files.values():
         if rec.adopted or rec.status != "downloaded":
@@ -74,15 +78,19 @@ class FileService:
     def __init__(self, ctx):
         self.x = ctx
 
-    # ---------------------------------------------------------------- reconcile (no downloads)
+
     def reconcile(self, course_row, items) -> Reconciled:
         x, root = self.x, self.x.root
         folder = root / course_row["folder_rel"]
         cid = course_row["id"]
-        cats, rule = x.settings.categories, x.settings.week_folders
         now = x.ts()
         recs = {r.key: r for r in x.files.by_course(cid)}
+        cats, rule = x.settings.categories, x.settings.week_folders
         chosen = x.targets.all()
+        explicit = x.destinations.all()
+        allocations = organization.allocation(x, course_row, items)
+        file_style = x.settings.organization.get("file_style", "keep")
+        folder_style = x.settings.organization.get("folder_style", "keep")
         index = build_index(folder)
         res = Reconciled()
         res.moved = self._relocate(recs, index, root)
@@ -98,7 +106,7 @@ class FileService:
             status = prev.status if prev else None
             if prev is None or status in ("ignored", "pending"):
                 hit = find_duplicate(index, claimed, fname, it.size)
-                if hit:                                         # already in this module folder: downloaded, not new/ignored
+                if hit:
                     claimed.add(str(hit))
                     rec = FileRec(it.key, cid, "downloaded", rel_posix(hit, root), it.cmid, it.section_no, it.section_name,
                                   it.activity_name, it.filename, True, it.size, sig[0], sig[1], None, None,
@@ -123,16 +131,18 @@ class FileService:
             if have:
                 dest, kind, cat = root / prev.rel_path, "UPD", None
             else:
-                cat = classify(cats, it.filename, it.activity_name, it.section_name)
-                target = folder if cat == "." else folder / cat
-                dest, kind = target / fname, "NEW"
-            fixed = kind == "NEW" and it.key in chosen
-            if fixed:
-                dest = (root / chosen[it.key] / fname) if chosen[it.key] else (root / fname)
+                target_rel, cat, _, layout = allocations[it.key]
+                dest, kind = root / target_rel / format_name(fname, file_style, is_file=True), "NEW"
+                if layout != organization.CATEGORY:
+                    cat = None
+            fixed = kind == "NEW" and (it.key in chosen or it.key in explicit)
+            if kind == "NEW" and it.key in explicit:
+                dest = root / explicit[it.key] / dest.name
+            elif fixed:
+                dest = (root / chosen[it.key] / dest.name) if chosen[it.key] else (root / dest.name)
             entries.append(Pending(it, kind, prev if kind == "UPD" else None, dest, folder, index, cat,
                                    prev.first_seen if prev else now, fixed))
-        # week grouping. A category folder that is already divided into weeks takes every new file straight into its week
-        # (the week folder is created when missing, named like its siblings); otherwise week folders form at the threshold.
+
         wk_cats = rule["categories"]
         counts = week_counts(recs, folder, root, wk_cats) if rule["threshold"] > 0 else {}
         pend, divided = {}, {}
@@ -147,15 +157,15 @@ class FileService:
             if not wk:
                 continue
             if divided[base]:
-                e.dest = week_dir(folder, e.cat, wk) / e.dest.name
+                e.dest = _week_in(base, wk, folder_style) / e.dest.name
             elif e.cat in wk_cats and rule["threshold"] > 0:
                 pend.setdefault((e.cat, wk), []).append(e)
         for (cat, secn), es in pend.items():
             if len(counts.get((cat, secn), [])) + len(es) >= rule["threshold"]:
-                wd = week_dir(folder, cat, secn)
+                wd = _week_in(es[0].dest.parent, secn, folder_style)
                 for e in es:
                     e.dest = wd / e.dest.name
-        # record everything Moodle has
+
         for e in entries:
             it = e.item
             if e.kind == "NEW":
@@ -170,7 +180,7 @@ class FileService:
                 e.prev.upd_modified, e.prev.upd_size, e.prev.last_seen = it.timemodified, it.size, now
                 x.files.put(e.prev)
                 x.change("updated_file", cid, it.key, {"name": it.filename})
-        for k, r in list(recs.items()):                          # removed from Moodle before you downloaded it
+        for k, r in list(recs.items()):
             if r.status == "pending" and k not in seen:
                 x.files.delete(k)
                 x.targets.delete([k])
@@ -181,7 +191,7 @@ class FileService:
         return res
 
     def _relocate(self, recs, index, root) -> int:
-        """Follow files you moved: a tracked file gone from its recorded path but present elsewhere in the module folder."""
+
         claimed = {str(root / r.rel_path) for r in recs.values()
                    if r.status == "downloaded" and r.rel_path and (root / r.rel_path).exists()}
         n = 0
@@ -202,7 +212,7 @@ class FileService:
                 n += 1
         return n
 
-    # ---------------------------------------------------------------- regroup
+
     def regroup(self, dry_run=False) -> int:
         x, root = self.x, self.x.root
         rule = x.settings.week_folders
@@ -219,7 +229,7 @@ class FileService:
                 for k in keys:
                     rec = recs[k]
                     p = root / rec.rel_path
-                    if p.parent != folder / cat or not p.exists():     # only flat, still-present files
+                    if p.parent != folder / cat or not p.exists():
                         continue
                     dest, n = wdir / p.name, 0
                     while dest.exists():
@@ -237,13 +247,9 @@ class FileService:
             x.conn.commit()
         return moved
 
-    # ---------------------------------------------------------------- download
-    def download(self, entries, moodle=None, workers=None, lock=None) -> dict:
-        """Fetch the files in parallel (the network is the slow part), then put each one in place, one at a time.
 
-        `workers` defaults to the `sync.parallel_downloads` setting (4). `lock`, when given, is held only while a fetched file
-        is put in place and recorded, so whoever shares the database (the web page) is not kept waiting during the transfer.
-        `ctx.check()` is called between files: a cancelled run keeps the files already in place and removes the partial ones."""
+    def download(self, entries, moodle=None, workers=None, lock=None) -> dict:
+
         x = self.x
         m = moodle or x.moodle
         counts = {"new": 0, "upd": 0, "same": 0, "failed": 0}
@@ -276,7 +282,7 @@ class FileService:
                         self._place(entries[i], tmps[i], counts)
                 done += 1
                 x.progress(done, len(entries))
-        finally:                                              # also on cancel: stop what has not started, wait for what has, tidy up
+        finally:
             for fut in futures:
                 fut.cancel()
             pool.shutdown(wait=True)
@@ -291,14 +297,18 @@ class FileService:
     def _rel(self, e):
         try:
             return e.dest.relative_to(e.folder)
-        except ValueError:                                    # you chose a folder outside this module's folder
+        except ValueError:
             return e.dest.relative_to(self.x.root)
 
     def _place(self, e, tmp, counts):
-        """Put one fetched file where it belongs and record it (the part of a download that touches the folder and the database)."""
+        x = self.x
+        with process_lock(x.settings.home, "moodle-files.lock", timeout=120):
+            self._place_locked(e, tmp, counts)
+
+    def _place_locked(self, e, tmp, counts):
         x, root = self.x, self.x.root
         it, prev, dest, folder, index = e.item, e.prev, e.dest, e.folder, e.index
-        if not prev:                                  # pick a free name (different file, same name -> week prefix)
+        if not prev:
             fname, n = dest.name, 0
             while dest.exists():
                 n += 1
@@ -312,7 +322,7 @@ class FileService:
         base = dict(course_id=it.course_id, cmid=it.cmid, section_no=it.section_no, sec_name=it.section_name,
                     moodle_name=it.activity_name, filename=it.filename, size=it.size, sig_modified=it.timemodified,
                     sig_size=it.size, upd_modified=None, upd_size=None, first_seen=e.first_seen or now, last_seen=now)
-        if not prev:                                  # confirm duplicates by content (catches small files)
+        if not prev:
             got = tmp.stat().st_size
             dup = next((p for p in index.get(got, []) if sha256_file(p) == sha256_file(tmp)), None)
             if dup:
@@ -323,7 +333,7 @@ class FileService:
                     x.targets.delete([it.key])
                 counts["same"] += 1
                 return
-        if dest.exists():                             # keep the previous version rather than overwrite silently
+        if dest.exists():
             vdir = dest.parent / VERSIONS_DIR
             vdir.mkdir(exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(dest.stat().st_mtime))
@@ -332,9 +342,11 @@ class FileService:
         tmp.replace(dest)
         if it.timemodified:
             os.utime(dest, (it.timemodified, it.timemodified))
-        with x.conn:                                  # saved file by file: an interrupted run loses nothing
+        with x.conn:
             x.files.put(FileRec(it.key, status="downloaded", rel_path=rel_posix(dest, root),
                                 adopted=bool(prev and prev.adopted), **base))
+            if e.fixed:
+                x.destinations.set(it.key, rel_posix(dest.parent, root))
             x.change("downloaded", it.course_id, it.key, {"to": rel_posix(dest, root), "update": bool(prev)})
             x.targets.delete([it.key])
         index.setdefault(dest.stat().st_size, []).append(dest)
@@ -342,7 +354,7 @@ class FileService:
         counts["upd" if prev else "new"] += 1
         x.log(f"  + {'updated' if prev else 'saved'}  {rel}")
 
-    # ---------------------------------------------------------------- decisions
+
     def ignore(self, keys) -> int:
         n = 0
         with self.x.conn:
@@ -357,7 +369,7 @@ class FileService:
         return n
 
     def close_missing(self, keys) -> int:
-        """You deleted these yourself: they stop showing as missing and are not offered again (recorded as ignored)."""
+
         n = 0
         with self.x.conn:
             for k in keys:

@@ -1,7 +1,7 @@
 'use strict';
-/* Deadlines, Announcements, Activity log. */
+
 (function () {
-  /* ---------------- deadlines */
+
   let dHost = null, dSel = null, showAll = false, dq = '', dData = null;
   async function dLoad() { dData = await api('/api/deadlines'); if (dHost) dDraw(); }
   const groupOf = (x, now) => { const s0 = secs(startOfDay(new Date(now * 1000))); if (x.overdue) return ['0', 'Overdue']; if (x.due_ts < s0) return ['1', 'Earlier']; if (x.due_ts < s0 + DAY) return ['2', 'Today']; if (x.due_ts < s0 + 2 * DAY) return ['3', 'Tomorrow']; if (x.due_ts < s0 + 7 * DAY) return ['4', 'This week']; return ['5', 'Later']; };
@@ -25,7 +25,7 @@
         list.append(row);
       });
     });
-    const bar = h('div', { class: 'bar' }, h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'data-search': '', placeholder: 'Filter  /', value: dq, oninput: (e) => { dq = e.target.value.trim().toLowerCase(); dDraw(); $('[data-search]').focus(); } })),
+    const bar = h('div', { class: 'bar' }, h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'data-search': '', placeholder: 'Filter  /', 'aria-label': 'Filter deadlines', value: dq, oninput: (e) => { dq = e.target.value.trim().toLowerCase(); dDraw(); $('[data-search]').focus(); } })),
       h('label', { class: 'row muted' }, h('input', { type: 'checkbox', checked: showAll, onchange: (e) => { showAll = e.target.checked; dDraw(); } }), 'Show done, hidden and older'), h('span', { class: 'sp' }),
       h('button', { text: 'Copy calendar feed link', title: 'Subscribe in a calendar app that can reach this computer (keep the link private)', onclick: safe(async () => { const l = await api('/api/ics-link'); await navigator.clipboard.writeText(location.origin + l.path); toast('Feed link copied. It only works while Moodle App is running.'); }) }), h('button', { text: 'Calendar', onclick: () => go('calendar') }));
     clear(dHost).append(h('div', { class: 'phead' }, h('h1', { text: 'Deadlines' }), h('span', { class: 'sub', text: items.filter((x) => !x.done && x.status === 'open').length + ' open' })), bar, items.length ? list : h('div', { class: 'empty' }, h('b', { text: 'Nothing due' }), showAll ? 'No deadlines recorded yet.' : 'Everything is done or hidden. Tick “Show done” to see it.'));
@@ -49,23 +49,23 @@
     return () => { dHost = null; dSel = null; App.listeners = App.listeners.filter((x) => x !== l); };
   } };
 
-  /* ---------------- announcements */
+
   let aHost = null, aSel = null, aOnlyUnread = false, aData = null;
   const expanded = new Set();
   async function aLoad() { aData = await api('/api/announcements'); if (aHost) aDraw(); }
   const markRead = safe(async (ids, read = true, all = false) => { await api('/api/announcements/read', all ? { all: true } : { ids, read }); await Promise.all([aLoad(), refreshBadges()]); });
   function aDraw() {
     const keep = $('#main').scrollTop, keepSel = aSel ? aSel.ids() : [], items = aData.items.filter((x) => !aOnlyUnread || !x.read), byId = Object.fromEntries(aData.items.map((x) => [String(x.id), x]));
-    const list = h('div', { class: 'list' });
+    const list = h('div', { class: 'list', 'aria-label': 'Announcements' });
     items.forEach((x) => {
       const open = expanded.has(x.id);
-      list.append(h('div', { class: 'item', style: { 'align-items': 'flex-start' }, dataset: { sel: String(x.id) } }, 
+      list.append(h('div', { class: 'item', style: { 'align-items': 'flex-start' }, dataset: { sel: String(x.id) } },
         h('div', { class: 'grow' }, h('div', { class: 'row' }, !x.read ? h('span', { class: 'badge b-new', text: 'Unread' }) : null, h('span', { class: 'tag', text: x.course }),
           h('button', { class: 'ghost title', 'aria-expanded': String(open), style: { 'text-align': 'left', 'font-weight': x.read ? '500' : '700' }, text: x.subject, onclick: () => { open ? expanded.delete(x.id) : expanded.add(x.id); if (!open && !x.read) markRead([x.id]); else aDraw(); } }), h('span', { class: 'sp' }), h('span', { class: 'meta', text: fmtDate(x.created) + (x.author ? ' · ' + x.author : '') })),
-          open ? h('div', { class: 'msg', style: { 'white-space': 'pre-wrap', margin: '8px 0 2px', 'max-height': '24em', overflow: 'auto' }, text: x.text || '(empty)' }) : h('div', { class: 'meta', style: { 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'max-width': '70ch' }, text: x.text.replace(/\s+/g, ' ').slice(0, 140) })))); 
+          open ? h('div', { class: 'msg', style: { 'white-space': 'pre-wrap', margin: '8px 0 2px', 'max-height': '24em', overflow: 'auto' }, text: x.text || '(empty)' }) : h('div', { class: 'meta', style: { 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'max-width': '70ch' }, text: x.text.replace(/\s+/g, ' ').slice(0, 140) }))));
     });
     const unread = aData.items.filter((x) => !x.read).length;
-    clear(aHost).append(h('div', { class: 'phead' }, h('h1', { text: 'Announcements' }), h('span', { class: 'sub', text: unread + ' unread' }), h('span', { class: 'sp' }), h('button', { text: 'Activity log', title: 'Everything that changed in recent checks', onclick: () => go('history') }), h('button', { text: 'Mark all read', disabled: !unread, onclick: () => markRead([], true, true) })),
+    clear(aHost).append(h('div', { class: 'phead' }, h('h1', { text: 'Announcements' }), h('span', { class: 'sub', text: unread + ' unread' }), h('span', { class: 'sp' }), h('button', { text: 'Mark all read', disabled: !unread, onclick: () => markRead([], true, true) })),
       h('div', { class: 'bar' }, h('button', { class: 'chip', 'aria-pressed': String(!aOnlyUnread), text: 'All', onclick: () => { aOnlyUnread = false; aDraw(); } }), h('button', { class: 'chip', 'aria-pressed': String(aOnlyUnread), text: 'Unread', onclick: () => { aOnlyUnread = true; aDraw(); } })),
       items.length ? list : h('div', { class: 'empty' }, h('b', { text: aOnlyUnread ? 'All caught up' : 'No announcements yet' }), aOnlyUnread ? 'Nothing unread.' : 'Check Moodle to fetch the latest.'));
     aSel = Selectable(list, { rowSel: '[data-sel]', onChange: (ids) => { if (!ids.length) return SelBar.hide(); const xs = ids.map((i) => byId[i]).filter(Boolean), anyUnread = xs.some((x) => !x.read);
@@ -81,7 +81,7 @@
     return () => { aHost = null; aSel = null; App.listeners = App.listeners.filter((x) => x !== l); };
   } };
 
-  /* ---------------- activity log */
+
   let hHost = null, hFilter = 'all';
   const CAT = { new_file: 'files', updated_file: 'files', downloaded: 'files', ignored: 'files', closed: 'files', moved: 'files', deadline_new: 'deadlines', deadline_changed: 'deadlines', deadline_status: 'deadlines', deadline_gone: 'deadlines', announcement: 'announcements' };
   const base = (p) => (p || '').split('/').pop();

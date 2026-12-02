@@ -1,5 +1,5 @@
 'use strict';
-/* Dashboard = the digest: what to do first, what is due, where you are behind, what changed. */
+
 (function () {
   const greet = () => { const hr = new Date().getHours(); return hr < 5 ? 'Late night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; };
   let host = null;

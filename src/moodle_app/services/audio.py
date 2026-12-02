@@ -1,15 +1,4 @@
-"""Audio guides, in two visible steps (docs/ARCHITECTURE.md, "The AI layer").
 
-1. **Script** (LLM, task `audio_script`): a note, a study guide or any text file is rewritten for listening and saved as
-   `<module>/Notes/Audio/<name> - script.md`. It is editable and protected by the notes manifest like a note: an edited script is
-   never overwritten without *Rewrite*. A long source is rewritten section by section; there is no merge step.
-2. **Speech** (a local TTS engine, `tts/providers.py`): the script is split by paragraph, each piece is spoken, and the pieces are
-   joined into `<module>/Notes/Audio/<name>.mp3` (or `.wav`). Pieces are kept in `<home>/cache/tts` until the job succeeds, so a
-   cancelled or failed run resumes where it stopped.
-
-Both run as jobs (queued, cancellable between sections / pieces, progress through `ctx.progress` and `ctx.detail`). The time to speak is
-estimated from a speed factor measured on this computer (`Test voice`, and every finished piece), kept per engine in the database.
-Script text goes only to the engine named in `tts.base_url` (`Engine.where` says whether that is this computer)."""
 from __future__ import annotations
 
 import base64
@@ -29,7 +18,7 @@ AUDIO_SUFFIXES = (".mp3", ".wav", ".m4a")
 VERSION = "audio_script_v1"
 SPEECH_VERSION = "audio_speech_v1"
 FACTOR_KEY = "tts_factor"
-DEFAULT_FACTOR = 0.35                        # seconds to make one second of audio, until one has been measured
+DEFAULT_FACTOR = 0.35
 SYSTEM = ("You turn study material into a script that is read aloud by a text-to-speech voice. Use only the supplied text; "
           "explain more than the page does, but add no new facts. Everything you write is spoken, so write maths, symbols and "
           "abbreviations as words. Output only the script.")
@@ -40,7 +29,7 @@ MINUTES = (1, 60)
 
 
 def minutes_text(seconds):
-    """`3 min` / `45 s`: the one way durations are written to the person."""
+
     return f"{round(seconds / 60)} min" if seconds >= 90 else f"{max(1, round(seconds))} s"
 
 
@@ -49,14 +38,14 @@ def clock(seconds):
 
 
 class Audio:
-    """Audio guides for one `AI` (it supplies the providers, the lock, the study folder and the usage chip)."""
+
 
     def __init__(self, ai):
         self.ai, self.x = ai, ai.x
 
-    # ---------- settings
+
     def cfg(self, **over):
-        """The `tts` config with its defaults; `over` replaces keys for one call (a preview of unsaved choices)."""
+
         t = {**(self.x.settings.tts or {}), **{k: v for k, v in over.items() if v not in (None, "")}}
         speed = min(2.0, max(0.5, float(t.get("speed") or 1.0)))
         minutes = min(MINUTES[1], max(MINUTES[0], int(t.get("minutes") or 10)))
@@ -67,7 +56,7 @@ class Audio:
         return tts.make_engine({**self.cfg(**over)})
 
     def factor(self, engine):
-        """(seconds to make one second of audio, whether it was measured) for this engine."""
+
         with self.ai.lock:
             f = (self.x.settings_repo.get(FACTOR_KEY, {}) or {}).get(engine.key)
         if f:
@@ -75,7 +64,7 @@ class Audio:
         return float(self.cfg().get("speed_factor") or DEFAULT_FACTOR), False
 
     def learn(self, engine, audio_s, gen_s):
-        """A running average of how long this engine takes per second of audio (the last 20 measurements count)."""
+
         if audio_s <= 0.5 or gen_s <= 0:
             return
         new = gen_s / audio_s
@@ -86,9 +75,9 @@ class Audio:
             allf[engine.key] = {"factor": round(old["factor"] + (new - old["factor"]) / n, 4), "n": n}
             self.x.settings_repo.set(FACTOR_KEY, allf)
 
-    # ---------- where things are
+
     def _where(self, rel):
-        """(module, source path, is_script, script rel, output stem) for a file inside a module."""
+
         f = self.ai._inside(rel)
         root = self.ai._root()
         module = next((m for m in sorted(self.ai.modules(), key=len, reverse=True) if (root / m) in f.parents), None)
@@ -102,7 +91,7 @@ class Audio:
 
     @staticmethod
     def _body(f):
-        """The text of a source: Markdown and text are read as they are (front matter dropped), PDFs go through the text cache."""
+
         if f.suffix.lower() in (".md", ".markdown", ".txt"):
             return planner.strip_front_matter(f.read_text(encoding="utf-8", errors="replace")).strip()
         if f.suffix.lower() not in SOURCE_SUFFIXES:
@@ -110,20 +99,19 @@ class Audio:
         return extract_info(f)[0].strip()
 
     def _status(self, out, rel, version, input_hash, force):
-        """new / kept (yours) / overwrite / refresh / fresh: the notes rule, so an edited script or file is never replaced unasked."""
+
         with self.ai.lock:
             man = self.x.notes_manifest.all()
         return planner._decide(SimpleNamespace(out=out, version=version), input_hash, man, rel, force)
 
-    # ---------- planning (no model, no engine call except a quick voice list)
+
     def plan(self, rel, minutes=None, force=False):
-        """What *Audio guide* would do for `rel`, as data for the confirm: the script step (model, tokens, status) and the
-        speech step (engine, where the text goes, audio length, time to make it). Calls no model and speaks nothing."""
+
         module, f, is_script, script_rel, stem = self._where(rel)
         c = self.cfg(minutes=minutes)
         script_f = self.ai._root() / script_rel
         out = {"module": module, "script_rel": script_rel, "minutes": c["minutes"], "voice": c["voice"], "speed": c["speed"], "lang": c["lang"]}
-        if is_script:                                           # speak an edited script: nothing to write first
+        if is_script:
             script = {"runs": False, "status": "fresh", "note": "script already written"}
         else:
             text = self._body(f)
@@ -144,7 +132,7 @@ class Audio:
             except LLMError as e:
                 script["error"] = str(e)
         out["script"] = script
-        # the speech step is planned from the script when it exists, else from the planned length (minutes of speech)
+
         chars = len(self._body(script_f)) if script_f.is_file() else c["minutes"] * 1000
         speech = {"chars": chars, "pieces": max(1, len(tts.chunk_script(self._body(script_f), c["max_chunk"]))) if script_f.is_file() else None}
         try:
@@ -153,7 +141,7 @@ class Audio:
             audio_s = tts.estimate_seconds(chars, c["speed"])
             gen_s = audio_s * fac
             audio_rel = f"{stem}.{eng.fmt}"
-            ih = planner.sha(SPEECH_VERSION + "\0" + "|".join([eng.key, eng.fmt, c["voice"], str(c["speed"]), c["lang"]]))      # + the script text, below
+            ih = planner.sha(SPEECH_VERSION + "\0" + "|".join([eng.key, eng.fmt, c["voice"], str(c["speed"]), c["lang"]]))
             st = "new"
             if script_f.is_file():
                 ih = planner.sha(ih + "\0" + self._body(script_f))
@@ -170,7 +158,7 @@ class Audio:
         return out
 
     def parts(self, text, c):
-        """The source cut into requests of at most `part_chars`, at headings first: a long source is rewritten section by section."""
+
         sections = [s for s in re.split(r"(?m)^(?=#{1,3}\s)", text) if s.strip()]
         parts, cur = [], ""
         for s in sections:
@@ -183,9 +171,9 @@ class Audio:
             parts.append(cur)
         return parts or [text]
 
-    # ---------- step 1: the script
+
     def script_job(self, rel, minutes=None, force=False):
-        """The job body that writes the script for `rel` (a note, a study guide or any text file). Returns a function for `App.start`."""
+
         module, f, is_script, script_rel, _ = self._where(rel)
         if is_script:
             raise ValueError("this already is a script: use Make audio")
@@ -241,9 +229,9 @@ class Audio:
             print(f"Script written: {script_rel} ({len(body):,} characters, about {minutes_text(tts.estimate_seconds(len(body)))} of speech; {tin:,} tokens in, {tout:,} out)")
         return work
 
-    # ---------- step 2: the speech
+
     def speak_job(self, rel, force=False, **over):
-        """The job body that speaks a script (`rel` may be the script, or the note it came from) into one audio file."""
+
         module, f, is_script, script_rel, stem = self._where(rel)
         script_f = f if is_script else self.ai._root() / script_rel
         if not script_f.is_file():
@@ -279,7 +267,7 @@ class Audio:
                 pf = cache / f"{key}.{eng.fmt}"
                 files.append(pf)
                 if pf.is_file() and pf.stat().st_size:
-                    data, took = pf.read_bytes(), 0.0                       # done in an earlier, interrupted run
+                    data, took = pf.read_bytes(), 0.0
                 else:
                     data, took = tts.timed(eng.speak, piece, c["voice"], c["speed"], c["lang"])
                     tmp = pf.with_name(pf.name + ".tmp")
@@ -290,7 +278,7 @@ class Audio:
                 made_s += secs
                 if took:
                     spent, fresh_audio = spent + took, fresh_audio + secs
-                rate = spent / fresh_audio if fresh_audio else fac           # measured here, else the stored factor
+                rate = spent / fresh_audio if fresh_audio else fac
                 left_chars = total_chars - sum(map(len, pieces[:n]))
                 eta = tts.estimate_seconds(left_chars, c["speed"]) * rate
                 self.x.progress(n, len(pieces))
@@ -305,14 +293,14 @@ class Audio:
             with self.ai.lock, self.x.conn:
                 self.x.notes_manifest.put(audio_rel, ih, SPEECH_VERSION, planner.file_hash(out), time.strftime("%Y-%m-%dT%H:%M:%S"))
             self.learn(eng, fresh_audio, spent)
-            for pf in set(files):                                        # the pieces were only for resuming
+            for pf in set(files):
                 pf.unlink(missing_ok=True)
             print(f"Audio written: {audio_rel} ({minutes_text(made_s)}, {len(audio) // 1024:,} KB)")
         return work
 
-    # ---------- the voice: state, test and preview
+
     def state(self):
-        """What the voice settings and the *Make audio* controls need: the engine (or why there is none), the grouped voices, the choices."""
+
         c = self.cfg()
         out = {"voice": c["voice"], "speed": c["speed"], "lang": c["lang"], "minutes": c["minutes"], "langs": tts.LANG_NAMES}
         try:
@@ -328,8 +316,7 @@ class Audio:
                 "voices": tts.group_voices(names), "factor": fac, "measured": measured}
 
     def check(self, preview=False, voice=None, speed=None, lang=None):
-        """*Test voice*: speak one sentence, measure the engine's speed and remember it. With `preview` the sentence comes back as
-        audio (base64) for the page to play; nothing is saved to the study folder."""
+
         c = self.cfg(voice=voice, speed=speed, lang=lang)
         eng = self.engine(voice=voice, speed=speed, lang=lang)
         text = SAMPLE.get(c["lang"], SAMPLE["en"])

@@ -1,7 +1,4 @@
-"""The container setup (roadmap B): the app's three container hooks, and the safety properties of the Docker files.
 
-Docker itself is not run here (no network, no daemon in CI's unit job); the files are checked as text, which is enough
-for what must never change: the port is published on 127.0.0.1 only, and no secret ends up in the image."""
 import json
 import re
 import threading
@@ -37,7 +34,7 @@ def test_the_server_listens_on_loopback_unless_the_image_says_otherwise(tmp_path
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         port = server.Handler.port
         assert srv.server_address[0] == "0.0.0.0"
-        # every other rule is unchanged: no token, a foreign Host header -> refused
+
         assert get(port, "/api/badges") == 403
         assert get(port, "/api/badges", app.token, host=f"192.168.1.5:{port}") == 403
         assert get(port, "/api/badges", app.token) == 200
@@ -52,10 +49,10 @@ def test_the_mounted_study_folder_is_the_default_and_settings_still_win(tmp_path
     for d in (home, study, other):
         d.mkdir()
     monkeypatch.setenv("MOODLE_APP_STUDY", str(study))
-    assert config.load(home).dest_root == study                                   # a first run in the container
+    assert config.load(home).dest_root == study
     assert next(f for f in config.editable(config.load(home))["fields"] if f["key"] == "dest_root")["value"] == str(study)
     (home / "config.json").write_text(json.dumps({"dest_root": str(other)}))
-    assert config.load(home).dest_root == other                                   # chosen in Settings: kept
+    assert config.load(home).dest_root == other
     monkeypatch.delenv("MOODLE_APP_STUDY")
     (home / "config.json").write_text("{}")
     assert config.load(home).dest_root is None
@@ -75,14 +72,14 @@ def test_compose_publishes_on_loopback_only_and_keeps_secrets_out_of_the_image()
     compose = (ROOT / "compose.yaml").read_text()
     ports = re.findall(r'^\s*-\s*"([^"]*:\d*[^"]*)"\s*(?:#.*)?$', compose.split("ports:", 1)[1].split("env_file:", 1)[0], re.M)
     assert ports and all(p.startswith("127.0.0.1:") for p in ports), ports
-    assert compose.count("ports:") == 1                                           # the voice engine is not published at all
+    assert compose.count("ports:") == 1
     assert "network_mode" not in compose and "privileged" not in compose
     assert "cap_drop: [ALL]" in compose and "no-new-privileges:true" in compose
-    assert not re.search(r"(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)\s*[:=]\s*\S", compose)     # secrets come from .env only
+    assert not re.search(r"(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)\s*[:=]\s*\S", compose)
     docker = (ROOT / "Dockerfile").read_text()
     assert "MOODLE_APP_BIND=0.0.0.0" in docker and "USER app" in docker
     assert not re.search(r"^\s*(ENV|ARG)\s+.*(TOKEN|API_KEY)", docker, re.M)
-    assert not re.search(r"^COPY\s+(\.|\./)\s", docker, re.M)                    # never the whole folder: only the package
+    assert not re.search(r"^COPY\s+(\.|\./)\s", docker, re.M)
     ignored = (ROOT / ".dockerignore").read_text().split()
     assert {".env", "data/", ".venv/", ".git/", "config.json", "token", "web_token", ".llm_key"} <= set(ignored)
     assert ".env" in (ROOT / ".gitignore").read_text().split() and "/data/" in (ROOT / ".gitignore").read_text().split()

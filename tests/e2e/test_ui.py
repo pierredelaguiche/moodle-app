@@ -1,4 +1,4 @@
-"""Browser tests (real Chromium via Playwright) for the pages and gestures. Skipped when Playwright/Chromium is not installed."""
+
 import json
 import re
 import time
@@ -16,7 +16,7 @@ def browser():
     with pw.sync_playwright() as p:
         try:
             b = p.chromium.launch()
-        except Exception as e:                                   # no browser binary here
+        except Exception as e:
             pytest.skip(f"Chromium not available: {e}")
         yield b
         b.close()
@@ -26,7 +26,7 @@ def browser():
 def ui(browser, tmp_path):
     env = seed(tmp_path)
     ctx = browser.new_context(viewport={"width": 1360, "height": 860})
-    ctx.add_init_script("try { localStorage.setItem('guide.seen', '1') } catch (e) {}")      # the first-run redirect to Help is tested on its own
+    ctx.add_init_script("try { localStorage.setItem('guide.seen', '1') } catch (e) {}")
     page = ctx.new_page()
     page.errors = []
     page.on("console", lambda m: page.errors.append((m.type, m.text)) if m.type in ("error", "warning") else None)
@@ -48,11 +48,11 @@ def goto(ui, route):
     ui.page.wait_for_timeout(250)
 
 
-LEAF = ".pane.left .frow.lf"                                   # one row per Moodle file
+LEAF = ".pane.left .frow.lf"
 
 
 def expand_all(ui):
-    """The Files page with every Moodle file listed (10 rows) in the left tree."""
+
     goto(ui, "files")
     ui.page.wait_for_selector(".org .pane.left .frow")
     ui.page.locator("select.show").select_option("all")
@@ -64,12 +64,12 @@ def sel_count(ui):
 
 
 def wait_job(ui):
-    """Until no job is waiting or running (the page marks <html data-busy>), plus a moment for the lists to redraw."""
+
     ui.page.wait_for_function("() => document.documentElement.dataset.busy === '0'", timeout=20000)
     ui.page.wait_for_timeout(300)
 
 
-# ---------------------------------------------------------------- pages
+
 @pytest.mark.parametrize("route", ["", "files", "tracker", "calendar", "deadlines", "announcements", "history", "edit"])
 def test_every_page_renders_without_console_or_csp_errors(ui, route):
     goto(ui, route)
@@ -79,14 +79,14 @@ def test_every_page_renders_without_console_or_csp_errors(ui, route):
     assert ui.page.errors == []
 
 
-def test_history_is_reachable_from_the_menu_and_from_announcements(ui):
+def test_history_is_reachable_from_the_menu_and_not_from_announcements(ui):
     ui.page.click("#more")
     ui.page.get_by_role("menuitem", name="Activity log").click()
     ui.page.wait_for_selector("h1:has-text('Activity log')")
     assert ui.page.locator(".hist").count() > 0
     goto(ui, "announcements")
-    ui.page.get_by_role("button", name="Activity log").click()
-    ui.page.wait_for_selector("h1:has-text('Activity log')")
+    ui.page.wait_for_selector("h1:has-text('Announcements')")
+    assert ui.page.get_by_role("button", name="Activity log").count() == 0
     assert not ui.page.locator("#nav >> text=History").count() and not ui.page.locator("#nav >> text=Activity").count()
 
 
@@ -98,7 +98,7 @@ def test_dashboard_digest_shows_focus_and_stats(ui):
     assert ui.page.locator(".stat").count() == 5
 
 
-# ---------------------------------------------------------------- selection
+
 def test_click_ctrl_click_shift_click_and_keyboard_selection(ui):
     expand_all(ui)
     rows = ui.page.locator(LEAF)
@@ -106,10 +106,10 @@ def test_click_ctrl_click_shift_click_and_keyboard_selection(ui):
     rows.nth(1).click()
     assert sel_count(ui) == 1
     rows.nth(4).click(modifiers=["Shift"])
-    assert sel_count(ui) == 4                                   # rows 1..4
-    rows.nth(7).click(modifiers=["Control"])
+    assert sel_count(ui) == 4
+    rows.nth(7).click(modifiers=["ControlOrMeta"])
     assert sel_count(ui) == 5
-    rows.nth(2).click(modifiers=["Control"])                    # toggle one off
+    rows.nth(2).click(modifiers=["ControlOrMeta"])
     assert sel_count(ui) == 4
     assert ui.page.inner_text("#selbar .info") == "4 Moodle files selected"
     rows.nth(0).click()
@@ -128,7 +128,7 @@ def test_rubber_band_selects_rows_under_the_box_and_adds_with_ctrl(ui):
     expand_all(ui)
     rows = ui.page.locator(LEAF)
     b0, b3 = rows.nth(0).bounding_box(), rows.nth(2).bounding_box()
-    x = b0["x"] - 8                                                  # start in the empty indent beside a row (rows themselves drag)
+    x = b0["x"] - 8
     ui.page.mouse.move(x, b0["y"] + 2)
     ui.page.mouse.down()
     ui.page.mouse.move(x + 90, b3["y"] + b3["height"] - 2, steps=8)
@@ -145,25 +145,25 @@ def test_rubber_band_selects_rows_under_the_box_and_adds_with_ctrl(ui):
     assert sel_count(ui) == 4
 
 
-# ---------------------------------------------------------------- bulk actions
+
 def test_download_selection_then_track_and_review(ui):
     expand_all(ui)
-    ui.page.locator(".pane.right .frow.dir", has_text="Workshops").locator(".inc.direct").click()     # the folder's count picks its incoming files
+    ui.page.locator(".pane.right .frow.dir", has_text="Workshops").locator(".inc.direct").click()
     assert sel_count(ui) == 4
     ui.page.locator("#selbar").get_by_role("button", name="Download 4").click()
     wait_job(ui)
     assert len(list((ui.folder / "Workshops").glob("*.pdf"))) == 4
     ui.page.wait_for_selector(LEAF + ".st-downloaded")
-    # mark two reviewed by keyboard in the Organise view
+
     goto(ui, "files")
-    ui.page.locator(".pane.right .frow.rf", has_text="Workshop").first.click()        # the folder opened by itself when the files landed
+    ui.page.locator(".pane.right .frow.rf", has_text="Workshop").first.click()
     ui.page.keyboard.press("Shift+ArrowDown")
     ui.page.keyboard.press("r")
     ui.page.wait_for_selector(".rv")
     assert ui.page.locator(".rv").count() == 2
     goto(ui, "tracker")
     ui.page.wait_for_selector(".wk")
-    assert ui.page.locator(".wk", has_text="W1").inner_text().split()[-1] == "1/3"                 # Workshop 1.1 is the only reviewed file of week 1
+    assert ui.page.locator(".wk", has_text="W1").inner_text().split()[-1] == "1/3"
     totals = ui.page.inner_text(".course .ch")
     assert re.search(r"2/10", totals)
 
@@ -195,15 +195,15 @@ def test_tracker_week_button_marks_whole_week_done(ui):
     assert "W3" in ui.page.locator(".wk.done").inner_text()
 
 
-# ---------------------------------------------------------------- deadlines
+
 def test_deadline_done_button_and_touch_swipe(ui):
     goto(ui, "deadlines")
     ui.page.wait_for_selector(".item")
     item = ui.page.locator(".item", has_text="Coursework 1")
-    assert item.locator("input[type=checkbox]").count() == 0 and item.locator(".selbox").count() == 1   # one box per row: the select box
+    assert item.locator("input[type=checkbox]").count() == 0 and item.locator(".selbox").count() == 1
     item.get_by_role("button", name="Mark done").click()
     ui.page.wait_for_function("() => ![...document.querySelectorAll('.item')].some(e => e.textContent.includes('Coursework 1'))")
-    assert ui.ctx.deadlines.get("7:301:assign")["done"] == 1                      # done items leave the open list
+    assert ui.ctx.deadlines.get("7:301:assign")["done"] == 1
     ui.page.locator("label:has-text('Show done') input").check()
     ui.page.wait_for_selector(".item.done")
     ui.page.locator(".item", has_text="Project plan").evaluate("""(el) => {
@@ -225,10 +225,10 @@ def test_deadlines_shift_range_and_bulk_hide(ui):
     assert ui.page.locator(".item.selected").count() == 3
     ui.page.get_by_role("button", name="Hide").click()
     ui.page.wait_for_function("() => document.querySelectorAll('.item.selected').length === 0")
-    assert len(ui.ctx.deadlines.all_for_ics()) == 7                          # 10 deadlines, 3 hidden
+    assert len(ui.ctx.deadlines.all_for_ics()) == 7
 
 
-# ---------------------------------------------------------------- announcements
+
 def test_announcement_expands_and_marks_read_and_html_is_plain_text(ui):
     goto(ui, "announcements")
     ui.page.get_by_role("button", name="Notice 0").click()
@@ -238,7 +238,7 @@ def test_announcement_expands_and_marks_read_and_html_is_plain_text(ui):
     assert ui.page.errors == []
 
 
-# ---------------------------------------------------------------- calendar
+
 def test_calendar_add_edit_drag_and_delete_own_event(ui):
     goto(ui, "calendar")
     ui.page.get_by_role("button", name="Agenda").click()
@@ -247,11 +247,14 @@ def test_calendar_add_edit_drag_and_delete_own_event(ui):
     ui.page.get_by_role("button", name="Add event").click()
     dlg = ui.page.locator("dialog")
     dlg.get_by_label("Title").fill("Study block")
+    today = ui.page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }")
+    dlg.get_by_label("Starts").fill(f"{today}T10:00")
+    dlg.get_by_label("Ends (optional)").fill(f"{today}T11:00")
     dlg.get_by_role("button", name="Add", exact=True).click()
     ui.page.wait_for_selector(".ev.own")
     assert ui.page.locator(".ev.own").inner_text().endswith("Study block")
     assert len(ui.ctx.events.all()) == 1
-    # drag onto a different day cell
+
     chip = ui.page.locator(".ev.own")
     today_cell = ui.page.locator(".day.today")
     target = ui.page.locator(".day:not(.today):not(.out)").first
@@ -260,7 +263,7 @@ def test_calendar_add_edit_drag_and_delete_own_event(ui):
     ui.page.wait_for_function("() => document.querySelector('.toast')")
     after = ui.ctx.events.all()[0]["start_ts"]
     assert after != before and (after - before) % 86400 == 0
-    # delete from the side panel
+
     ui.page.locator(".ev.own").click()
     ui.page.locator(".side").get_by_role("button", name="Delete").click()
     ui.page.locator("dialog").get_by_role("button", name="Delete").click()
@@ -280,7 +283,7 @@ def test_calendar_keyboard_navigation_and_week_view(ui):
     assert ui.page.locator(".tcol").count() == 7
 
 
-# ---------------------------------------------------------------- editor
+
 def test_editor_saves_with_ctrl_s_and_keeps_indentation_and_lists(ui):
     p = ui.folder / "Notes" / "todo.txt"
     goto(ui, "edit/" + __import__("urllib.parse").parse.quote(f"CSCI.999 Test Module/Notes/todo.txt", safe=""))
@@ -293,7 +296,7 @@ def test_editor_saves_with_ctrl_s_and_keeps_indentation_and_lists(ui):
     ui.page.keyboard.press("Control+s")
     ui.page.wait_for_function("() => document.querySelector('.edbar').textContent.includes('Saved')")
     assert p.read_text() == "one\ntwo\nthree"
-    assert list((ui.home / "backups").rglob("*todo.txt"))                 # previous version kept outside the study folder
+    assert list((ui.home / "backups").rglob("*todo.txt"))
 
 
 def test_editor_markdown_list_continuation_and_tab(ui):
@@ -339,7 +342,7 @@ def test_study_new_file_and_pdf_beside_it_in_tiles(ui):
     assert (ui.folder / "Notes" / "fresh.md").read_text() == "# fresh\n\n"
     row = ui.page.locator(".st-file", has_text="sheet.pdf")
     row.hover()
-    row.locator(".st-own").click()                                   # open the PDF beside the note
+    row.locator(".st-own").click()
     ui.page.wait_for_selector(".edbody iframe")
     assert ui.page.locator(".edtab").count() == 2 and ui.page.locator(".st-tiles").get_attribute("data-n") == "2"
     ui.page.locator(".edtab", has_text="sheet.pdf").locator(".x").click()
@@ -358,9 +361,9 @@ def test_unsaved_tab_asks_before_closing(ui):
     assert (ui.folder / "Notes" / "todo.txt").read_text() == "one\ntwo\n"
 
 
-# ---------------------------------------------------------------- global
+
 def test_command_palette_jumps_to_a_file_and_a_page(ui):
-    goto(ui, "files")                               # loads the tree
+    goto(ui, "files")
     ui.page.keyboard.press("Escape")
     ui.page.keyboard.press("Control+k")
     ui.page.locator("#palette input").fill("week1")
@@ -392,6 +395,19 @@ def test_sidebar_collapses_and_theme_toggles(ui):
     assert ui.page.evaluate("document.documentElement.dataset.theme") == "dark"
     ui.page.get_by_label("Theme").select_option("system")
     assert ui.page.evaluate("document.documentElement.dataset.theme") is None
+    ui.page.get_by_label("Accent colour").select_option("green")
+    ui.page.get_by_label("Text size").select_option("large")
+    assert ui.page.evaluate("[document.documentElement.dataset.accent, getComputedStyle(document.documentElement).getPropertyValue('--fs').trim()]") == ["green", "16px"]
+    ui.page.get_by_label("Start page").select_option("tracker")
+    ui.page.goto(ui.url.split("#")[0])
+    ui.page.wait_for_selector("#nav .navitem[aria-current=page][data-nav=tracker]")
+    assert ui.page.evaluate("document.documentElement.dataset.accent") == "green"
+    goto(ui, "settings/App")
+    ui.page.get_by_label("Start page").select_option("")
+    ui.page.get_by_label("Accent colour").select_option("blue")
+    ui.page.get_by_label("Text size").select_option("normal")
+    assert ui.page.evaluate("[document.documentElement.dataset.accent, document.documentElement.dataset.size, localStorage.getItem('ui.start')]") == [None, None, None]
+    assert ui.page.locator(".set-copy code").first.inner_text().endswith("config.json")
 
 
 def test_check_moodle_button_runs_a_job_and_updates_badges(ui):
@@ -423,14 +439,14 @@ def test_markdown_preview_typesets_maths(ui):
     text = prev.inner_text()
     assert "$5 or $6" in text and "$notmath" in text and "$`" not in text
     assert prev.locator(".katex-error, .math-raw").count() == 0
-    ui.page.wait_for_function("() => [...document.fonts].some(f => f.family.includes('KaTeX') && f.status === 'loaded')", timeout=5000)   # fonts pass the CSP
+    ui.page.wait_for_function("() => [...document.fonts].some(f => f.family.includes('KaTeX') && f.status === 'loaded')", timeout=5000)
 
 
 def test_help_page_quick_start_and_sidebar_button(ui):
     ui.page.click("#helpbtn")
     ui.page.wait_for_selector("h2:has-text('Quick start')")
     assert ui.page.locator(".gd-step").count() == 4
-    assert ui.page.locator(".gd-step.done").count() >= 2          # the test setup has a folder, an address and a token
+    assert ui.page.locator(".gd-step.done").count() >= 2
     for title in ("Files: downloading from Moodle", "AI notes", "Keyboard and mouse"):
         assert ui.page.get_by_role("heading", name=title, exact=True).count() == 1
     ui.page.click("#more")
@@ -439,13 +455,13 @@ def test_help_page_quick_start_and_sidebar_button(ui):
 
 
 def test_first_visit_opens_the_quick_start_when_setup_is_incomplete(ui):
-    ui.app.x.settings.dest_root = None                       # as on a brand-new install
+    ui.app.x.settings.dest_root = None
     fresh = ui.page.context.browser.new_context(viewport={"width": 1200, "height": 800})
     page = fresh.new_page()
     page.goto(ui.url)
     page.wait_for_selector("h2:has-text('Quick start')")
     assert "#/help" in page.url
-    page.goto(ui.url + "#/")                                  # remembered: not forced again
+    page.goto(ui.url + "#/")
     page.wait_for_selector("#nav .navitem")
     assert "#/help" not in page.url
     fresh.close()
@@ -454,7 +470,7 @@ def test_first_visit_opens_the_quick_start_when_setup_is_incomplete(ui):
 def test_overdue_deadline_ticked_done_leaves_the_list(ui):
     page = ui.page
     goto(ui, "deadlines")
-    row = page.locator(".item", has_text="Lab report")                       # due yesterday, not submitted: overdue
+    row = page.locator(".item", has_text="Lab report")
     row.wait_for()
     assert "Overdue" in row.inner_text()
     row.locator(".donebtn").click()
@@ -462,3 +478,81 @@ def test_overdue_deadline_ticked_done_leaves_the_list(ui):
     page.get_by_label("Show done, hidden and older").check()
     row = page.locator(".item", has_text="Lab report")
     assert "done" in row.get_attribute("class") and "Overdue" not in row.inner_text()
+
+
+def test_organization_preview_apply_and_undo_moves_tracked_files(ui):
+    from moodle_app.services.files import FileService
+    FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1])
+    before = {r.key: r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
+    assert before and all("/Week" not in p for p in before.values())
+    page = ui.page
+    goto(ui, "settings/Organization")
+    page.wait_for_selector("text=Per-course organization")
+    page.get_by_label("Course layout", exact=True).select_option("week_category")
+    assert page.get_by_role("button", name="Preview this course").is_disabled()
+    page.get_by_role("button", name="Save changes").click()
+    page.wait_for_selector(".toast >> text=Saved")
+    page.locator(".set-save").wait_for(state="hidden")
+    assert set(before.values()) == {r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
+    page.get_by_role("button", name="Preview this course").click()
+    page.wait_for_selector("text=Review proposed changes")
+    rows = page.locator("table tbody tr")
+    assert rows.count() == len(before)
+    targets = page.locator("table.org-moves tbody textarea").evaluate_all("els => els.map(e => e.value)")
+    assert len(targets) == len(before) and all("/Week 01/" in t for t in targets)
+    page.get_by_role("button", name=f"Apply: {len(before)} files").click()
+    page.wait_for_selector(".toast >> text=Organized")
+    after = {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before}
+    assert all("/Week 01/" in p and (ui.ctx.root / p).is_file() for p in after.values())
+    assert not any((ui.ctx.root / p).exists() for p in before.values())
+    page.get_by_role("button", name="Undo last organization").click()
+    page.wait_for_selector(".toast >> text=Organization undone")
+    assert {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before} == before
+    assert all((ui.ctx.root / p).is_file() for p in before.values())
+    assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
+
+
+def test_organize_all_modules_applies_name_styles_and_undoes(ui):
+    from moodle_app.services.files import FileService
+    FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1])
+    before = {r.key: r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
+    page = ui.page
+    goto(ui, "settings/Organization")
+    page.get_by_label("Folder name style").select_option("snake")
+    page.get_by_label("File name style").select_option("kebab")
+    page.get_by_role("button", name="Save changes").click()
+    page.wait_for_selector(".toast >> text=Saved")
+    page.get_by_role("button", name="Preview all modules").click()
+    page.wait_for_selector("#org-all table.org-moves")
+    assert page.locator("#org-all .org-dir").count() >= 1
+    targets = page.locator("#org-all textarea").evaluate_all("els => els.map(e => e.value)")
+    assert len(targets) == len(before) and all(t.rsplit("/", 1)[-1] == t.rsplit("/", 1)[-1].lower() for t in targets)
+    page.locator("#org-all").get_by_role("button", name="Apply:").click()
+    page.wait_for_selector(".toast >> text=Organized")
+    after = {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before}
+    assert after != before and all((ui.ctx.root / p).is_file() for p in after.values())
+    assert all(" " not in p.split("/", 1)[1] for p in after.values())
+    page.get_by_role("button", name="Undo last organization").click()
+    page.wait_for_selector(".toast >> text=Organization undone")
+    assert {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before} == before
+    assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
+
+
+def test_settings_lists_show_their_values_and_one_bar_saves_every_section(ui):
+    page = ui.page
+    goto(ui, "settings/Sync and files")
+    page.locator(".set-adv summary", has_text="Advanced").last.click()
+    assert page.get_by_label("Categories with week subfolders").input_value() == "Workshops\nLectures"
+    page.get_by_label("Downloads at the same time").fill("2")
+    page.locator('.set-nav .navitem[data-k="Setup"]').click()
+    page.get_by_role("button", name="Gentle on Moodle").click()
+    assert "Wait between checks (minutes)" in page.locator(".set-diff").inner_text()
+    page.get_by_role("button", name="Add to unsaved changes").click()
+    assert "2 unsaved changes" in page.locator(".set-save").inner_text()
+    page.get_by_role("button", name="Save changes").click()
+    page.wait_for_selector(".toast >> text=Saved")
+    raw = json.loads(ui.ctx.settings.config_path.read_text())
+    assert raw["sync"]["parallel_downloads"] == 1 and raw["sync"]["min_interval_minutes"] == 60
+    page.locator(".set-search-input").fill("zzz-nothing")
+    assert page.locator(".set-none").inner_text() == "No setting matches “zzz-nothing”."
+    assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors

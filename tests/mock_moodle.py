@@ -1,4 +1,4 @@
-"""A small stand-in for the Moodle web service (stdlib only). Synthetic data only: no real names, dates or tokens."""
+
 import json
 import re
 import threading
@@ -19,22 +19,22 @@ def _list(q, name):
 
 class MockMoodle:
     def __init__(self):
-        self.functions = None            # None = all; or a set of names the token may call
-        self.courses = [{"id": 7, "fullname": "CSCI.999 Test Module", "shortname": "CSCI.999", "startdate": 1, "enddate": 2}]
-        self.sections = {7: []}          # courseid -> moodle section list
-        self.open_courses = {}           # id -> course dict: visible by id although you are not enrolled
+        self.functions = None
+        self.courses = [{"id": 7, "fullname": "CSCI.999 Test Module", "shortname": "CSCI.999", "startdate": 0, "enddate": 0}]
+        self.sections = {7: []}
+        self.open_courses = {}
         self.blobs = {}
         self.calls = []
-        self.assignments = {}            # courseid -> [assignment dicts]
-        self.submission = {}             # assignid -> status payload
+        self.assignments = {}
+        self.submission = {}
         self.quizzes = []
         self.events = []
-        self.forums = []                 # [{"id","course","type"}]
-        self.discussions = {}            # forumid -> [discussion dicts]
-        self.fail = set()                # function names that answer with an access exception
+        self.forums = []
+        self.discussions = {}
+        self.fail = set()
         self.srv = None
 
-    # ---- content builders
+
     def _section(self, course, section, name=None, component=None, itemid=None):
         sec = next((s for s in self.sections[course] if s["section"] == section), None)
         if sec is None:
@@ -61,7 +61,7 @@ class MockMoodle:
     def clear_files(self, course):
         self.sections[course] = []
 
-    # ---- server
+
     def start(self):
         mock = self
 

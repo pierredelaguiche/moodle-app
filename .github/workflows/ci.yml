@@ -1,0 +1,67 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[test]"
+      - run: python -m pytest tests/unit -q
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[test]" playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest tests/e2e -q
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build --outdir "$RUNNER_TEMP/dist"
+      - name: Clean install of wheel and sdist
+        run: |
+          for dist in "$RUNNER_TEMP"/dist/*.whl "$RUNNER_TEMP"/dist/*.tar.gz; do
+            venv="$RUNNER_TEMP/venv-$(basename "$dist")"
+            python -m venv "$venv"
+            "$venv/bin/pip" install "$dist"
+            cd "$RUNNER_TEMP"
+            "$venv/bin/moodle-app" --home "$venv/home" init
+            "$venv/bin/python" -I -c "import importlib.resources as r, pathlib, sys; pkg = r.files('moodle_app'); src = pathlib.Path(sys.argv[1]) / 'src/moodle_app'; missing = [str(p.relative_to(src)) for p in [*src.glob('db/migrations/*.sql'), *src.glob('web/static/*.*')] if not (pkg / p.relative_to(src).as_posix()).is_file()]; assert not missing, missing" "$GITHUB_WORKSPACE"
+            cd "$GITHUB_WORKSPACE"
+          done
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No personal data or secrets in the tree
+        run: |
+          ! git ls-files | grep -E '(^|/)(config\.json|token|web_token|\.llm_key|probe_report\.json|\.env)$|\.db$'
+          ! git grep -nIE 'sk-ant-[A-Za-z0-9_-]{20,}|moodlemobile://token=[A-Za-z0-9+/=]{20,}' -- . ':!tests'
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg INSTALL_CLAUDE=0 -t moodle-app:ci .
+      - run: docker run --rm --entrypoint python moodle-app:ci -c "import moodle_app, pymupdf; from moodle_app.web.server import bind_address; assert bind_address() == '0.0.0.0'"
+      - run: STUDY_DIR=/tmp docker compose config --quiet

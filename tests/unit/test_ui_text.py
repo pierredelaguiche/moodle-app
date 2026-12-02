@@ -1,13 +1,10 @@
-"""UI text stays short: no long string literals in the page scripts, and card intros fit one line.
 
-The UI text was cut down once; these checks stop it creeping back. The Help page (guide.js)
-is prose by design and is exempt."""
 import re
 
 from moodle_app.web import server
 
-MAX_LITERAL = 140            # any string literal in a page script
-MAX_INTRO = 110              # a card intro: about one line of a card at the default window width
+MAX_LITERAL = 140
+MAX_INTRO = 110
 PROSE = {"guide.js"}
 SVG_PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz0-9 .,-]+")
 NAME = re.compile(r"[A-Za-z_$][\w$]*")
@@ -15,10 +12,7 @@ INTRO = re.compile(r"h\('p', \{ class: '(?:muted|hint|faint)[^']*'")
 
 
 def literals(src):
-    """[(start, end, line, text)] for every string and template literal in JavaScript source.
 
-    Comments and regex literals are skipped; a `${...}` in a template counts as one character, since its length
-    on screen is not known here."""
     out, i, n, line, prev = [], 0, len(src), 1, ""
     while i < n:
         c = src[i]
@@ -33,7 +27,7 @@ def literals(src):
             j = src.find("*/", i + 2)
             j = n if j < 0 else j + 2
             line, i = line + src.count("\n", i, j), j
-        elif c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%<>~^" or prev == "kw"):       # a regex, not a division
+        elif c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%<>~^" or prev == "kw"):
             j, cls = i + 1, False
             while j < n and src[j] != "\n" and (src[j] != "/" or cls):
                 if src[j] == "\\":
@@ -71,12 +65,11 @@ def literals(src):
 
 
 def intro_lengths(src):
-    """[(line, length)] of the text of every `h('p', { class: 'muted' | 'hint' | 'faint…', text: … })`: the literals of
-    the `text:` value, added up. Text that is not a literal (data from the server) counts as nothing."""
+
     lits, out = literals(src), []
     for m in INTRO.finditer(src):
         t = src.find("text:", m.end())
-        if t < 0 or src[m.end():t].strip(" ,") != "":             # another property first: not the shape checked here
+        if t < 0 or src[m.end():t].strip(" ,") != "":
             continue
         pos, depth, total, line = t + 5, 0, 0, src.count("\n", 0, t) + 1
         while pos < len(src):

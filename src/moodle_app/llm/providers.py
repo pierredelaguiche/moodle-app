@@ -1,18 +1,4 @@
-"""LLM providers (standard library only). The only module that talks to a model.
 
-  ClaudeProvider        Anthropic Messages API (API key)
-  ClaudeCLIProvider     the signed-in `claude` command (Claude Code); the only one that knows plan limits
-  OpenAICompatProvider  any OpenAI-style /chat/completions endpoint (Ollama, LM Studio, llama.cpp server, vLLM, hosted APIs)
-  CLIProvider           any command that takes a prompt and prints the answer (`opencode run`, `llm`, `ollama run`, a script)
-All return a Result, with real token counts when the backend reports them and an estimate otherwise. CachedProvider wraps
-one and stores answers on disk keyed by (provider, model, system, prompt, max_tokens), so re-running an unchanged job costs nothing.
-
-Pictures: `describe_image` (OpenAI-compatible and Anthropic API only) sends one image with a prompt, for the `vision` task that reads
-slides whose text is missing or garbled; every other provider refuses with a clear error instead of answering blind.
-
-A model per task: `make_provider(cfg, ..., task=)` reads `llm.tasks.<task>` over the top-level `llm` settings (`task_config`).
-Every provider says where text goes (`remote`, `where`), which is what the confirm before a send shows.
-"""
 import base64
 import hashlib
 import json
@@ -34,11 +20,11 @@ class LLMError(RuntimeError):
 
 
 class LLMLimit(LLMError):
-    """Your Claude plan is at (or near) its usage limit: stop instead of waiting, failing or spending extra."""
+    pass
 
 
 def parse_limits(info, now=None):
-    """Claude Code's rate_limit_event -> {seen, status, windows:{name:{util,resets}}, overage, using_overage}."""
+
     info = info or {}
     wins = {k: {"util": float(v.get("utilization") or 0), "resets": v.get("resetsAt") or 0, "status": v.get("status", "allowed")}
             for k, v in (info.get("unifiedWindows") or {}).items()}
@@ -52,7 +38,7 @@ WINDOW_NAMES = {"five_hour": "5-hour", "seven_day": "7-day"}
 
 
 def limits_problem(limits, stop_at=0.8, now=None):
-    """Why a run should not start (text), or None. Windows that have already reset are ignored."""
+
     if not limits:
         return None
     now = now or time.time()
@@ -88,16 +74,16 @@ class Result:
     text: str
     input_tokens: int = 0
     output_tokens: int = 0
-    truncated: bool = False      # the model stopped because it hit max_tokens
+    truncated: bool = False
     cached: bool = False
 
 
 def estimate_tokens(text):
-    """Rough size: ~4 characters per token. Good to about +/-30% for English prose; code and maths run higher."""
+
     return (len(text) + 3) // 4 if text else 0
 
 
-_sleep = time.sleep              # replaced in tests
+_sleep = time.sleep
 
 
 def _post_json(url, headers, body, timeout=300, retries=3):
@@ -121,39 +107,38 @@ def _post_json(url, headers, body, timeout=300, retries=3):
 
 
 class Provider:
-    """What every provider offers. `remote` False means the text stays on this computer; `who` names the receiver otherwise."""
+
     name = "base"
     model = ""
     remote = True
     base_url = ""
     who = ""
-    sees = False                 # True when `describe_image` works (a vision-capable model is still the user's choice)
+    sees = False
 
     @property
     def destination(self):
-        """One line for logs and Settings: provider, host and model."""
+
         host = urlparse(self.base_url).netloc or self.base_url
         return f"{self.name} ({host}), model {self.model}" + ("" if self.remote else " [local, text stays on this machine]")
 
     @property
     def where(self):
-        """The privacy half of every confirm: 'stays on this computer' or 'sent to <who>'."""
+
         return f"sent to {self.who or urlparse(self.base_url).hostname or self.name}" if self.remote else "stays on this computer"
 
     limits = None
 
     def complete(self, system, prompt, max_tokens):
-        """Send one prompt; return a Result or raise LLMError (LLMLimit when a plan limit stops it)."""
+
         raise NotImplementedError
 
     def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
-        """Send one prompt with one picture (`image` is the file's bytes); same result as `complete`. Only providers that can
-        take a picture override it: a model that cannot see must say so, never answer from the text alone."""
+
         raise LLMError(f"{self.name} cannot read images. Use an OpenAI-compatible server with a vision model, or the Anthropic API, "
                        "for the vision task (llm.tasks.vision).")
 
     def probe(self):
-        """Refresh `limits` with one tiny call (only Claude's own login knows them). Returns the limits or None."""
+
         return None
 
     def limit_problem(self):
@@ -164,7 +149,7 @@ class Provider:
 
 
 class ClaudeProvider(Provider):
-    """Anthropic's Messages API with an API key (billed per use)."""
+
     name = "claude"
     who = "Anthropic"
     sees = True
@@ -204,7 +189,7 @@ CLI_DIRS = ("~/.claude/local", "~/.local/bin", "~/.npm-global/bin", "~/.bun/bin"
 
 
 def find_claude_cli():
-    """Path of the `claude` executable (Claude Code), or ''. Checks PATH, then the usual install places (a GUI-launched app has a short PATH)."""
+
     hit = shutil.which("claude")
     if hit:
         return hit
@@ -220,9 +205,7 @@ def find_claude_cli():
 
 
 class ClaudeCLIProvider(Provider):
-    """Claude through the `claude` command (Claude Code) and its login: no API key, no extra billing set-up.
-    Runs headless with no tools, no MCP, no project settings and an empty working directory, so only the prompt is sent.
-    Each call carries a fixed ~14k-token Claude Code preamble (cached after the first call), so notes are sent in big batches."""
+
     name = "claude_cli"
     base_url = "claude CLI"
     who = "Anthropic"
@@ -266,10 +249,10 @@ class ClaudeCLIProvider(Provider):
         cmd = [self.exe, "-p", "--model", self.model, "--output-format", "stream-json", "--verbose", "--tools", "",
                "--system-prompt", system, "--no-session-persistence", "--disable-slash-commands",
                "--setting-sources", "", "--strict-mcp-config"]
-        # thinking is switched off (cheaper, and its budget must be >= 1024 which a small output cap would violate)
+
         env = {**os.environ, "MAX_THINKING_TOKENS": "0", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max(max_tokens, 2048))}
         p = self._run(cmd, prompt, env)
-        if "budget_tokens" in (p.stdout + p.stderr):       # an older/newer CLI that still wants thinking: let it use its defaults
+        if "budget_tokens" in (p.stdout + p.stderr):
             env.pop("CLAUDE_CODE_MAX_OUTPUT_TOKENS"), env.pop("MAX_THINKING_TOKENS")
             p = self._run(cmd, prompt, env)
         out = {}
@@ -298,22 +281,10 @@ class ClaudeCLIProvider(Provider):
 
 
 class OpenAICompatProvider(Provider):
-    """Any server with an OpenAI-style /chat/completions endpoint.
 
-    `local` says whether the server runs on this computer. None = decide from the address (localhost is local);
-    set it in config when the address cannot tell, e.g. a container name such as http://ollama:11434/v1.
-
-    Three settings follow from that (per task in config: `thinking`, `cap_output`, `timeout`):
-    - `cap_output`: whether `max_tokens` is sent. A local server gets no limit (its context window is the limit), because a reasoning
-      model can spend the whole budget thinking and answer nothing; a hosted API is capped, as it costs money.
-    - `timeout`: seconds to wait for one answer; 300 for a hosted API, 3600 for a local server (a client that hangs up makes the server stop).
-    - `thinking`: False asks the server not to think (`chat_template_kwargs: {"enable_thinking": false}`, as the Qwen3.5 model card
-      describes for vLLM and SGLang); None does that for a local server only; True leaves the model alone. A server that rejects the
-      field (HTTP 400) is asked again without it. LM Studio does not document it for /v1/chat/completions: if it is ignored, switch
-      thinking off in LM Studio's model settings (see `_no_answer`)."""
     name = "openai_compat"
     sees = True
-    NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}      # the way the Qwen3.5 model card turns thinking off on an OpenAI-style server
+    NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
 
     def __init__(self, model, base_url, api_key="", local=None, thinking=None, cap_output=None, timeout=None):
         if not model or not base_url:
@@ -322,8 +293,8 @@ class OpenAICompatProvider(Provider):
         self.remote = urlparse(self.base_url).hostname not in ("localhost", "127.0.0.1", "::1") if local is None else not local
         self.thinking = thinking if isinstance(thinking, bool) else None
         self.cap_output = self.remote if cap_output is None else bool(cap_output)
-        # seconds to wait for one answer: a hosted API answers in well under 5 minutes, a local model reading a long lecture and
-        # (maybe) thinking can need much more, and a client that gives up makes the server stop generating
+
+
         self.timeout = float(timeout) if timeout else (300.0 if self.remote else 3600.0)
         self._flags_ok = True
 
@@ -340,7 +311,7 @@ class OpenAICompatProvider(Provider):
 
     @staticmethod
     def _no_answer(msg, out, choice):
-        """Why a reply has no text: the model only 'thought' (its reasoning came back, the answer is empty), or it said nothing."""
+
         u = out.get("usage") or {}
         if (msg.get("reasoning_content") or msg.get("reasoning") or "").strip():
             n = (u.get("completion_tokens_details") or {}).get("reasoning_tokens") or u.get("completion_tokens") or "many"
@@ -359,7 +330,7 @@ class OpenAICompatProvider(Provider):
         except LLMError as e:
             if "HTTP 400" not in str(e) or not self._no_think():
                 raise
-            self._flags_ok = False                  # this server does not know the no-thinking fields: ask again without them
+            self._flags_ok = False
             out = _post_json(url, headers, self._body(messages, max_tokens), timeout=self.timeout)
         try:
             choice = out["choices"][0]
@@ -376,19 +347,18 @@ class OpenAICompatProvider(Provider):
         return self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens)
 
     def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
-        """The picture goes as a data URL in an `image_url` part: what vision models in LM Studio, Ollama and vLLM accept."""
+
         url = f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}"
         return self._chat([{"role": "system", "content": system},
                            {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": url}}]}], max_tokens)
 
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-ARG_MAX = 30_000 if os.name == "nt" else 120_000          # one argument: Windows caps a command line near 32k, Linux an argument at 128k
+ARG_MAX = 30_000 if os.name == "nt" else 120_000
 
 
 def split_command(command):
-    """A command from config as an argument list. A list is used as it is; a string is split into arguments by
-    `config.split_args` (quotes group words; Windows paths keep their backslashes). No shell ever runs it."""
+
     if isinstance(command, str):
         from ..config import split_args
         try:
@@ -399,16 +369,7 @@ def split_command(command):
 
 
 class CLIProvider(Provider):
-    """Any command-line program as a model: the prompt goes in, the answer is whatever it prints.
 
-    command   argument list (or one string). Placeholders, replaced inside any argument: {model}, {system}, {prompt}.
-              Without {prompt} the prompt is written to stdin; without {system} the system text is put in front of the prompt.
-              Examples: ["opencode", "run", "-m", "{model}", "{prompt}"]   ["ollama", "run", "{model}"]   ["llm", "-m", "{model}", "-s", "{system}"]
-    local     True when the program answers on this computer (e.g. `ollama run`). The app cannot know what a command
-              does with the text, so the default is False: confirms then say the text is sent to that command.
-    env       extra environment variables for the command; timeout in seconds.
-    No shell is involved and the command runs in an empty temporary folder, so it gets the prompt and nothing else.
-    Token counts are estimates: a plain command does not report them."""
     name = "cli"
 
     def __init__(self, command, model="", local=False, timeout=600, env=None):
@@ -453,9 +414,7 @@ class CLIProvider(Provider):
 
 
 class CachedProvider(Provider):
-    """Wraps a provider with an on-disk answer cache; everything else is passed through.
-    `read=False` asks the model every time and only refreshes the cache: what a forced rewrite needs, since the same
-    prompt would otherwise get the same stored answer back."""
+
 
     def __init__(self, inner, cache_dir, read=True):
         self.inner, self.cache_dir, self.read = inner, Path(cache_dir), read
@@ -484,7 +443,7 @@ class CachedProvider(Provider):
         return self.inner.runnable_probe()
 
     def describe_image(self, system, prompt, image, max_tokens, mime="image/png"):
-        return self.inner.describe_image(system, prompt, image, max_tokens, mime)       # answers are kept per page by notes/pages.py
+        return self.inner.describe_image(system, prompt, image, max_tokens, mime)
 
     def complete(self, system, prompt, max_tokens):
         h = hashlib.sha256(json.dumps([self.name, self.model, system, prompt, max_tokens]).encode()).hexdigest()
@@ -496,7 +455,7 @@ class CachedProvider(Provider):
             except (OSError, ValueError, KeyError):
                 pass
         res = self.inner.complete(system, prompt, max_tokens)
-        if not res.truncated:                       # never cache a cut-off answer
+        if not res.truncated:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps({"text": res.text, "input_tokens": res.input_tokens, "output_tokens": res.output_tokens}),
                          encoding="utf-8")
@@ -517,7 +476,7 @@ def _read_key(llm_cfg, key_dir, env_names):
 
 
 def diagnose(llm_cfg, key_dir):
-    """Lines saying what the LLM set-up can find: API key (where from), the claude command and whether it is logged in."""
+
     llm_cfg = llm_cfg or {}
     lines = []
     env = next((n for n in ("ANTHROPIC_API_KEY", "LLM_API_KEY") if os.environ.get(n)), None)
@@ -546,15 +505,11 @@ def diagnose(llm_cfg, key_dir):
 
 TASKS = ("notes", "guide", "audio_script", "chat", "ask", "vision")
 PROVIDERS = ("auto", "claude", "claude_cli", "openai_compat", "cli")
-OWN_KEYS = ("model", "base_url", "command", "local", "key_file", "key_env", "executable", "env", "timeout", "thinking", "cap_output")     # belong to one provider
+OWN_KEYS = ("model", "base_url", "command", "local", "key_file", "key_env", "executable", "env", "timeout", "thinking", "cap_output")
 
 
 def task_config(llm_cfg, task=None):
-    """The settings one task runs with: `llm.tasks.<task>` laid over the top-level `llm` keys.
 
-    An entry that names a provider replaces the provider-specific keys (model, base_url, command, ...) as a set, so a
-    local model for one task never inherits the default's Claude model name; an entry without a provider (just another
-    model, say) changes only the keys it has. A task without an entry, or an unknown task, gets the default."""
     llm_cfg = llm_cfg or {}
     base = {k: v for k, v in llm_cfg.items() if k != "tasks"}
     over = (llm_cfg.get("tasks") or {}).get(task) if task else None
@@ -565,10 +520,7 @@ def task_config(llm_cfg, task=None):
 
 
 def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None, fresh=False):
-    """Build the provider for a task (None = the default) from config key `llm`. Keys come from the environment or a
-    git-ignored key file, never from config (`key_env` names another environment variable, `key_file` another file).
-    provider: "auto" (default) = API key if there is one, else the signed-in `claude` command.
-    "claude" with no key falls back to the CLI too. Model defaults to Haiku (cheap); "haiku"/"sonnet"/"opus" are aliases."""
+
     cfg = task_config(llm_cfg, task)
     kind = cfg.get("provider") or "auto"
     model = cfg.get("model") or "haiku"
@@ -591,4 +543,4 @@ def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None, fres
         p = CLIProvider(cfg.get("command"), cfg.get("model") or "", local=bool(cfg.get("local")), timeout=cfg.get("timeout") or 600, env=cfg.get("env"))
     else:
         raise LLMError(f'Unknown provider "{kind}". Use one of: {", ".join(PROVIDERS)} (see docs/GUIDE.md, Models).')
-    return CachedProvider(p, cache_dir, read=not fresh) if cache_dir else p        # fresh: ask again, keep the new answer
+    return CachedProvider(p, cache_dir, read=not fresh) if cache_dir else p

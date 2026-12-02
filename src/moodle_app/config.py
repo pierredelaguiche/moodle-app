@@ -1,18 +1,14 @@
-"""Settings and the data directory.
 
-Everything the app owns lives in one directory (override with MOODLE_APP_HOME):
-    config.json        what you edit (site, study folder, keywords, llm, notes)
-    token              the Moodle token (mode 0600)
-    .llm_key           optional LLM key file (mode 0600)
-    moodle_app.db      SQLite: everything the app learns (files, deadlines, announcements, history, notes manifest)
-"""
 from __future__ import annotations
 
 import json
 import os
 import sys
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import __version__
 
 DEFAULT_CATEGORIES = {
     ".":          ["handbook", "module guide", "module descriptor"],
@@ -24,6 +20,27 @@ DEFAULT_CATEGORIES = {
     "Examples":   ["past project", "previous project", "example project", "exemplar", "past dissertation"],
 }
 DEFAULT_WEEK_RULE = {"threshold": 3, "categories": ["Workshops", "Lectures"]}
+DEFAULT_ORGANIZATION = {"layout": "auto", "categories": {}, "rules": [], "fallback": "Unsorted",
+                        "week_detection": "automatic", "week_naming": "Week NN", "folder_style": "keep", "file_style": "keep"}
+ORGANIZATION_LAYOUTS = [
+    ["auto", "Automatic"],
+    ["week_only", "Week only"],
+    ["week_category", "Week, then content type"],
+    ["category_week", "Content type, then week"],
+    ["moodle", "Moodle structure"],
+    ["flat", "Flat"],
+    ["existing", "Keep existing structure"],
+]
+NAME_STYLES = [
+    ["keep", "Keep as they are"],
+    ["title", "Title Case (Lecture Notes 03)"],
+    ["lower", "lower case (lecture notes 03)"],
+    ["snake", "snake_case (lecture_notes_03)"],
+    ["snake_title", "Snake_Title (Lecture_Notes_03)"],
+    ["kebab", "kebab-case (lecture-notes-03)"],
+    ["pascal", "PascalCase (LectureNotes03)"],
+    ["camel", "camelCase (lectureNotes03)"],
+]
 DEFAULT_SYNC = {"files": True, "deadlines": True, "announcements": True, "submission_status_days": 30, "min_interval_minutes": 15}
 HIDE_DEFAULT = ["_moodle_sync", "__pycache__", "node_modules"]
 
@@ -49,16 +66,18 @@ class Settings:
     dest_root: "Path | None" = None
     exclude_course_ids: set = field(default_factory=set)
     keywords: dict = field(default_factory=dict)
+    own_categories: bool = False
     week_folders: dict = field(default_factory=lambda: dict(DEFAULT_WEEK_RULE))
+    organization: dict = field(default_factory=lambda: deepcopy(DEFAULT_ORGANIZATION))
     tree_hide: list = field(default_factory=lambda: list(HIDE_DEFAULT))
     llm: dict = field(default_factory=dict)
     notes: dict = field(default_factory=dict)
-    chat: dict = field(default_factory=dict)         # the Chat page: `engine` (auto | claude_code | model)
-    tts: dict = field(default_factory=dict)          # the voice: engine address, voice, speed, language, minutes (see tts/providers.py)
+    chat: dict = field(default_factory=dict)
+    tts: dict = field(default_factory=dict)
     sync: dict = field(default_factory=lambda: dict(DEFAULT_SYNC))
     timezone: str = "Europe/Berlin"
-    open_on_launch: str = "tab"            # tab | window | none (none: just print the address, for a bookmark)
-    port: int = 8765                       # the web app's fixed port, so its address can be bookmarked
+    open_on_launch: str = "tab"
+    port: int = 8765
 
     @property
     def db_path(self) -> Path:
@@ -78,7 +97,9 @@ class Settings:
 
     @property
     def categories(self) -> dict:
-        return {**DEFAULT_CATEGORIES, **self.keywords}
+        if self.own_categories:
+            return dict(self.organization.get("categories") or {})
+        return {**DEFAULT_CATEGORIES, **self.keywords, **self.organization.get("categories", {})}
 
     def require_root(self) -> Path:
         if not self.dest_root:
@@ -96,7 +117,7 @@ class Settings:
 def load(home: "Path | str | None" = None) -> Settings:
     home = Path(home).expanduser() if home else default_home()
     s = Settings(home=home)
-    if os.environ.get("MOODLE_APP_STUDY"):                  # the container's mounted study folder; a folder chosen in Settings wins
+    if os.environ.get("MOODLE_APP_STUDY"):
         s.dest_root = Path(os.environ["MOODLE_APP_STUDY"]).expanduser()
     p = s.config_path
     if p.exists():
@@ -109,12 +130,15 @@ def load(home: "Path | str | None" = None) -> Settings:
         s.exclude_course_ids = {str(x) for x in raw.get("exclude_course_ids", [])}
         s.keywords = raw.get("keywords") or {}
         s.week_folders = {**DEFAULT_WEEK_RULE, **(raw.get("week_folders") or {})}
+        s.organization = {**deepcopy(DEFAULT_ORGANIZATION), **(raw.get("organization") or {})}
+        s.own_categories = bool((raw.get("organization") or {}).get("categories"))
+        s.organization["categories"] = {**s.keywords, **s.organization.get("categories", {})}
         s.tree_hide = raw.get("tree_hide", s.tree_hide)
         s.llm = raw.get("llm") or {}
         s.notes = raw.get("notes") or {}
         s.tts = raw.get("tts") or {}
         s.chat = raw.get("chat") or {}
-        s.notes.setdefault("prompts_dir", str(home / "prompts"))          # edit prompts on the AI page; overrides live here
+        s.notes.setdefault("prompts_dir", str(home / "prompts"))
         s.sync = {**DEFAULT_SYNC, **(raw.get("sync") or {})}
         s.timezone = raw.get("timezone", s.timezone)
         s.port = int(raw.get("port", s.port))
@@ -125,20 +149,17 @@ def load(home: "Path | str | None" = None) -> Settings:
 
 
 def split_args(line: str, windows: "bool | None" = None) -> list:
-    """A command typed as one line -> its arguments. No shell is involved; this only decides where arguments end.
 
-    Quotes group words on every system. A backslash escapes the next character on macOS and Linux, but on Windows it is
-    an ordinary character, so `C:\\Tools\\llm.exe -m {model}` keeps its path. Raises ValueError for an unclosed quote."""
     import shlex
     windows = os.name == "nt" if windows is None else windows
     if not windows:
         return shlex.split(line or "")
-    parts = shlex.split(line or "", posix=False)                # keeps backslashes, and the quotes around a quoted argument
+    parts = shlex.split(line or "", posix=False)
     return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
 
 
 def join_args(args, windows: "bool | None" = None) -> str:
-    """The inverse of `split_args`: one line that reads back as the same arguments. Only arguments that need quotes get them."""
+
     import re
     import shlex
     windows = os.name == "nt" if windows is None else windows
@@ -168,69 +189,117 @@ def save_token(s: Settings, token: str) -> None:
     write_private(s.token_path, token.strip() + "\n")
 
 
-# ---------------------------------------------------------------- settings editable from the app
-# (key, label, kind, group, help, extra).  Keys are dotted paths into config.json; kinds: text path bool int float choice list args
-# extra: options / min / max / restart (True = takes effect the next time the app starts) / table (shown as the model table, not in a group)
-FIELDS = [
-    ("open_on_launch", "When the app starts", "choice", "Launch", "Where the page opens. 'Nothing' only prints the address, for a bookmark.",
-     {"options": [["tab", "Open in a new tab"], ["window", "Open in a new window"], ["none", "Open nothing"]]}),
-    ("port", "Port", "int", "Launch", "Keeps the address the same, so you can bookmark it.", {"min": 1024, "max": 65535, "restart": True}),
-    ("dest_root", "Study folder", "path", "Folders", "The folder that holds one folder per module.", {"restart": True}),
-    ("site_url", "Moodle address", "text", "Folders", "For example https://moodle.example.ac.uk", {"restart": True}),
-    ("timezone", "Time zone", "text", "Folders", "For example Europe/Zurich. Used for deadlines and the calendar.", {"restart": True}),
-    ("exclude_course_ids", "Courses to ignore", "list", "Sync", "Moodle course ids, one per line or comma-separated.", {}),
-    ("sync.files", "Download files", "bool", "Sync", "", {}),
-    ("sync.deadlines", "Check deadlines", "bool", "Sync", "", {}),
-    ("sync.announcements", "Check announcements", "bool", "Sync", "", {}),
-    ("sync.min_interval_minutes", "Minimum minutes between syncs", "int", "Sync", "Clicking Sync sooner than this does nothing.", {"min": 0, "max": 1440}),
-    ("sync.parallel_downloads", "Files downloaded at the same time", "int", "Sync", "1 downloads one after the other.", {"min": 1, "max": 8}),
-    ("sync.submission_status_days", "Submission status: days ahead", "int", "Sync", "How far ahead deadlines get their submission status checked.", {"min": 0, "max": 365}),
-    ("week_folders.threshold", "Split into week folders from", "int", "Files", "A category with at least this many files gets week folders.", {"min": 1, "max": 50}),
-    ("tree_hide", "Hide in Files", "list", "Files", "Folder names the Files page does not show. Names starting with a dot are always hidden.", {}),
-    ("llm.stop_at", "Stop at this share of your plan limit", "float", "AI", "0.8 = stop when 80% of the 5-hour or weekly limit is used.", {"min": 0.05, "max": 1}),
-    ("chat.engine", "Chat engine", "choice", "AI", "Claude Code works in your folders; Model chat answers from files you add, with any model.",
-     {"options": [["auto", "Claude Code if found, else Model chat"], ["claude_code", "Claude Code"], ["model", "Model chat"]]}),
-    ("notes.output_dir", "Notes folder name", "text", "AI", "Created inside each module.", {}),
-    ("notes.group", "Notes are written", "choice", "AI", "What the AI page and `notes` start with; both can choose per run.",
-     {"options": [["week", "Per week"], ["term", "Per category (whole term)"]]}),
-    ("notes.pages.mode", "Slides without readable text", "choice", "AI", "Auto: describe such pages with the Slide images model (Settings > Connections) before the notes are written. Asks before sending.",
-     {"options": [["off", "Skip them"], ["auto", "Describe them from a page image"]]}),
-    ("tts.provider", "Engine", "choice", "Voice", "Audio guides: the speech server first (auto), then the in-process engine (`[audio]` extra).",
-     {"options": [["auto", "Auto"], ["container", "Voice server"], ["inprocess", "In this app (`[audio]` extra)"], ["design", "Voice-design server"]]}),
-    ("tts.base_url", "Voice server address", "text", "Voice", "Kokoro-FastAPI in Docker: http://kokoro:8880/v1. Empty uses $TTS_BASE_URL.", {}),
-    ("tts.design_url", "Voice-design server address", "text", "Voice", "Engine: Voice-design server. e.g. mlx_audio.server on this Mac: http://host.docker.internal:8000/v1. Empty uses $TTS_DESIGN_URL.", {}),
-    ("tts.design_model", "Voice-design model", "text", "Voice", "Sent as `model`. Empty: mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16.", {}),
-    ("tts.model", "Voice model", "text", "Voice", "Sent to the server as `model`.", {}),
-    ("tts.format", "Audio file", "choice", "Voice", "MP3 is about a tenth the size of WAV.", {"options": [["mp3", "MP3"], ["wav", "WAV"]]}),
-    ("tts.local", "Server runs on this computer", "bool", "Voice", "Turn on when the address cannot say (a name with dots).", {}),
-    ("tts.voice", "Voice", "text", "Voice", "A voice name such as af_heart or bf_emma; the voice card lists them. With the voice-design engine: a preset (narrator, lecturer, bright) or a description of the voice.", {}),
-    ("tts.speed", "Speed", "float", "Voice", "0.5 to 2.0.", {"min": 0.5, "max": 2.0}),
-    ("tts.lang", "Language", "choice", "Voice", "The script is written in this language.",
-     {"options": [[k, v] for k, v in (("en", "English"), ("es", "Spanish"), ("fr", "French"), ("hi", "Hindi"), ("it", "Italian"), ("ja", "Japanese"), ("pt", "Portuguese"), ("zh", "Chinese"))]}),
-    ("tts.minutes", "Audio guide length (minutes)", "int", "Voice", "About 1,000 characters of script per minute.", {"min": 1, "max": 60}),
+
+
+
+PRESETS = [
+    ("Weekly lectures and workshops", "Week folders first, then content type; weeks also found from section numbers.",
+     {"organization.layout": "week_category", "organization.week_detection": "section_index", "organization.week_naming": "Week NN"}),
+    ("Content type first", "Lectures, Workshops, Exams… each with week subfolders.",
+     {"organization.layout": "category_week", "organization.week_detection": "automatic"}),
+    ("Keep my folders", "New files follow the folders you already have; names stay as they are.",
+     {"organization.layout": "existing", "organization.folder_style": "keep", "organization.file_style": "keep"}),
+    ("Consistent names", "Title Case folders, snake_case files, Week 03.",
+     {"organization.folder_style": "title", "organization.file_style": "snake", "organization.week_naming": "Week NN"}),
+    ("Gentle on Moodle", "One download at a time, at most one check an hour.",
+     {"sync.parallel_downloads": 1, "sync.min_interval_minutes": 60}),
+    ("Fast downloads", "Six downloads at once, check whenever asked.",
+     {"sync.parallel_downloads": 6, "sync.min_interval_minutes": 0}),
 ]
 
-# ---------------------------------------------------------------- a model per task (Settings > Connections > AI model)
-# The same five fields for the default ("llm") and for every task ("llm.tasks.<task>"). They are validated like the
-# fields above but shown as one table, not as an option group (extra["table"]).
+FIELDS = [
+    ("dest_root", "Study folder", "path", "Setup", "The folder that holds one folder per module.", {"restart": True, "card": "Moodle and folders"}),
+    ("site_url", "Moodle address", "text", "Setup", "Your Moodle's start page, e.g. https://moodle.example.ac.uk.", {"restart": True, "card": "Moodle and folders"}),
+    ("timezone", "Time zone", "text", "Setup", "Used for deadlines and the calendar, e.g. Europe/Zurich.", {"restart": True, "card": "Moodle and folders"}),
+    ("organization.layout", "Default course layout", "choice", "Organization", "Where new downloads go. Automatic follows existing week folders, else category folders.",
+     {"options": ORGANIZATION_LAYOUTS, "card": "Layout"}),
+    ("organization.week_detection", "Week detection", "choice", "Organization", "Section numbers help when Moodle sections are weeks but are not named Week.",
+     {"options": [["automatic", "From names"], ["section_index", "From names and section numbers"], ["off", "Do not detect weeks"]], "card": "Layout"}),
+    ("organization.fallback", "Catch-all folder", "text", "Organization", "Files that match no category go here instead of being guessed.", {"card": "Layout"}),
+    ("organization.week_naming", "Week folder names", "choice", "Organization", "How new week folders are numbered. Organize can rename existing ones.",
+     {"options": [["Week NN", "Week 03"], ["Week N", "Week 3"]], "card": "Names"}),
+    ("organization.folder_style", "Folder name style", "choice", "Organization", "For new folders inside module folders. Organize renames existing ones.",
+     {"options": NAME_STYLES, "card": "Names"}),
+    ("organization.file_style", "File name style", "choice", "Organization", "For new downloads. Organize renames files already downloaded.",
+     {"options": NAME_STYLES, "card": "Names"}),
+    ("sync.files", "Check for new files", "bool", "Sync and files", "Off: Check Moodle skips files; deadlines and announcements still update.", {"card": "What Check Moodle does"}),
+    ("sync.deadlines", "Check deadlines", "bool", "Sync and files", "Assignments, quizzes and calendar events with a due date.", {"card": "What Check Moodle does"}),
+    ("sync.announcements", "Check announcements", "bool", "Sync and files", "Posts in each course's announcements forum.", {"card": "What Check Moodle does"}),
+    ("sync.min_interval_minutes", "Wait between checks (minutes)", "int", "Sync and files", "Pressing Check Moodle sooner does nothing. 0 always checks.",
+     {"min": 0, "max": 1440, "card": "What Check Moodle does"}),
+    ("sync.submission_status_days", "Submission status: days ahead", "int", "Sync and files", "Deadlines further ahead are not asked whether you submitted.",
+     {"min": 0, "max": 365, "card": "What Check Moodle does", "advanced": True}),
+    ("exclude_course_ids", "Courses to ignore", "list", "Sync and files", "Moodle course ids, one per line. Easier: stop following a course under Setup.",
+     {"card": "What Check Moodle does", "advanced": True}),
+    ("sync.parallel_downloads", "Downloads at the same time", "int", "Sync and files", "More is faster on a good connection; 1 is gentlest on Moodle.",
+     {"min": 1, "max": 8, "card": "Downloads"}),
+    ("week_folders.threshold", "Week subfolders from", "int", "Sync and files", "Automatic layout: a category gets week subfolders once a week has this many files.",
+     {"min": 1, "max": 50, "card": "Downloads"}),
+    ("week_folders.categories", "Categories with week subfolders", "list", "Sync and files", "Automatic layout only, one per line, e.g. Lectures.",
+     {"card": "Downloads", "advanced": True}),
+    ("tree_hide", "Folders hidden in Files", "list", "Sync and files", "One name per line. Folders starting with a dot are always hidden.", {"card": "Downloads"}),
+    ("llm.stop_at", "Stop at this share of your plan limit", "float", "AI and audio", "0.8 stops AI jobs at 80% of your 5-hour or weekly Claude limit.",
+     {"min": 0.05, "max": 1, "card": "Usage"}),
+    ("notes.max_input_tokens", "Course text per request (tokens)", "int", "AI and audio", "About 4 characters each. Less is cheaper; more reads longer files whole.",
+     {"min": 2000, "max": 400000, "card": "Usage", "advanced": True}),
+    ("llm.executable", "Claude command", "text", "AI and audio", "Full path to claude, only if it is not found on its own.", {"card": "Usage", "advanced": True}),
+    ("llm.key_env", "API key variable", "text", "AI and audio", "Environment variable that holds your key, if not ANTHROPIC_API_KEY or OPENAI_API_KEY.",
+     {"card": "Usage", "advanced": True}),
+    ("notes.output_dir", "Notes folder name", "text", "AI and audio", "Created inside each module folder for generated notes and guides.", {"card": "Notes"}),
+    ("notes.group", "Notes are written", "choice", "AI and audio", "Default for the AI page; you can change it per run.",
+     {"options": [["week", "Per week"], ["term", "Per category (whole term)"]], "card": "Notes"}),
+    ("notes.format", "Notes format", "choice", "AI and audio", "Applies to notes and study guides. LaTeX can be compiled in Study when pdflatex exists.",
+     {"options": [["markdown", "Markdown"], ["latex", "LaTeX (.tex)"]], "card": "Notes"}),
+    ("notes.pages.mode", "Slides without readable text", "choice", "AI and audio", "Describing sends page images to the Slide images model, after you confirm.",
+     {"options": [["off", "Skip them"], ["auto", "Describe them from a page image"]], "card": "Notes"}),
+    ("notes.prompts_dir", "Prompt templates folder", "path", "AI and audio", "Your edited prompts live here; the AI page's Prompts button edits them.",
+     {"card": "Notes", "advanced": True}),
+    ("chat.engine", "Chat engine", "choice", "AI and audio", "Claude Code reads and searches the project folder itself. Model chat sees only attached files.",
+     {"options": [["auto", "Claude Code if found, else Model chat"], ["claude_code", "Claude Code"], ["model", "Model chat"]], "card": "Chat"}),
+    ("tts.provider", "Voice engine", "choice", "AI and audio", "Auto tries the voice server, then the built-in engine.",
+     {"options": [["auto", "Auto"], ["container", "Voice server (Kokoro)"], ["inprocess", "In this app (`[audio]` extra)"], ["design", "Voice-design server"]], "card": "Voice"}),
+    ("tts.voice", "Voice", "text", "AI and audio", "e.g. af_heart; pick from the list when the server answers. Voice-design: a preset or description.", {"card": "Voice"}),
+    ("tts.speed", "Speed", "float", "AI and audio", "1.0 is normal; 0.5 to 2.0.", {"min": 0.5, "max": 2.0, "card": "Voice"}),
+    ("tts.lang", "Language", "choice", "AI and audio", "The audio script is written in this language.",
+     {"options": [[k, v] for k, v in (("en", "English"), ("es", "Spanish"), ("fr", "French"), ("hi", "Hindi"), ("it", "Italian"), ("ja", "Japanese"), ("pt", "Portuguese"), ("zh", "Chinese"))], "card": "Voice"}),
+    ("tts.minutes", "Audio guide length (minutes)", "int", "AI and audio", "Target length of one audio guide.", {"min": 1, "max": 60, "card": "Voice"}),
+    ("tts.format", "Audio file", "choice", "AI and audio", "MP3 is about a tenth of the size of WAV.", {"options": [["mp3", "MP3"], ["wav", "WAV"]], "card": "Voice"}),
+    ("tts.base_url", "Voice server address", "text", "AI and audio", "e.g. http://kokoro:8880/v1 in Docker. Empty uses $TTS_BASE_URL.", {"card": "Voice", "advanced": True}),
+    ("tts.model", "Voice server model", "text", "AI and audio", "Model name the voice server expects. Empty uses kokoro.", {"card": "Voice", "advanced": True}),
+    ("tts.local", "Voice server runs on this computer", "bool", "AI and audio", "Tick if it is local but its address does not show it; confirms then say so.",
+     {"card": "Voice", "advanced": True}),
+    ("tts.design_url", "Voice-design server address", "text", "AI and audio", "Only for the Voice-design engine. Empty uses $TTS_DESIGN_URL.", {"card": "Voice", "advanced": True}),
+    ("tts.design_model", "Voice-design model", "text", "AI and audio", "Only for the Voice-design engine. Empty uses its default model.", {"card": "Voice", "advanced": True}),
+    ("tts.design_seed", "Voice-design seed", "int", "AI and audio", "Same seed, same voice for a description. Empty picks a new one each time.",
+     {"min": 0, "max": 2147483647, "optional": True, "card": "Voice", "advanced": True}),
+    ("open_on_launch", "When the app starts", "choice", "Startup", "What the start script or moodle-app serve opens.",
+     {"options": [["tab", "Open in a new tab"], ["window", "Open in a new window"], ["none", "Open nothing"]], "card": "Startup"}),
+    ("port", "Port", "int", "Startup", "The app's local address uses it, e.g. 127.0.0.1:8765. Docker uses PORT in .env.",
+     {"min": 1024, "max": 65535, "restart": True, "card": "Startup"}),
+]
+
+
 TASK_LABELS = {"notes": "Notes", "guide": "Study guide", "audio_script": "Audio script", "chat": "Chat", "ask": "Ask", "vision": "Slide images"}
 PROVIDER_OPTIONS = [["claude_cli", "Claude command (signed-in)"], ["claude", "Anthropic API key"],
                     ["openai_compat", "OpenAI-compatible server"], ["cli", "Any command"]]
 
 
 def model_scopes():
-    """[(config path, task or None, label)]: the default first, then one per task."""
+
     return [("llm", None, "Default")] + [(f"llm.tasks.{t}", t, label) for t, label in TASK_LABELS.items()]
 
 
 for _scope, _task, _label in model_scopes():
     _first = [["", "Auto"], ["auto", "Auto (explicit)"]] if _task is None else [["", "Default"], ["auto", "Auto"]]
     FIELDS += [
-        (f"{_scope}.provider", f"{_label}: provider", "choice", "Models", "", {"options": _first + PROVIDER_OPTIONS, "table": True}),
-        (f"{_scope}.model", f"{_label}: model", "text", "Models", "", {"table": True}),
-        (f"{_scope}.base_url", f"{_label}: server address", "text", "Models", "", {"table": True}),
-        (f"{_scope}.command", f"{_label}: command", "args", "Models", "", {"table": True}),
-        (f"{_scope}.local", f"{_label}: runs on this computer", "bool", "Models", "", {"table": True}),
+        (f"{_scope}.provider", f"{_label}: provider", "choice", "AI and audio", "", {"options": _first + PROVIDER_OPTIONS, "table": True}),
+        (f"{_scope}.model", f"{_label}: model", "text", "AI and audio", "", {"table": True}),
+        (f"{_scope}.base_url", f"{_label}: server address", "text", "AI and audio", "", {"table": True}),
+        (f"{_scope}.command", f"{_label}: command", "args", "AI and audio", "", {"table": True}),
+        (f"{_scope}.local", f"{_label}: runs on this computer", "bool", "AI and audio", "", {"table": True}),
+        (f"{_scope}.timeout", f"{_label}: time limit (seconds)", "int", "AI and audio", "", {"table": True, "optional": True, "min": 10, "max": 7200}),
+        (f"{_scope}.thinking", f"{_label}: thinking", "tribool", "AI and audio", "", {"table": True}),
+        (f"{_scope}.cap_output", f"{_label}: cap answer length", "tribool", "AI and audio", "", {"table": True}),
     ]
 _FIELD = {f[0]: f for f in FIELDS}
 
@@ -264,24 +333,45 @@ def _raw(s: Settings) -> dict:
 
 DEFAULTS = {"open_on_launch": "tab", "port": 8765, "timezone": "Europe/Berlin", "sync.files": True, "sync.deadlines": True,
             "sync.announcements": True, "sync.min_interval_minutes": 15, "sync.parallel_downloads": 4, "sync.submission_status_days": 30,
-            "week_folders.threshold": DEFAULT_WEEK_RULE["threshold"], "tree_hide": HIDE_DEFAULT, "llm.stop_at": 0.8, "notes.output_dir": "Notes", "notes.group": "week", "notes.pages.mode": "off", "chat.engine": "auto",
+            "week_folders.threshold": DEFAULT_WEEK_RULE["threshold"], "week_folders.categories": DEFAULT_WEEK_RULE["categories"],
+            "notes.max_input_tokens": 24000, "tree_hide": HIDE_DEFAULT, "llm.stop_at": 0.8,
+            "organization.layout": "auto", "organization.fallback": DEFAULT_ORGANIZATION["fallback"],
+            "organization.week_detection": "automatic", "organization.week_naming": "Week NN",
+            "organization.folder_style": "keep", "organization.file_style": "keep",
+            "notes.output_dir": "Notes", "notes.group": "week", "notes.format": "markdown", "notes.pages.mode": "off", "chat.engine": "auto",
             "tts.provider": "auto", "tts.model": "kokoro", "tts.format": "mp3", "tts.voice": "af_heart", "tts.speed": 1.0, "tts.lang": "en", "tts.minutes": 10}
 
 
 def editable(s: Settings) -> dict:
-    """What the Settings page shows: every field with its current value (file value, else the default in use)."""
     raw = _raw(s)
     out = []
+    hints = {"notes.prompts_dir": str(s.home / "prompts"), "llm.executable": "found automatically", "llm.key_env": "ANTHROPIC_API_KEY",
+             "tts.base_url": "$TTS_BASE_URL", "tts.model": "kokoro"}
     for key, label, kind, group, help_, extra in FIELDS:
-        v = _get(raw, key, DEFAULTS.get(key, [] if kind in ("list", "args") else False if kind == "bool" else ""))
+        empty = [] if kind in ("list", "args") else False if kind == "bool" else ""
+        v = _get(raw, key, DEFAULTS.get(key, empty))
+        if kind == "tribool":
+            v = "on" if v is True else "off" if v is False else ""
         if key == "dest_root" and not v and os.environ.get("MOODLE_APP_STUDY"):
-            v = os.environ["MOODLE_APP_STUDY"]                  # what the app uses: the container's study folder
+            v = os.environ["MOODLE_APP_STUDY"]
         out.append({"key": key, "label": label, "kind": kind, "group": group, "help": help_, "value": v, "table": bool(extra.get("table")),
-                    "options": extra.get("options"), "min": extra.get("min"), "max": extra.get("max"), "restart": bool(extra.get("restart"))})
-    return {"fields": out, "config_path": str(s.config_path), "home": str(s.home)}
+                    "options": extra.get("options"), "min": extra.get("min"), "max": extra.get("max"), "restart": bool(extra.get("restart")),
+                    "card": extra.get("card") or group, "advanced": bool(extra.get("advanced")), "placeholder": hints.get(key, "")})
+    presets = [{"name": n, "help": d, "changes": c} for n, d, c in PRESETS]
+    return {"fields": out, "presets": presets, "config_path": str(s.config_path), "home": str(s.home), "version": __version__}
 
 
 def _clean(key, kind, extra, v):
+    if kind == "tribool":
+        if v in ("", None):
+            return None
+        if v in ("on", True):
+            return True
+        if v in ("off", False):
+            return False
+        raise ValueError(f"{_FIELD[key][1]}: default, on or off")
+    if kind in ("int", "float") and extra.get("optional") and v in ("", None):
+        return None
     if kind == "bool":
         if not isinstance(v, bool):
             raise ValueError(f"{_FIELD[key][1]}: yes or no")
@@ -301,7 +391,7 @@ def _clean(key, kind, extra, v):
     if kind == "list":
         items = v if isinstance(v, list) else str(v or "").replace(",", "\n").splitlines()
         return [str(x).strip() for x in items if str(x).strip()]
-    if kind == "args":                              # a command: a list of arguments, or one line split like a shell would (never run by one)
+    if kind == "args":
         if isinstance(v, list):
             return [str(x) for x in v if str(x) != ""]
         try:
@@ -321,13 +411,16 @@ def _clean(key, kind, extra, v):
             raise ValueError("Time zone: not a known name (try Europe/Zurich)")
     elif key == "dest_root":
         if v and not Path(v).expanduser().is_dir():
-            if os.environ.get("MOODLE_APP_CONTAINER"):          # a Mac/Windows path typed into the Docker version
+            if os.environ.get("MOODLE_APP_CONTAINER"):
                 raise ValueError("Study folder: the app runs in Docker and sees your study folder as /study. To use another folder, "
                                  "set STUDY_DIR in .env to it and run `docker compose up -d`")
             raise ValueError("Study folder: that folder does not exist")
     elif key == "notes.output_dir":
         if not v or "/" in v or v.startswith("."):
             raise ValueError("Notes folder name: a plain folder name")
+    elif key == "organization.fallback":
+        if not v or "/" in v or "\\" in v or v.startswith("."):
+            raise ValueError("Catch-all folder: a plain folder name")
     elif key.endswith(".base_url"):
         v = v.rstrip("/")
         if v and not v.startswith(("http://", "https://")):
@@ -336,8 +429,7 @@ def _clean(key, kind, extra, v):
 
 
 def _check_models(raw):
-    """A model row must be usable as a whole: a server needs an address and a model, a command needs a command.
-    Checked on the merged file, so a half-filled row is refused instead of failing later, mid-job."""
+
     errors = []
     for scope, _, label in model_scopes():
         row = _get(raw, scope, {}) or {}
@@ -350,7 +442,7 @@ def _check_models(raw):
 
 
 def update(s: Settings, changes: dict) -> list:
-    """Validate, merge into config.json (other keys are kept as they are), reload `s` in place. Returns the keys that need a restart."""
+
     if not isinstance(changes, dict) or not changes:
         raise ValueError("nothing to save")
     unknown = [k for k in changes if k not in _FIELD]
@@ -365,8 +457,9 @@ def update(s: Settings, changes: dict) -> list:
         except ValueError as e:
             errors.append(str(e))
             continue
-        if (key in ("dest_root", "site_url", "tts.base_url", "tts.design_url", "tts.design_model") or extra.get("table")) and clean in ("", [], False):
-            _unset(raw, key)                       # empty = back to the default
+        if clean is None or (kind != "tribool" and (key in ("dest_root", "site_url", "tts.base_url", "tts.design_url", "tts.design_model",
+                                                           "llm.executable", "llm.key_env", "notes.prompts_dir") or extra.get("table")) and clean in ("", [], False)):
+            _unset(raw, key)
         else:
             _set(raw, key, clean)
         if extra.get("restart"):
@@ -374,7 +467,7 @@ def update(s: Settings, changes: dict) -> list:
     if any(_FIELD[k][5].get("table") for k in changes):
         errors += _check_models(raw)
         tasks = _get(raw, "llm.tasks")
-        if isinstance(tasks, dict):                # a task set back to the default leaves no empty entry behind
+        if isinstance(tasks, dict):
             raw["llm"]["tasks"] = {t: v for t, v in tasks.items() if v != {}}
             if not raw["llm"]["tasks"]:
                 del raw["llm"]["tasks"]
@@ -382,16 +475,27 @@ def update(s: Settings, changes: dict) -> list:
         raise ValueError("; ".join(errors))
     write_private(s.config_path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     fresh = load(s.home)
-    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "tree_hide", "llm", "notes", "sync", "open_on_launch", "tts", "chat")}
+    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "organization", "tree_hide", "llm", "notes", "sync", "open_on_launch", "tts", "chat")}
     for k, val in live.items():
         setattr(s, k, val)
     s.site_url, s.dest_root, s.timezone = fresh.site_url, fresh.dest_root, fresh.timezone
-    if changes.get("llm.provider") == "claude" and not s.llm.get("key_file"):          # an API key saved from the app lives in the data folder
+    if changes.get("llm.provider") == "claude" and not s.llm.get("key_file"):
         raw = _raw(s)
         _set(raw, "llm.key_file", ".llm_key")
         write_private(s.config_path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
         s.llm = load(s.home).llm
     return restart
+
+
+def save_organization(s: Settings, categories: dict, rules: list) -> None:
+    raw = _raw(s)
+    org = raw.get("organization") or {}
+    org["categories"] = categories
+    org["rules"] = rules
+    raw["organization"] = org
+    write_private(s.config_path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+    fresh = load(s.home)
+    s.organization, s.keywords, s.own_categories = fresh.organization, fresh.keywords, fresh.own_categories
 
 
 def _unset(d, dotted):
@@ -404,7 +508,7 @@ def _unset(d, dotted):
 
 
 def ensure_defaults(s: Settings) -> None:
-    """Make the launch options visible in an existing config.json (added once, never changed afterwards)."""
+
     if not s.config_path.exists():
         return
     try:

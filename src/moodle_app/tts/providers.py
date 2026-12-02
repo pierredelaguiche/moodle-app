@@ -1,13 +1,4 @@
-"""Text-to-speech engines (standard library only unless you install the `[audio]` extra). The only module that speaks.
 
-  ContainerEngine   POST <base_url>/audio/speech (OpenAI-style), e.g. Kokoro-FastAPI in the compose `voice` profile; any compatible server works
-  InProcessEngine   the `kokoro` package in this process (`pip install ".[audio]"`; pulls in PyTorch, needs espeak-ng); 24 kHz WAV
-  DesignEngine      an OpenAI-style server whose voice is a text description (Qwen3-TTS VoiceDesign via mlx-audio); `tts.provider: design`, never chosen by `auto`
-
-`make_engine(cfg)` chooses in order (`tts.provider: auto`): the container's address (config `tts.base_url`, else $TTS_BASE_URL), then the
-in-process engine, else it raises TTSError("Voice: not set up ..."). Engines return bytes of one audio format (`engine.fmt`: mp3 or wav);
-`join()` puts the pieces of a long script together. Text only goes to the address in `tts.base_url`, and `where` says whether that is this computer.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -33,7 +24,7 @@ LANGS = {"a": ("en", "English", "American"), "b": ("en", "English", "British"), 
          "f": ("fr", "French", "French"), "h": ("hi", "Hindi", "Hindi"), "i": ("it", "Italian", "Italian"),
          "j": ("ja", "Japanese", "Japanese"), "p": ("pt", "Portuguese", "Portuguese"), "z": ("zh", "Chinese", "Chinese")}
 LANG_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "hi": "Hindi", "it": "Italian", "ja": "Japanese", "pt": "Portuguese", "zh": "Chinese"}
-# Kokoro v1.0 voices, bundled with the in-process engine (the container lists its own: GET /audio/voices)
+
 BUNDLED_VOICES = ["af_heart", "af_alloy", "af_aoede", "af_bella", "af_jessica", "af_kore", "af_nicole", "af_nova", "af_river", "af_sarah", "af_sky",
                   "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam", "am_michael", "am_onyx", "am_puck", "am_santa",
                   "bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable", "bm_george", "bm_lewis",
@@ -44,13 +35,13 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "host.docker.internal")
 
 
 def voice_group(voice):
-    """(language code, language, accent) of a Kokoro voice name such as `bf_emma`; unknown names are grouped as 'Other'."""
+
     code, lang, accent = LANGS.get((voice or "")[:1], ("", "Other", "Other"))
     return code, lang, accent
 
 
 def group_voices(names):
-    """[{lang, accent, code, voices: [name]}] ordered with English first, for the grouped list in Settings."""
+
     groups = {}
     for n in sorted(set(names)):
         code, lang, accent = voice_group(n)
@@ -59,8 +50,7 @@ def group_voices(names):
 
 
 def chunk_script(text, limit=1500):
-    """Split a script into pieces of at most `limit` characters, at paragraph breaks; a paragraph over the limit is cut at
-    sentence ends, and a sentence over it at a space. Markdown markers are dropped: a piece is what the engine says aloud."""
+
     pieces = []
     for para in re.split(r"\n\s*\n", text or ""):
         para = re.sub(r"\s+", " ", re.sub(r"(?m)^\s{0,3}(#{1,6}|[-*+>])\s+", "", para)).strip()
@@ -84,8 +74,7 @@ def wav_seconds(data):
 
 
 def join(pieces, fmt):
-    """The audio of every piece as one file. WAV pieces are joined with `wave` (same format required); MP3 frames stand alone,
-    so pieces are concatenated after dropping the ID3 tag a later piece may carry."""
+
     if not pieces:
         raise TTSError("nothing to join")
     if fmt == "wav":
@@ -110,12 +99,12 @@ def join(pieces, fmt):
 
 
 def estimate_seconds(chars, speed=1.0):
-    """About 1,000 characters of speech per minute at speed 1.0."""
+
     return chars / 1000.0 * 60.0 / max(float(speed or 1.0), 0.1)
 
 
 class Engine:
-    """What every engine offers. `fmt` is what `speak` returns; `remote` False means the text stays on this computer."""
+
     name, fmt, remote, who, address = "base", "mp3", False, "", ""
 
     @property
@@ -124,7 +113,7 @@ class Engine:
 
     @property
     def key(self):
-        """Names the engine for the speed factor kept per engine."""
+
         return f"{self.name}:{self.address}"
 
     @property
@@ -138,12 +127,12 @@ class Engine:
         raise NotImplementedError
 
     def seconds(self, data, chars, speed):
-        """Length of what `speak` returned: exact for WAV, an estimate from the text for MP3 (its frames are not parsed)."""
+
         return wav_seconds(data) if self.fmt == "wav" else estimate_seconds(chars, speed)
 
 
 class ContainerEngine(Engine):
-    """An OpenAI-style speech server: POST <base>/audio/speech {model, input, voice, response_format, speed} -> audio bytes."""
+
     name = "container"
 
     def __init__(self, base_url, model="kokoro", fmt="mp3", api_key="", local=None, timeout=600):
@@ -153,7 +142,7 @@ class ContainerEngine(Engine):
         self.fmt = fmt if fmt in ("mp3", "wav") else "mp3"
         self.address = urlparse(self.base_url).netloc or self.base_url
         host = urlparse(self.base_url).hostname or ""
-        # a bare name ("kokoro") is a compose service on this computer's own network; set tts.local to say otherwise
+
         self.remote = (("." in host or ":" in host) and host not in LOCAL_HOSTS) if local is None else not local
         self.who = host
 
@@ -196,15 +185,7 @@ KOKORO_NAME = re.compile(r"^[a-z]{2}_[a-z0-9]+$")
 
 
 class DesignEngine(ContainerEngine):
-    """A voice-design speech server (OpenAI-style, e.g. `mlx_audio.server` with a Qwen3-TTS VoiceDesign model). The voice is not a
-    fixed name but a text description, sent in the `instruct` field (`tts.design_field` renames it):
 
-        POST <base>/audio/speech {model, input, response_format, speed, instruct[, seed]} -> audio bytes
-
-    `voice` is a preset name (`DESIGN_PRESETS`, extended by `tts.presets`) or a free description. A Kokoro-style name such as `af_heart`
-    (the app's default voice) means the first preset. The same description is sent with every piece, so the voice may drift between
-    pieces on some models; `tts.design_seed` is sent as `seed` when set, for servers that honour it. Not part of `auto`: choose it with
-    `tts.provider: design`."""
     name = "design"
 
     def __init__(self, base_url, model=DESIGN_MODEL, fmt="wav", api_key="", local=None, timeout=900, presets=None, field="instruct", seed=None):
@@ -218,12 +199,12 @@ class DesignEngine(ContainerEngine):
 
     @property
     def key(self):
-        """Includes the model and the presets, so changing a description makes new audio instead of reusing the old."""
+
         h = hashlib.sha1(json.dumps(self.presets, sort_keys=True).encode()).hexdigest()[:8]
         return f"{self.name}:{self.address}:{self.model}:{h}"
 
     def describe(self, voice):
-        """The description sent for `voice`: a preset's text, the first preset for empty or Kokoro-style names, else the text itself."""
+
         v = (voice or "").strip()
         if v in self.presets:
             return self.presets[v]
@@ -248,14 +229,14 @@ class DesignEngine(ContainerEngine):
 
 
 def in_process_available():
-    """None when the `[audio]` extra can run, else a sentence saying what is missing."""
+
     import importlib.util
     missing = [m for m in ("kokoro", "soundfile") if importlib.util.find_spec(m) is None]
     return f"missing Python package(s): {', '.join(missing)} (pip install \".[audio]\")" if missing else None
 
 
 class InProcessEngine(Engine):
-    """Kokoro in this process (optional extra). 24 kHz WAV; MP3 only when `ffmpeg` exists and mp3 is asked for."""
+
     name, address, remote = "in-process", "kokoro", False
 
     def __init__(self, fmt="wav"):
@@ -302,8 +283,7 @@ def _probe(engine):
 
 
 def make_engine(cfg, env=None):
-    """The engine `tts` config asks for. provider: auto (container, then in-process), container, inprocess.
-    Raises TTSError('Voice: not set up ...') when nothing can speak."""
+
     cfg, env = cfg or {}, env if env is not None else os.environ
     kind = cfg.get("provider") or "auto"
     url = cfg.get("base_url") or env.get("TTS_BASE_URL", "")
@@ -337,7 +317,7 @@ def make_engine(cfg, env=None):
 
 
 def diagnose(cfg, env=None):
-    """Lines saying what the voice set-up finds, for Settings and `Test voice`."""
+
     cfg, env = cfg or {}, env if env is not None else os.environ
     url = cfg.get("base_url") or env.get("TTS_BASE_URL", "")
     lines = [f"voice server: {url or 'none set'}"]
@@ -355,7 +335,7 @@ def diagnose(cfg, env=None):
 
 
 def timed(fn, *a):
-    """(result, seconds) of one call, for the speed factor."""
+
     t = time.monotonic()
     out = fn(*a)
     return out, time.monotonic() - t

@@ -1,4 +1,4 @@
-"""Organising the study folder: folders, tracked moves, rename, undo, subdivide by week, chosen destinations, allocation, PDF text."""
+
 import threading
 import time
 
@@ -62,7 +62,7 @@ def test_moved_file_is_followed_not_missing_or_new(env):
     r = rec(env, "Workshop 1.0.pdf")
     assert r.rel_path == f"{MOD}/Research/Workshop 1.0.pdf" and (env.root / r.rel_path).exists() and not (env.root / src).exists()
     assert any(c["kind"] == "moved" and '"by": "you"' in c["detail"] for c in env.ctx.history.recent_changes())
-    run_sync(env.ctx)                                             # a later sync sees nothing new and nothing missing
+    run_sync(env.ctx)
     assert statuses(env)["Workshop 1.0.pdf"] == "downloaded"
     assert rec(env, "Workshop 1.0.pdf").rel_path == r.rel_path and "Workshop 1.0.pdf" not in {e.item.filename for e in env.ctx.pending.values()}
 
@@ -150,7 +150,7 @@ def test_subdivide_groups_by_moodle_week_and_by_name_then_undo(env):
     (env.folder / "Workshops" / "random.txt").write_text("x")
     plan = env.lay.subdivide_plan(f"{MOD}/Workshops")
     assert [w["week"] for w in plan["weeks"]] == [1, 2, 3, 4] and [f["name"] for f in plan["left"]] == ["random.txt"]
-    assert not (env.folder / "Workshops" / "Week 01").exists()                       # a plan changes nothing
+    assert not (env.folder / "Workshops" / "Week 01").exists()
     out = env.lay.subdivide(f"{MOD}/Workshops")
     assert (env.folder / "Workshops" / "Week 02" / "Workshop 2.1.pdf").exists() and (env.folder / "Workshops" / "Week 04" / "my week 4 scribble.txt").exists()
     assert (env.folder / "Workshops" / "random.txt").exists()
@@ -165,7 +165,7 @@ def test_subdivide_reuses_an_existing_week_folder_and_sends_waiting_files_there(
     download(env, lambda p: p.item.section_no <= 2)
     (env.folder / "Workshops" / "week_03").mkdir()
     env.mock.add_file(7, 3, 399, "Workshop 3.9.pdf", PDF + b"late", activity="Workshop 3.9")
-    run_sync(env.ctx)                                                                  # new file for week 3 waits in Workshops
+    run_sync(env.ctx)
     env.lay.subdivide(f"{MOD}/Workshops")
     run_sync(env.ctx)
     new = next(e for e in env.ctx.pending.values() if e.item.filename == "Workshop 3.9.pdf")
@@ -222,7 +222,7 @@ def test_allocation_states(env):
     assert f["folder"] == f"{MOD}/Workshops" and f["course"] == 7 and a["courses"][0]["folder"] == MOD
 
 
-# ------------------------------------------------------------------ place (needs the app, because it runs as a job)
+
 def run_job(app, job):
     deadline = time.time() + 20
     while job.running and time.time() < deadline:
@@ -234,8 +234,8 @@ def run_job(app, job):
 def test_place_downloads_new_ignored_and_deleted_files_into_a_folder(env):
     app = server.App(env.ctx, HostBridge(env.home / "trash"))
     download(env, lambda p: p.item.filename == "Workshop 3.0.pdf")
-    (env.folder / "Workshops" / "Workshop 3.0.pdf").unlink()                          # deleted here
-    FileService(env.ctx).ignore([rec(env, "Workshop 2.1.pdf").key])                   # ignored
+    (env.folder / "Workshops" / "Workshop 3.0.pdf").unlink()
+    FileService(env.ctx).ignore([rec(env, "Workshop 2.1.pdf").key])
     keys = [rec(env, n).key for n in ("Workshop 1.0.pdf", "Workshop 2.1.pdf", "Workshop 3.0.pdf")]
     run_job(app, app.place(keys, f"{MOD}/Research"))
     for n in ("Workshop 1.0.pdf", "Workshop 2.1.pdf", "Workshop 3.0.pdf"):
@@ -254,7 +254,7 @@ def test_place_can_just_remember_the_destination(env):
         app.place([k], "../escape")
 
 
-# ------------------------------------------------------------------ PDF -> temporary text
+
 def make_pdf(path, *pages):
     import pymupdf
     d = pymupdf.open()
@@ -272,8 +272,8 @@ def test_audit_finds_and_fixes_auto_placed_wrong_week(tmp_path):
             e.mock.add_file(7, 1, 500 + i, f"w02Lab0{i}.pdf", PDF + bytes([i]), activity=f"Lab {i}")
         run_sync(e.ctx)
         recs = [r for r in e.ctx.files.all()]
-        assert all("Week 02" in r.rel_path for r in recs)            # name beats the section index (1)
-        # simulate the old behaviour: files sitting in Week 01
+        assert all("Week 02" in r.rel_path for r in recs)
+
         FileService(e.ctx).download(list(e.ctx.pending.values()))
         lay = Layout(e.ctx)
         for r in e.ctx.files.all():

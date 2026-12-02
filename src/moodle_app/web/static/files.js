@@ -1,6 +1,6 @@
 'use strict';
-/* Files page shell and the helpers of its one view (organise.js: two trees and the arrows between them):
-   folder picker, moves with Undo, new folder, rename, subdivide by week, the actions on Moodle files, quick look. */
+
+
 (function () {
   const F = App.Files = { view: null, reload: null, flow: null };
   F.LABEL = { new: 'New', update: 'Update', downloaded: 'Downloaded', adopted: 'Matched', local: 'Local only', ignored: 'Ignored', missing: 'Deleted here', archived: 'Old version', generated: 'Generated' };
@@ -13,13 +13,13 @@
   F.inEditor = (name) => F.TEXT.has(F.ext(name)) || F.RAW.has(F.ext(name));
   F.changed = async () => { await refreshBadges(); if (F.reload) await F.reload(); };
 
-  /* open a file: the editor for text, PDFs and images; the computer's own program for everything else */
+
   F.openFile = safe(async (rel) => {
     if (F.inEditor(F.base(rel))) return go('edit', rel);
     await api('/api/open', { rel }); toast('Opened with your default program', { ms: 1800 });
   });
 
-  /* ---------- actions on Moodle files */
+
   F.act = {
     download(keys) { if (!keys.length) return; const end = F.flow ? F.flow(keys) : null; const p = Jobs.run(api('/api/download', { keys })); if (end) p.then(end, end); return p; },
     ignore: safe(async (keys) => { if (!keys.length) return; await api('/api/ignore', { keys }); toast(`Ignored ${keys.length} file(s)`, { undo: () => F.act.unignore(keys) }); await F.changed(); }),
@@ -29,13 +29,13 @@
     retarget: safe(async (keys, dir) => { const r = await api('/api/retarget', { keys, dir }); toast(`${r.changed} file(s) will be saved in ${dir ? F.base(dir) : 'the study folder'}`); await F.changed(); }),
   };
 
-  /* ---------- folder picker */
+
   F.pickFolder = ({ title = 'Choose a folder', text = '', ok = 'Choose', start = '', hide = [] }) => new Promise(async (resolve) => {
     const dirs = [];
     const loadDirs = async () => { const t = await api('/api/tree'); dirs.length = 0; (function w(n, d) { if (n.type !== 'dir') return; dirs.push({ rel: n.rel, name: n.name || 'Study folder', depth: d, virtual: !!n.virtual }); n.kids.forEach((k) => w(k, d + 1)); })(t.root, 0); };
     try { await loadDirs(); } catch (e) { toast(e.message, { err: true }); return resolve(null); }
     let cur = start, q = '';
-    const shut = new Set(), within = (r, top) => top !== r && (top === '' || r.startsWith(top + '/'));     // folders collapsed in this picker
+    const shut = new Set(), within = (r, top) => top !== r && (top === '' || r.startsWith(top + '/'));
     const off = (d) => hide.some((x) => d.rel === x || d.rel.startsWith(x + '/'));
     const list = h('ul', { class: 'pick', role: 'listbox', 'aria-label': 'Folders' }), where = h('div', { class: 'path' });
     const draw = () => {
@@ -60,7 +60,7 @@
     document.body.append(dlg); draw(); dlg.showModal(); search.focus();
   });
 
-  /* ---------- moves, folders, rename, subdivide (all with Undo) */
+
   const undoer = (res, what) => async () => {
     try { await api('/api/fs/undo', { moved: res.moved, created: res.created }); toast(`Undone: ${what}`, { ms: 2200 }); } catch (e) { toast(e.message, { err: true }); }
     await F.changed();
@@ -97,9 +97,9 @@
     await F.changed();
   });
 
-  /* ---------- what you can do with Moodle files, defined once (bar, right-click menu and keys read the same list).
-     Each action: { label, key (shortcut), cls, title, on (applies to this selection), sep (a divider before it), fn }. */
-  F.redownload = async (fs) => {                         // each file goes back to the folder it had
+
+
+  F.redownload = async (fs) => {
     const by = new Map(); fs.forEach((f) => { if (!by.has(f.folder)) by.set(f.folder, []); by.get(f.folder).push(f.key); });
     for (const [dir, ks] of by) await F.act.place(ks, dir);
   };
@@ -120,8 +120,8 @@
   F.menu = (e, actions) => ctxMenu(e.clientX, e.clientY, actions.flatMap((a) => (a.sep ? ['sep', a] : [a])).map((a) => (a === 'sep' ? a : { label: a.label, key: a.key || a.hint, disabled: !a.on, danger: a.cls === 'danger', fn: a.fn })));
   F.keymap = (build) => { const out = {}; for (const a of build([])) if (a.key) out[a.key] = (ids) => { const x = build(ids).find((y) => y.key === a.key); if (x && x.on) x.fn(); }; return out; };
 
-  /* ---------- quick look: a full-window preview that saves nothing. Moodle files are fetched, shown and dropped (the server keeps no copy).
-     it = { kind: 'moodle', f } or { kind: 'local', n }; o = { step(d), place(files) } */
+
+
   F.look = (() => {
     let el = null, seq = 0, url = null, cur = {};
     const dropUrl = () => { if (url) { URL.revokeObjectURL(url); url = null; } };
@@ -171,15 +171,15 @@
     return { show, close, isOpen: () => !!el };
   })();
 
-  /* ---------- the page */
+
   App.pages.files = {
     title: 'Files',
     async mount(el) {
       const sub = h('span', { class: 'sub' }), tools = h('div', { class: 'ptools' }), body = h('div', { class: 'fbody' });
       const host = h('div', { class: 'page fpage' }, h('div', { class: 'phead fhead' }, h('h1', { text: 'Files' }), sub, h('span', { class: 'sp' }), tools), body);
-      el.append(host); if (matchMedia('(min-width: 1100px)').matches) el.style.overflow = 'hidden';
+      el.append(host);
       const done = await F.view.mount(body, { sub: (t) => { sub.textContent = t; }, tools: (kids) => { clear(tools).append(...kids); } });
-      return () => { el.style.overflow = ''; F.reload = null; F.look.close(); SelBar.hide(); if (done) done(); };
+      return () => { F.reload = null; F.look.close(); SelBar.hide(); if (done) done(); };
     },
   };
 })();

@@ -1,4 +1,4 @@
-"""Text extraction stays internal; coursework notes, deadlines saved to the calendar, editable all-modules plan."""
+
 import json
 import pytest
 
@@ -16,7 +16,7 @@ def _pdf(path, text):
 
 
 def test_text_bundles_of_early_versions_are_neither_listed_nor_used(web):  # noqa: F811
-    """`.formatted txt` / `formatted txt` folders written by early versions stay on disk untouched and are never a source."""
+
     s, st = req(web, "/api/ai/state", {}, page="ai")
     mod = st["modules"][0]
     m = web.ctx.root / mod
@@ -30,9 +30,9 @@ def test_text_bundles_of_early_versions_are_neither_listed_nor_used(web):  # noq
     assert all("texts" not in x for x in g["modules"])
     s, p = req(web, "/api/ai/plan", {"module": mod, "what": "lectures", "week": None, "rels": []}, page="ai")
     assert [j["key"] for j in p["jobs"]] == ["lecture_notes|Lectures/a.pdf"], p["jobs"]
-    assert (m / ".formatted txt" / "Lectures.txt").read_text() == "stale bundle"            # left alone
-    assert not list(m.rglob("*.txt")) or all("formatted txt" in str(x) for x in m.rglob("*.txt"))   # extraction wrote nothing here
-    assert list((web.home / "cache" / "text").glob("*.txt"))                                # ...it went to the private cache
+    assert (m / ".formatted txt" / "Lectures.txt").read_text() == "stale bundle"
+    assert not list(m.rglob("*.txt")) or all("formatted txt" in str(x) for x in m.rglob("*.txt"))
+    assert list((web.home / "cache" / "text").glob("*.txt"))
 
 
 def test_coursework_plan_and_deadlines_are_saved_once(web):  # noqa: F811
@@ -48,7 +48,7 @@ def test_coursework_plan_and_deadlines_are_saved_once(web):  # noqa: F811
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text('# CW\n<!-- deadlines: [{"title": "Report", "due": "2026-12-01", "time": "12:00"}, {"title": "bad", "due": "soon"}] -->\n')
     assert web.app.ai.save_deadlines() == 1
-    assert web.app.ai.save_deadlines() == 0                       # idempotent
+    assert web.app.ai.save_deadlines() == 0
     s, g = req(web, "/api/ai/generated", {})
     assert [d["title"] for d in g["deadlines"]] == ["Report"]
     assert any(n["name"] == "x.md" for m in g["modules"] for n in m["notes"])
@@ -78,7 +78,7 @@ def test_plan_covers_all_modules_and_select_limits_what_runs(web, tmp_path):  # 
     notes = web.ctx.root / pick["module"] / pick["out"]
     assert notes.exists()
     assert not (web.ctx.root / mod / "Notes" / "Lectures" / "L2.md").exists()
-    # tracker sees the note
+
     s, t = req(web, "/api/tracker", method="GET")
     assert s == 200 and "notes" in t["courses"][0]
 
@@ -107,10 +107,10 @@ def test_settings_page_saves_checks_and_keeps_other_keys(web):  # noqa: F811
     raw = json.loads(s.config_path.read_text())
     assert raw["open_on_launch"] == "none" and raw["llm"] == {"key_file": ".k", "model": "haiku", "stop_at": 0.6}
     assert raw["sync"]["files"] is False and raw["tree_hide"] == ["a", "b"] and raw["keywords"] == {"X": ["y"]}
-    assert s.open_on_launch == "none" and s.llm["stop_at"] == 0.6 and s.sync["files"] is False   # live
+    assert s.open_on_launch == "none" and s.llm["stop_at"] == 0.6 and s.sync["files"] is False
     for bad in ({"open_on_launch": "popup"}, {"llm.stop_at": 7}, {"timezone": "Mars/Base"}, {"dest_root": "/no/such/dir"}, {"nope": 1}, {"port": "x"}):
         assert req(web, "/api/settings", {"changes": bad})[0] == 400, bad
-    assert json.loads(s.config_path.read_text()) == raw                                         # nothing half-saved
+    assert json.loads(s.config_path.read_text()) == raw
     assert req(web, "/api/settings", {"changes": {"llm.model": ""}})[0] == 200
     assert "model" not in json.loads(s.config_path.read_text())["llm"]
     assert req(web, "/api/settings", token=False)[0] == 403
@@ -135,7 +135,7 @@ def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path):
     try:
         st = req(env, "/api/setup", method="GET")[1]
         assert st["complete"] is False and st["token"] is False and st["connected"] is False
-        assert req(env, "/api/setup/begin", {})[0] == 400                                    # no Moodle address yet
+        assert req(env, "/api/setup/begin", {})[0] == 400
         study = tmp_path / "study"; study.mkdir()
         st = req(env, "/api/setup/places", {"site_url": "https://moodle.example.org/", "dest_root": str(study)})[1]
         assert st["site"] and st["root_ok"] and not st["complete"] and st["site_url"] == "https://moodle.example.org"

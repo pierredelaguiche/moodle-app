@@ -1,5 +1,5 @@
 'use strict';
-/* Tracker: per course a ribbon of weeks (filled by reviewed/total); click a week to see and tick its files. */
+
 function ribbon(c, onPick, compact, picked) {
   const wk = c.weeks.filter((w) => w.no !== 0);
   const r = h('div', { class: 'ribbon', role: 'list', 'aria-label': 'Weeks of ' + c.short });
@@ -33,10 +33,48 @@ function ribbon(c, onPick, compact, picked) {
       ribbon(c, (x) => { picked[c.id] = x.no; draw(); }, false, pw),
       c.next_deadline ? h('div', { class: 'meta muted', style: { margin: '8px 0 0' }, text: 'Next deadline: ' + c.next_deadline.title + ' · ' + fmtDT(c.next_deadline.due_ts) }) : null);
     if (w) box.append(week(c, w));
+    box.append(todos(c));
     return box;
   }
+  function todos(c) {
+    const add = h('button', { text: 'Add to-do', onclick: safe(async () => {
+      const fields = await dialog({ title: 'Add course to-do', ok: 'Add', fields: [
+        { name: 'text', label: 'To-do', value: '' }, { name: 'due', label: 'Due (optional)', type: 'datetime-local', value: '' },
+        { name: 'url', label: 'Link (optional)', value: '' },
+      ] });
+      if (!fields) return;
+      await api('/api/todos/add', { course_id: c.id, text: fields.text, due_ts: fromLocalInput(fields.due), url: fields.url });
+      await draw();
+    }) });
+    const rows = c.todos.map((todo) => {
+      const check = h('input', { type: 'checkbox', checked: !!todo.done, 'aria-label': (todo.done ? 'Reopen ' : 'Complete ') + todo.text,
+        onchange: safe(async () => { await api('/api/todos/update', { ...todo, done: check.checked }); await draw(); }) });
+      const edit = h('button', { text: 'Edit', onclick: safe(async () => {
+        const fields = await dialog({ title: 'Edit course to-do', ok: 'Save', fields: [
+          { name: 'text', label: 'To-do', value: todo.text }, { name: 'due', label: 'Due (optional)', type: 'datetime-local', value: todo.due_ts ? toLocalInput(todo.due_ts, false) : '' },
+          { name: 'url', label: 'Link (optional)', value: todo.url },
+        ] });
+        if (!fields) return;
+        await api('/api/todos/update', { ...todo, text: fields.text, due_ts: fromLocalInput(fields.due), url: fields.url });
+        await draw();
+      }) });
+      const remove = h('button', { class: 'danger', text: 'Delete', onclick: safe(async () => {
+        if (!(await dialog({ title: 'Delete to-do?', text: todo.text, ok: 'Delete', danger: true }))) return;
+        await api('/api/todos/delete', { id: todo.id, course_id: c.id });
+        await draw();
+      }) });
+      return h('div', { class: 'item' }, check, h('div', { class: 'grow' },
+        h('span', { class: todo.done ? 'muted' : 'title', text: todo.text }),
+        todo.due_ts ? h('div', { class: 'meta', text: 'Due ' + fmtDT(todo.due_ts) }) : null,
+        todo.url ? h('a', { class: 'meta', href: todo.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open link' }) : null),
+        edit, remove);
+    });
+    return h('section', { class: 'card', style: { 'margin-top': '12px' } },
+      h('div', { class: 'bar' }, h('h3', { style: { margin: 0 }, text: 'Course to-dos' }), h('span', { class: 'sp' }), add),
+      rows.length ? h('div', { class: 'list' }, rows) : h('div', { class: 'empty', text: 'No to-dos for this course.' }));
+  }
   function week(c, w) {
-    const files = w.files, list = h('div', { class: 'list', style: { 'margin-top': '10px' } });
+    const files = w.files, list = h('div', { class: 'list', 'aria-label': `${w.name} files`, style: { 'margin-top': '10px' } });
     const rv = (ids, on) => api('/api/reviewed', { keys: ids, on }).then(draw).catch((e) => toast(e.message, { err: true }));
     const rows = files.map((f) => h('div', { class: 'item', dataset: { sel: f.key } }, h('div', { class: 'grow' }, f.status === 'new' ? h('span', { class: 'title', text: f.name }) : h('a', { class: 'title', href: '#/edit/' + encodeURIComponent(f.rel), text: f.name }), h('div', { class: 'meta', text: f.moodle })),
       f.status === 'new' ? h('span', { class: 'badge b-new', text: 'Not downloaded' }) : f.status === 'update' ? h('span', { class: 'badge b-update', text: 'Update' }) : null,

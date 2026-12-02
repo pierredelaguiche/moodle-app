@@ -1,5 +1,4 @@
-"""Browser tests for audio guides: the AI tab's Audio guide panel and the Study quick menu. A fake command answers as the model and a
-mock TTS server speaks; nothing is sent anywhere without the confirm that names the model and says where the text goes."""
+
 import json
 import sys
 from pathlib import Path
@@ -19,10 +18,10 @@ SHOTS = Path("/tmp/shots")
 
 @pytest.fixture
 def voice(ui, tmp_path):
-    """A note to speak, a fake local model for the script, and the mock voice server."""
+
     m = MockTTS().start()
     log = tmp_path / "cli.jsonl"
-    s = ui.ctx.settings                                   # in config.json, so saving the voice from the page (which reloads it) keeps them
+    s = ui.ctx.settings
     cfg = json.loads(s.config_path.read_text())
     cfg["llm"] = {"provider": "cli", "command": FAKE_CLI, "model": "qwen3", "local": True,
                   "env": {"FAKE_CLI_LOG": str(log), "FAKE_CLI_ANSWER": "Welcome to week three.\n\nThe energy is E equals m c squared.\n\nIn short, energy and mass are linked."}}
@@ -52,10 +51,10 @@ def test_study_quick_menu_confirms_then_writes_the_script_and_the_audio(voice):
     page.screenshot(path=str(SHOTS / "study_audio_confirm.png"))
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
-    assert not ui.llm_log.exists() and not ui.tts.requests and not (ui.folder / "Notes" / "Audio").exists()     # nothing sent, nothing written
+    assert not ui.llm_log.exists() and not ui.tts.requests and not (ui.folder / "Notes" / "Audio").exists()
     page.locator(".st-menu .chip", has_text="Audio guide for this note").click()
     page.locator("dialog[open]").get_by_role("button", name="Create").click()
-    page.wait_for_selector(".sec-tab >> text=Week 03.wav", timeout=30000)                      # the audio opens beside the note
+    page.wait_for_selector(".sec-tab >> text=Week 03.wav", timeout=30000)
     page.wait_for_selector(".edbody audio")
     assert (ui.folder / "Notes" / "Audio" / "Week 03 - script.md").read_text().count("energy and mass") == 1 and (ui.folder / "Notes" / "Audio" / "Week 03.wav").stat().st_size > 1000
     assert "E = mc^2" in json.loads(ui.llm_log.read_text().splitlines()[0])["stdin"] and ui.tts.requests
@@ -78,7 +77,7 @@ def test_ai_tab_audio_guide_plan_confirm_progress_and_player(voice):
     assert lines[0].startswith("Script: will be written") and "qwen3, stays on this computer" in lines[0]
     assert "of audio" in lines[1] and "stays on this computer" in lines[1]
     page.screenshot(path=str(SHOTS / "ai_audio_plan.png"))
-    page.locator("#ai-create select[aria-label='Voice']").select_option("bf_emma")             # saved per user, with its language
+    page.locator("#ai-create select[aria-label='Voice']").select_option("bf_emma")
     page.locator("#ai-create input[aria-label='Speed']").fill("1.25")
     page.locator("#ai-create input[aria-label='Speed']").dispatch_event("change")
     page.wait_for_timeout(400)
@@ -94,7 +93,7 @@ def test_ai_tab_audio_guide_plan_confirm_progress_and_player(voice):
     page.wait_for_selector("#ai-lib .ai-player audio")
     assert page.locator("#ai-lib .ai-player audio").get_attribute("src").startswith("blob:")
     page.screenshot(path=str(SHOTS / "ai_audio_library.png"), full_page=True)
-    # an edited script is kept, and only spoken
+
     script = ui.folder / "Notes" / "Audio" / "Week 03 - script.md"
     script.write_text(script.read_text() + "\nMy own closing line.\n")
     page.locator("#ai-create button", has_text="Show plan").click()
@@ -113,8 +112,8 @@ def test_settings_voice_card_tests_the_voice_and_lists_voices_by_language(voice)
     page.wait_for_selector("section.conn[data-id='voice'] .conn-line >> text=s per second of audio")
     assert ui.tts.requests and "Speed not measured yet" not in card.inner_text()
     card.get_by_role("button", name="Voice options").click()
-    page.wait_for_selector("#set-Voice select[aria-label='Voice'] optgroup", state="attached")
-    groups = page.locator("#set-Voice select[aria-label='Voice'] optgroup").evaluate_all("els => els.map(e => e.label)")
+    page.wait_for_selector("#set-AI\\ and\\ audio select[aria-label='Voice'] optgroup", state="attached")
+    groups = page.locator("#set-AI\\ and\\ audio select[aria-label='Voice'] optgroup").evaluate_all("els => els.map(e => e.label)")
     assert groups[:2] == ["English · American", "English · British"] and any(g.startswith("French") for g in groups)
     page.screenshot(path=str(SHOTS / "settings_voice.png"), full_page=True)
     assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors

@@ -28,8 +28,8 @@ services:
       MOODLE_APP_PROJECTS_HOST: ${PROJECTS_DIR:-./data/projects}
     volumes:
       - ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}:/study
-      - ${DATA_DIR:-./data}:/data                 # config.json, database, tokens (mode 0600), caches, trash
-      - ${DATA_DIR:-./data}/claude:/home/app/.claude      # Claude Code's sessions, so Chat conversations continue
+      - ${APP_DATA_DIR:?set APP_DATA_DIR to the canonical native app-data directory}:/data
+      - ${APP_DATA_DIR:?set APP_DATA_DIR to the canonical native app-data directory}/claude:/home/app/.claude
       - ${PROJECTS_DIR:-./data/projects}:/projects        # extra folders for the Chat page
     extra_hosts:
       - "host.docker.internal:host-gateway"       # a model server on this computer (llama-server, Ollama, LM Studio)

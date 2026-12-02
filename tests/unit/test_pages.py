@@ -1,4 +1,4 @@
-"""Slide images: weak-page detection, rendering, descriptions in the notes, and the confirm before anything is sent."""
+
 import pymupdf
 import pytest
 
@@ -47,7 +47,7 @@ def _cache(tmp_path):
 
 
 def test_weak_pages_flags_missing_short_and_garbled_text():
-    garbled = "\n".join("ab"[i % 2] for i in range(60)) + "\n" + "∑∫→⊕⊗≈∂" * 20          # diagram labels torn into one-letter lines
+    garbled = "\n".join("ab"[i % 2] for i in range(60)) + "\n" + "∑∫→⊕⊗≈∂" * 20
     text = (f"<!-- p.1 -->\n{GOOD}\n<!-- p.2: no text (image only) -->\n<!-- p.3 -->\nFig 1\n<!-- p.4 -->\n{garbled}\n")
     assert pages.weak_pages(text) == [(2, "image only"), (3, "little text"), (4, "garbled text")]
 
@@ -81,9 +81,9 @@ def test_describe_pages_caches_and_continues_after_a_failure(deck):
     seer, logs = Seer(), []
     assert pages.describe_pages(src, [2, 3], seer, {}, log=logs.append) == (2, 0)
     assert pages.cached(src) == {2: "A graph with nodes A, B, C and weighted edges.", 3: "A graph with nodes A, B, C and weighted edges."}
-    assert pages.pending(src, extract(src), {"pages": {"mode": "auto"}}) == []     # nothing left to send
+    assert pages.pending(src, extract(src), {"pages": {"mode": "auto"}}) == []
     blind, logs = Blind(), []
-    assert pages.describe_pages(src, [2, 3], blind, {}, log=logs.append) == (0, 1) and len(logs) == 1      # says it once
+    assert pages.describe_pages(src, [2, 3], blind, {}, log=logs.append) == (0, 1) and len(logs) == 1
 
 
 def test_run_describes_then_writes_notes_from_the_descriptions(deck):

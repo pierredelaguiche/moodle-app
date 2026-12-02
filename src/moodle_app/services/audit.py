@@ -1,4 +1,4 @@
-"""Check where files were put: the week folder and the category against what the file's own names say."""
+
 from __future__ import annotations
 
 from ..domain.classify import classify
@@ -6,8 +6,7 @@ from ..domain.weeks import week_dir, week_for, week_of_path
 
 
 def audit(ctx):
-    """Rows for files whose folder disagrees with the derived week/category. `auto` = the old section-index rule put it
-    there (safe to move); otherwise you probably placed it yourself and it is only reported."""
+
     cats, wk_cats = ctx.settings.categories, ctx.settings.week_folders["categories"]
     names = {c["id"]: c for c in ctx.courses.tracked()}
     out = []
@@ -34,7 +33,7 @@ def audit(ctx):
 
 
 def fix(ctx, rows, layout):
-    """Move the auto-placed downloaded files with a wrong week into the right Week folder."""
+
     moved = []
     for row in rows:
         if not row.get("auto") or row["week_should"] is None:

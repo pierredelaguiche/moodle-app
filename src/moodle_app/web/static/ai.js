@@ -1,10 +1,10 @@
 'use strict';
-/* AI: the page that reaches the LLM (with the Study assistant). One Create panel (notes per week or per category for the
-   whole term, a study guide, or an audio guide: a spoken script, then speech; always a plan and a confirm first), Chat with the course (the same backend as the Study
-   assistant, with files you tick as context), and two panels opened from the header: the Library (what was generated,
-   deadlines saved from notes) and the Prompts. PDFs are turned into text behind the scenes, once, only when needed.
-   Every call that may send text to the model goes through aiApi() below, which marks it with X-Page: ai; the server
-   refuses those endpoints without it. */
+
+
+
+
+
+
 (function () {
   const aiApi = (path, body) => api(path, body, { 'X-Page': 'ai' });
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
@@ -17,14 +17,14 @@
   const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('ai.' + k)); localStorage.setItem('ai.' + k, JSON.stringify(v)); } catch (e) {} return null; };
 
   let host = null, S = null, picked = [], mod = '', plan = null, ticked = new Set(), skipped = new Set(), openJobs = new Set(), shutDirs = new Set(), lib = null;
-  let make = MAKES.some(([k]) => k === store('make')) ? store('make') : 'notes', group = null, week = '', force = false;     // force is never remembered: each rewrite is chosen
+  let make = MAKES.some(([k]) => k === store('make')) ? store('make') : 'notes', group = null, week = '', force = false;
   const on = Object.assign({ lectures: true, summaries: true, code: false, coursework: false }, store('kinds') || {});
   const panels = Object.assign({ library: false, prompts: false }, store('panels') || {});
-  const talk = { msgs: [], chosen: new Set(), draft: '', busy: false };          // Chat with the course: kept while the page is open
+  const talk = { msgs: [], chosen: new Set(), draft: '', busy: false };
 
   const sel = (opts, value, onchange, label) => h('select', { 'aria-label': label, onchange: (e) => onchange(e.target.value) },
     opts.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, text: t, selected: v === value }); }));
-  /** A segmented choice: one button per option, the current one pressed. */
+
   const seg = (opts, value, onchange, label) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
     opts.map(([v, t]) => h('button', { text: t, 'aria-pressed': String(v === value), onclick: () => { if (v !== value) onchange(v); } })));
   const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, { err: true }); } finally { btn.disabled = false; } };
@@ -33,27 +33,27 @@
   const modOf = (rel) => (S ? S.modules : []).filter((m) => rel === m || rel.startsWith(m + '/')).sort((a, b) => b.length - a.length)[0] || rel.split('/')[0];
   const scopeLabel = (m) => (m === ALL ? `Everything in ${S.root}` : m);
 
-  /* ---------- usage: shown once, as the chip in the header */
-  const HIGH = 0.6;                                              // above this share of a plan window, the chip warns and confirms mention it
+
+  const HIGH = 0.6;
   const windows = (u) => [['5h', u && u.five_hour], ['7d', u && u.seven_day]].filter(([, w]) => w);
   const pct = (w) => Math.round(w.util * 100) + '%';
-  /**
-   * The one place plan usage is shown. Short text, the rest in the tooltip, so no card or dialog repeats it.
-   * @param {{five_hour: ?{util: number}, seven_day: ?{util: number}, overage: ?string, seen: ?number, app_tokens_7d: number}} u `usage.summary` from the server
-   * @returns {HTMLElement} `Claude · 5h 12% · 7d 40%`, or the app's own 7-day token count when the provider reports no plan windows
-   */
+
+
+
+
+
   function usageChip(u) {
     const wins = windows(u), sent = ((u && u.app_tokens_7d) || 0).toLocaleString() + ' tokens';
     const tip = [u && u.seen ? 'Checked ' + new Date(u.seen * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : 'Plan usage not checked yet',
       u && u.overage ? 'Extra usage ' + (u.overage === 'allowed' ? 'on' : 'off') : null, sent + ' sent by this app in 7 days'].filter(Boolean).join('\n');
     return h('span', { class: 'badge' + (wins.some(([, w]) => w.util > HIGH) ? ' b-update' : ''), id: 'ai-usage', title: tip, text: wins.length ? ['Claude', ...wins.map(([n, w]) => n + ' ' + pct(w))].join(' · ') : sent + ' · 7d' });
   }
-  /** Usage worth a sentence in a confirm: only a window above HIGH. @returns {string} '' or ' 5h window at 72%.' */
+
   const usageHigh = (u) => windows(u).filter(([, w]) => w.util > HIGH).map(([n, w]) => ` ${n} window at ${pct(w)}.`).join('');
-  /** Every reply that carries `usage` ends here: the chip is replaced in place, nothing else shows the numbers. */
+
   function setUsage(u) { if (!u) return; S.usage = u; const c = $('#ai-usage'); if (c) c.replaceWith(usageChip(u)); }
 
-  /* ---------- header: usage, the model, and the two panels */
+
   function head() {
     const toggle = (k, text, title) => h('button', { text, title, 'aria-pressed': String(panels[k]), dataset: { panel: k }, onclick: safe(async () => {
       panels[k] = !panels[k]; store('panels', panels);
@@ -68,7 +68,7 @@
       h('p', { class: 'muted' }, 'Run `claude` once in Terminal to sign in, or choose a model under ', h('a', { href: '#/settings', text: 'Settings › Connections' }), '.'));
   }
 
-  /* ---------- Create: what to make, then an editable plan, then one confirm */
+
   const excludeBody = () => { const o = {}; skipped.forEach((k) => { const [m, f] = k.split('\0'); (o[m] = o[m] || []).push(f); }); return o; };
   const sumPlan = () => plan ? plan.jobs.filter((j) => ticked.has(j.module + '\0' + j.key)) : [];
   function createCard() {
@@ -86,7 +86,7 @@
     function paint() {
       clear(out);
       if (!plan) return;
-      setUsage(plan.usage);                                       // a plan may have asked Claude for fresh numbers
+      setUsage(plan.usage);
       if (plan.limit_problem) out.append(h('p', { class: 'err', text: plan.limit_problem + ' Nothing will be sent.' }));
       if (!plan.jobs.length) { out.append(h('p', { class: 'muted', text: 'Nothing to write: everything is up to date' + (plan.skipped ? ` (${plan.skipped} skipped, up to date or edited by you)` : '') + '.' })); create.disabled = true; total.textContent = ''; return; }
       const bar = h('div', { class: 'row' }, h('b', { text: 'Edit the plan:' }),
@@ -112,24 +112,24 @@
       out.append(bar, list);
       upd();
     }
-    /* the files of one note, by folder: untick a file or a whole folder to leave it out; folders collapse */
+
     function fileTree(j, all) {
       const box = h('div', { class: 'ai-files ai-tree' }), key = (f) => j.module + '\0' + f;
       const dirs = new Map();
       all.forEach((f) => { const i = f.lastIndexOf('/'), d = i < 0 ? '' : f.slice(0, i); (dirs.get(d) || dirs.set(d, []).get(d)).push(f); });
       const change = (files, keep) => { files.forEach((f) => (keep ? skipped.delete(key(f)) : skipped.add(key(f)))); replan(); };
-      const names = new Set([...dirs.keys()].filter(Boolean));          // folders with only sub-folders get a heading as well
+      const names = new Set([...dirs.keys()].filter(Boolean));
       dirs.forEach((_, d) => { const p = d.split('/'); for (let i = 1; i < p.length; i++) names.add(p.slice(0, i).join('/')); });
       const under = (x, top) => x !== top && x.startsWith(top + '/');
       const flip = (d, alt) => {
         const inner = [...names].filter((x) => under(x, d)), k = (x) => j.module + '\0' + x;
-        if (shutDirs.has(k(d))) { shutDirs.delete(k(d)); if (alt) inner.forEach((x) => shutDirs.delete(k(x))); } else { shutDirs.add(k(d)); inner.forEach((x) => shutDirs.add(k(x))); }   // closing a folder closes the ones inside it
+        if (shutDirs.has(k(d))) { shutDirs.delete(k(d)); if (alt) inner.forEach((x) => shutDirs.delete(k(x))); } else { shutDirs.add(k(d)); inner.forEach((x) => shutDirs.add(k(x))); }
         paint();
       };
       const order = ['', ...[...names].sort(pathCmp)];
       order.forEach((d) => {
         const files = d === '' ? (dirs.get('') || []) : all.filter((f) => f === d || f.startsWith(d + '/')), own = dirs.get(d) || [];
-        if (d && [...shutDirs].some((x) => x.startsWith(j.module + '\0') && under(d, x.slice(j.module.length + 1)))) return;       // inside a closed folder
+        if (d && [...shutDirs].some((x) => x.startsWith(j.module + '\0') && under(d, x.slice(j.module.length + 1)))) return;
         if (!files.length) return;
         const kept = files.filter((f) => !skipped.has(key(f))).length, closed = shutDirs.has(j.module + '\0' + d), depth = d ? d.split('/').length - 1 : 0;
         const cb = h('input', { type: 'checkbox', 'aria-label': 'Folder ' + (d || '(module root)'), checked: kept === files.length, onchange: (e) => change(files, e.target.checked) });
@@ -189,12 +189,12 @@
         h('input', { type: 'checkbox', checked: force, 'aria-label': 'Rewrite existing', onchange: (e) => { force = e.target.checked; reset(); } }), 'Rewrite existing')), out);
   }
 
-  /* ---------- Create › Audio guide: a spoken script (task audio_script), then speech from the local voice. Both steps are visible:
-     the script is a file you can edit before it is spoken. The plan and the confirm are `audioGuide` in core.js. */
+
+
   const au = { module: null, files: [], st: null, plan: null, rel: '', err: '' };
   const STATUS = { new: 'will be written', refresh: 'out of date: will be rewritten', overwrite: 'will replace yours (kept as .bak)', fresh: 'up to date', kept: 'edited by you: kept' };
   const isScript = (r) => / - script\.md$/.test(r);
-  const isNote = (r) => /\/Notes\/(?!Audio\/)/.test(r) && /\.md$/i.test(r);
+  const isNote = (r) => /\/Notes\/(?!Audio\/)/.test(r) && /\.(md|tex)$/i.test(r);
   async function loadAudio(cur) {
     au.module = cur; au.err = '';
     try {
@@ -246,7 +246,7 @@
         h('input', { type: 'checkbox', checked: force, 'aria-label': 'Rewrite existing', onchange: (e) => { force = e.target.checked; au.plan = null; draw(); } }), 'Rewrite existing')), out);
   }
 
-  /* ---------- Chat with the course: the Study assistant's backend (/api/ai/chat), with the files you tick as context */
+
   function chatCard() {
     const mods = S.modules, cur = mods.includes(mod) ? mod : mods[0];
     const m = sel(mods, cur, (v) => { mod = v; store('mod', v); loadFiles(v); }, 'Module of the files');
@@ -296,7 +296,7 @@
       h('div', { class: 'row' }, send, h('button', { class: 'ghost', text: 'New chat', title: 'Forget this conversation', onclick: () => { talk.msgs = []; paintThread(); } })));
   }
 
-  /* ---------- Library: what was generated, and the deadlines saved from notes */
+
   function libraryCard() {
     if (!panels.library || !lib) return null;
     const rowOf = (f) => h('div', { class: 'row ai-gen' }, h('a', { href: '#/edit/' + encodeURIComponent(f.rel), class: 'grow', text: f.name, title: f.rel }),
@@ -321,11 +321,11 @@
     return h('section', { class: 'card ai-card', id: 'ai-lib' }, h('h2', { text: 'Library' }), body, dl);
   }
 
-  /* ---------- Prompts */
+
   function promptsCard() {
     if (!panels.prompts) return null;
     let cur = store('prompt') && S.prompts.some((p) => p.name === store('prompt')) ? store('prompt') : S.prompts[0].name;
-    const ta = h('textarea', { rows: 14, spellcheck: 'false', 'aria-label': 'Prompt text' }), info = h('span', { class: 'muted' });
+    const ta = h('textarea', { class: 'mono', rows: 14, spellcheck: 'false', 'aria-label': 'Prompt text' }), info = h('span', { class: 'muted' });
     const load = () => { const p = S.prompts.find((x) => x.name === cur); ta.value = p.text; info.textContent = p.custom ? 'Your version is in use.' : 'Built-in version.'; };
     const pick = sel(S.prompts.map((p) => [p.name, (KIND_LABEL[p.name] || p.name.replace(/_/g, ' '))]), cur, (v) => { cur = v; store('prompt', v); load(); }, 'Prompt');
     const save = h('button', { class: 'primary', text: 'Save' }), reset = h('button', { text: 'Reset to built-in' });
@@ -345,11 +345,11 @@
   }
   async function refresh(redraw = true) { S = await aiApi('/api/ai/state', {}); if (!S.modules.length) S.modules = ['']; if (!group) group = GROUPS.some(([g]) => g === store('group')) ? store('group') : S.group; if (redraw) draw(); }
 
-  /**
-   * Fill the Create panel from a link: `#/ai/create?module=…&make=notes|guide|audio&group=week|term&week=3&kinds=lectures,summaries`
-   * (the Study quick menu's "Open in AI tab"; `make=audio&rel=<note>` picks the audio guide's source). Unknown values are ignored; nothing is planned or sent.
-   * @param {string} q the part after `create?`
-   */
+
+
+
+
+
   function prefill(q) {
     const p = new URLSearchParams(q);
     if (p.get('module')) mod = p.get('module');

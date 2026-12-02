@@ -1,5 +1,4 @@
-"""`notes`: manual, token-guarded study-material generation for one module (lectures, workshop summaries, workshop .py files,
-study guide). Planning and generation live in moodle_app.notes.planner; this is the use-case around them."""
+
 from __future__ import annotations
 
 import sys
@@ -11,7 +10,7 @@ from . import usage as usage_service
 
 
 def resolve_module(root, name):
-    """A module folder from an absolute path, a name under dest_root, or a unique prefix such as 'CSCI.323'."""
+
     p = Path(name).expanduser()
     if p.is_absolute():
         if p.is_dir():
@@ -29,13 +28,12 @@ def resolve_module(root, name):
 
 
 def week_hints(ctx):
-    """{absolute path: week} for every downloaded course file, from what Moodle says about it (section, names). The note-taker
-    uses it for files whose folder and name carry no week, so they still land in their week's note."""
+
     from ..domain.weeks import week_for
     out = {}
     try:
         rows = ctx.files.all()
-    except Exception:                      # no database (a bare test context): folder and file names decide alone
+    except Exception:
         return out
     for r in rows:
         if r.status == "downloaded" and r.rel_path:
@@ -54,8 +52,7 @@ def confirm(question, input_fn=input, interactive=None):
 
 def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, dry_run=False,
               input_fn=input, interactive=None, provider=None, only=None, select=None, exclude=None, group=None):
-    """Returns a process exit code. Nothing is sent to an LLM before the plan has been printed (and confirmed when large).
-    `group`: "week" or "term" (one note per category for the whole term); None = `notes.group` from config."""
+
     log, s = ctx.log, ctx.settings
     try:
         kinds = planner.parse_what(what)
@@ -68,10 +65,10 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
     try:
         plan = planner.build_plan(module, kinds, week, s.notes, ctx.notes_manifest.all(), force=force, log=log, only=only, select=select,
                                   week_hint=week_hints(ctx), exclude=exclude, root=ctx.root, group=group)
-    except (RuntimeError, ValueError) as e:                     # e.g. pymupdf missing, or an unknown grouping
+    except (RuntimeError, ValueError) as e:
         log(str(e))
         return 1
-    made = {}                                                   # task -> provider, built once: notes and the study guide may use different models
+    made = {}
 
     def pick(kind):
         task = planner.task_of(kind)
@@ -117,7 +114,7 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
     run_id = ctx.history.start("notes", ctx.ts())
     ctx.conn.commit()
     try:
-        if plan.page_count:                                     # describe weak slides once, then plan again so the notes read the descriptions
+        if plan.page_count:
             check = getattr(ctx, "check", None)
             seen = failed = 0
             for src, nums in plan.pending_pages.items():
@@ -127,11 +124,11 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
             plan = planner.build_plan(module, kinds, week, s.notes, ctx.notes_manifest.all(), force=force, log=log, only=only, select=select,
                                       week_hint=week_hints(ctx), exclude=exclude, root=ctx.root, group=group)
         totals = planner.execute(plan, pick, ctx.notes_manifest, log=log, force=force, check=getattr(ctx, "check", None))
-    except BaseException as e:                                     # cancelled or crashed: what was written is kept, the run is closed
+    except BaseException as e:
         with ctx.conn:
             ctx.history.finish(run_id, ctx.ts(), False, str(e) or type(e).__name__.lower(), {})
         raise
-    for p in made.values():                                     # only the Claude command reports limits; the others leave None
+    for p in made.values():
         usage_service.save_limits(ctx, p.limits)
     with ctx.conn:
         ctx.history.finish(run_id, ctx.ts(), not totals["failed"], None, totals)

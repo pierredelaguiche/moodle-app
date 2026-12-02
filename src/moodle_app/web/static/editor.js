@@ -1,18 +1,15 @@
 'use strict';
-/* Study: pick a module and lay its notes, PDFs and other files out in four sections (two rows of two). Each section holds a
-   stack of tabs; drag a file or a tab onto a section to put it there, drag the bars between sections to resize. Create files,
-   and ask the assistant about what is on screen. Text editing keeps the safe save (conflict check, backups on the server); Markdown is shown
-   typeset. The assistant receives only what its context list shows: the open files, files you add, and text you hand it. */
+
 (function () {
   const F = App.Files, docs = App.S.docs, MAX_TABS = 8, SEC = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
-  const studyApi = (path, body) => api(path, body, { 'X-Page': 'study' });          // this page's LLM calls: the assistant (/api/ai/chat) and the quick menu (/api/ai/plan, /api/ai/notes)
+  const studyApi = (path, body) => api(path, body, { 'X-Page': 'study' });
   let shut = null, host = null, saving = false, focus = 0, mod = '', tree = null, fq = '', refs = [], dragRel = null;
-  let secs = SEC.map(() => ({ tabs: [], on: 0 })), split = { row: 50, c0: 50, c1: 50 };      // the four sections; `on` = the tab that shows
+  let noteQuery = '', noteCourse = '*', noteSearch = null, noteSearchError = '';
+  let secs = SEC.map(() => ({ tabs: [], on: 0 })), split = { row: 50, c0: 50, c1: 50 };
+  let replaceBtns = [];
   let chat = [], pins = [], useOpen = true, aiOpen = true, busy = false, aiTarget = null, about = null, quickKey = null;
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('study.' + k); localStorage.setItem('study.' + k, v); } catch (e) {} return null; };
 
-  /* ---------- small markdown renderer that builds DOM nodes (nothing from the file is ever parsed as HTML) */
-  /* maths: $x$, $$x$$, GitHub's $`x`$, and a code span that is only $x$ (what models often write) are typeset with KaTeX */
   function math(tex, display) {
     const box = h(display ? 'div' : 'span', { class: display ? 'math-block' : 'math' });
     try { if (!window.katex) throw new Error('no katex'); window.katex.render(tex, box, { displayMode: display, throwOnError: false, trust: false, output: 'htmlAndMathml' }); }
@@ -70,7 +67,6 @@
     return root;
   }
 
-  /* ---------- documents */
   async function openDoc(rel) {
     if (docs.has(rel)) return docs.get(rel);
     const r = await api('/api/file?rel=' + encodeURIComponent(rel));
@@ -78,7 +74,6 @@
     if (r.kind === 'pdf' || r.kind === 'image' || r.kind === 'audio') { const resp = await fetch('/api/raw?rel=' + encodeURIComponent(rel), { headers: { 'X-Token': TOKEN } }); if (!resp.ok) throw new Error('Could not load the preview'); d.url = URL.createObjectURL(await resp.blob()); }
     docs.set(rel, d); return d;
   }
-  /* ---------- the workspace: four sections, each a stack of tabs. A file is open in one section at a time; empty sections take no room. */
   const openRels = () => secs.flatMap((s) => s.tabs);
   const shownRel = (i) => secs[i].tabs[secs[i].on] || null;
   const shown = () => secs.map((s, i) => shownRel(i)).filter(Boolean);
@@ -87,7 +82,7 @@
   const keep = () => { try { sessionStorage.setItem('study.secs', JSON.stringify({ secs, focus, split })); } catch (e) {} };
   const setUrl = () => history.replaceState(null, '', '#/edit' + (shownRel(focus) ? '/' + encodeURIComponent(shownRel(focus)) : ''));
   function dropDoc(rel) { const d = docs.get(rel); if (d && !openRels().includes(rel)) { if (d.url) URL.revokeObjectURL(d.url); docs.delete(rel); } }
-  function tidy() {                               // `on` and `focus` always point at something that exists
+  function tidy() {
     secs.forEach((s) => { s.tabs = s.tabs.filter((t) => docs.has(t)); s.on = Math.max(0, Math.min(s.on, s.tabs.length - 1)); });
     if (!secs[focus].tabs.length) { const i = secs.findIndex((s) => s.tabs.length); focus = i < 0 ? 0 : i; }
   }
@@ -99,15 +94,13 @@
     dropDoc(rel); if (!quiet) { tidy(); keep(); setUrl(); draw(); }
     return true;
   }
-  /* open a file. Default: as a tab of the focused section (or just show it where it already is).
-     `side`: in a section of its own while one is free. `at`: in that section, moving it there if it is open elsewhere. */
   async function show(rel, side, at) {
     let d; try { d = await openDoc(rel); } catch (e) { toast(e.message, { err: true }); return; }
     const where = secs.findIndex((s) => s.tabs.includes(d.rel));
     let si = at;
     if (si === undefined) {
       if (side && openRels().some((t) => t !== d.rel)) {
-        if (where >= 0 && secs[where].tabs.length === 1) si = where;                       // already has a section to itself
+        if (where >= 0 && secs[where].tabs.length === 1) si = where;
         else { si = secs.findIndex((s) => !s.tabs.length); if (si < 0) { si = where >= 0 ? where : focus; toast('All four sections are in use: it is a tab here. Drag it to rearrange.', { ms: 3000 }); } }
       } else si = where >= 0 ? where : focus;
     }
@@ -119,7 +112,6 @@
     const m = modOf(d.rel); if (m && m !== mod) { mod = m; ls('mod', mod); }
     keep(); setUrl(); draw();
   }
-  /* arranging: drag a file from the list, or a tab, onto one of the four sections; or use the menu on a tab */
   function startDrag(e, rel) { dragRel = rel; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', F.base(rel)); setTimeout(() => { if (host && dragRel) host.classList.add('arranging'); }, 0); }
   function endDrag() { dragRel = null; if (host) { host.classList.remove('arranging'); $$('.st-drop .zone.over', host).forEach((z) => z.classList.remove('over')); } }
   function dropZones() {
@@ -131,7 +123,7 @@
       return z;
     }));
   }
-  function arrangeMenu(e, rel, si) {              // the same moves without dragging (keyboard, touch)
+  function arrangeMenu(e, rel, si) {
     e.preventDefault(); e.stopPropagation();
     const here = si !== undefined && si >= 0, s = here ? secs[si] : null, r = e.currentTarget.getBoundingClientRect(), x = e.clientX || r.left, y = e.clientY || r.bottom;
     const d = here ? docs.get(rel) : null, own = [];
@@ -143,8 +135,6 @@
       ...(here ? ['sep', { label: 'Close', fn: () => closeTab(si, rel) },
         { label: 'Close the others here', disabled: s.tabs.length < 2, fn: async () => { for (const t of s.tabs.filter((t) => t !== rel)) if (!(await closeTab(si, t, true))) break; tidy(); keep(); setUrl(); draw(); } }] : [])]);
   }
-  /* the two side panels (module files on the left, assistant on the right) are resized by dragging their inner edge;
-     the widths are kept in localStorage. Double-click the edge: back to the default width. */
   const PANE = { l: { v: 'st-l', def: 236, min: 170, max: 520 }, r: { v: 'st-r', def: 340, min: 260, max: 760 } };
   function paneWidth(k, px) {
     const p = PANE[k], w = Math.round(Math.max(p.min, Math.min(p.max, px)));
@@ -165,7 +155,7 @@
     });
     return el;
   }
-  function splitter(kind, ri) {                   // the bar between two sections (v) or between the two rows (h)
+  function splitter(kind, ri) {
     const key = kind === 'v' ? 'c' + ri : 'row';
     const el = h('div', { class: 'st-split ' + kind, role: 'separator', 'aria-orientation': kind === 'v' ? 'vertical' : 'horizontal', title: 'Drag to resize. Double-click: equal halves.' });
     el.addEventListener('dblclick', () => { split[key] = 50; keep(); draw(); });
@@ -189,19 +179,37 @@
     } finally { saving = false; }
     chrome();
   });
-  const revert = (d) => { d.text = d.orig; d.dirty = false; draw(); };
-  async function reload(d) { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); d.text = d.orig = r.text || ''; d.sha = r.sha; d.eol = r.eol; d.dirty = false; d.conflict = false; draw(); }
+  async function compileLatex(d) {
+    if (d.dirty) return toast('Save this .tex file before compiling it.', { err: true });
+    const response = await fetch('/api/latex/compile', {
+      method: 'POST',
+      headers: { 'X-Token': TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rel: d.rel }),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || response.statusText);
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const dlg = h('dialog', { class: 'latex-dialog' },
+      h('header', {}, h('b', { text: 'Compiled PDF: ' + d.name }), h('span', { class: 'sp' }),
+        h('button', { class: 'ghost', text: 'Close', onclick: () => dlg.close() })),
+      h('iframe', { src: url, title: 'Compiled PDF for ' + d.name }));
+    dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); });
+    document.body.append(dlg); dlg.showModal();
+  }
+  const revert = (d) => { d.text = d.orig; d.dirty = false; draw(); refreshReplace(); };
+  async function reload(d) { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); d.text = d.orig = r.text || ''; d.sha = r.sha; d.eol = r.eol; d.dirty = false; d.conflict = false; draw(); refreshReplace(); }
   async function checkDisk() {
     if (saving) return; let redraw = false;
     for (const rel of openRels()) {
       const d = docs.get(rel); if (!d || d.kind !== 'text') continue;
-      try { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); if (r.sha && r.sha !== d.sha) { if (!d.dirty) { d.text = d.orig = r.text; d.sha = r.sha; d.eol = r.eol; redraw = true; } else d.conflict = true; } } catch (e) { /* file gone or moved; ignore */ }
+      try { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); if (r.sha && r.sha !== d.sha) { if (!d.dirty) { d.text = d.orig = r.text; d.sha = r.sha; d.eol = r.eol; redraw = true; } else d.conflict = true; } } catch (e) {}
     }
     if (redraw) { toast('Reloaded: a file changed on disk', { ms: 2500 }); draw(); } else chrome();
   }
 
-  /* ---------- the module and its files (left) */
-  const YEAR = /^(y|yr|year)[\s_-]*0*\d{1,2}$/i;                   // a year folder holds module folders (the server's domain/years.py)
+  const YEAR = /^(y|yr|year)[\s_-]*0*\d{1,2}$/i;
   const modules = () => (tree ? tree.root.kids.filter((k) => k.type === 'dir' && !k.virtual).flatMap((k) => (YEAR.test(k.name) ? k.kids.filter((x) => x.type === 'dir' && !x.virtual).map((x) => x.rel) : [k.name])) : []);
   const modOf = (rel) => modules().filter((m) => rel.startsWith(m + '/')).sort((a, b) => b.length - a.length)[0] || '';
   const inMod = (rel) => { const m = modOf(rel); return m ? rel.slice(m.length + 1) : rel; };
@@ -213,20 +221,19 @@
   }
   function drawSide() {
     const side = $('.st-side', host); if (!side) return;
-    if (!shut) { try { shut = new Set(JSON.parse(ls('shut') || '[]')); } catch (e) { shut = new Set(); } }      // folders you collapsed, remembered
+    if (!shut) { try { shut = new Set(JSON.parse(ls('shut') || '[]')); } catch (e) { shut = new Set(); } }
     const files = moduleFiles().filter((f) => !fq || f.rel.toLowerCase().includes(fq)), groups = new Map();
     files.forEach((f) => { const g = dirIn(f.rel); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(f); });
-    /* every folder on the way to a file gets a heading of its own (a folder with only sub-folders can then be collapsed too) */
     const dirs = new Set(['']);
     groups.forEach((_, g) => { const p = g.split('/'); for (let i = 1; i <= p.length; i++) dirs.add(p.slice(0, i).join('/')); });
     dirs.delete('');
     const inside = (d, top) => d === top || d.startsWith(top + '/'), key = (d) => mod + '\0' + d;
     const count = (d) => files.filter((f) => inside(dirIn(f.rel), d)).length;
-    const hidden = (d) => !fq && [...shut].some((k) => k.startsWith(mod + '\0') && d.startsWith(k.slice(mod.length + 1) + '/'));     // under a collapsed folder
+    const hidden = (d) => !fq && [...shut].some((k) => k.startsWith(mod + '\0') && d.startsWith(k.slice(mod.length + 1) + '/'));
     const flip = (d, alt) => {
       const all = [...dirs].filter((x) => inside(x, d));
-      if (shut.has(key(d))) { shut.delete(key(d)); if (alt) all.forEach((x) => shut.delete(key(x))); }        // Alt: open every level below as well
-      else all.forEach((x) => shut.add(key(x)));                                                               // collapse it and every folder below it
+      if (shut.has(key(d))) { shut.delete(key(d)); if (alt) all.forEach((x) => shut.delete(key(x))); }
+      else all.forEach((x) => shut.add(key(x)));
       ls('shut', JSON.stringify([...shut])); drawSide();
     };
     const fileRow = (f, depth) => h('div', { class: 'st-file' + (openRels().includes(f.rel) ? ' open' : ''), role: 'listitem', style: { 'padding-left': 6 + (depth + 1) * 14 + 'px' }, draggable: 'true', title: f.rel + '\nClick: open as a tab · Alt-click: in a section of its own · Drag: onto the section you want', dataset: { rel: f.rel },
@@ -247,18 +254,42 @@
     });
     if (!files.length) list.append(h('div', { class: 'muted st-none', text: !modules().length ? 'No module folder yet. Set the study folder under Settings.' : fq ? 'Nothing matches.' : 'No notes, PDFs or text files in this module yet.' }));
     const pick = h('select', { 'aria-label': 'Module', onchange: (e) => { mod = e.target.value; ls('mod', mod); fq = ''; drawSide(); quickMenu(); } }, modules().map((m) => h('option', { value: m, text: m, selected: m === mod })));
-    const search = h('input', { type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files', value: fq, oninput: (e) => { fq = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; drawSide(); const i = $('.st-side input[type=search]', host); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
-    clear(side).append(paneGrip('l'), h('div', { class: 'st-pick' }, pick, h('button', { class: 'primary', id: 'newfile', text: 'New file', title: 'Create a note or another text file in this module', disabled: !mod, onclick: () => newFile() })), search, list);
+    const search = h('input', { type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files', value: fq, oninput: (e) => { fq = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; drawSide(); const i = $('.st-side input[aria-label="Filter files"]', host); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
+    const courseOpts = [['*', 'All courses'], ...modules().map((m) => [m, m])];
+    const course = h('select', { 'aria-label': 'Search course', onchange: (e) => { noteCourse = e.target.value; } },
+      courseOpts.map(([v, label]) => h('option', { value: v, text: label, selected: v === noteCourse })));
+    const query = h('input', { type: 'search', placeholder: 'Search note contents', 'aria-label': 'Search note contents', value: noteQuery,
+      oninput: (e) => { noteQuery = e.target.value; } });
+    const results = h('div', { class: 'st-note-results', 'aria-live': 'polite' });
+    const paintResults = () => {
+      clear(results);
+      if (noteSearchError) return results.append(h('p', { class: 'err', text: noteSearchError }));
+      if (!noteSearch) return;
+      if (!noteSearch.total) return results.append(h('p', { class: 'muted', text: 'No matching notes.' }));
+      results.append(h('p', { class: 'muted', text: `${noteSearch.total} match${noteSearch.total === 1 ? '' : 'es'}${noteSearch.truncated ? ' (first 100 shown)' : ''}` }));
+      noteSearch.results.forEach((result) => results.append(h('button', { class: 'st-note-result', title: result.rel, onclick: () => show(result.rel, false) },
+        h('b', { text: result.name }), h('span', { class: 'muted', text: result.module }), h('span', { class: 'st-note-snippet', text: result.snippet }))));
+    };
+    paintResults();
+    const searchNotes = async (e) => {
+      e.preventDefault();
+      noteSearch = null; noteSearchError = '';
+      try {
+        noteSearch = await api('/api/notes/search?q=' + encodeURIComponent(noteQuery) + '&module=' + encodeURIComponent(noteCourse));
+      } catch (error) { noteSearchError = error.message; }
+      paintResults();
+    };
+    const noteForm = h('form', { class: 'st-note-search', onsubmit: safe(searchNotes) }, query, course, h('button', { text: 'Search notes' }), results);
+    clear(side).append(paneGrip('l'), h('div', { class: 'st-pick' }, pick, h('button', { class: 'primary', id: 'newfile', text: 'New file', title: 'Create a note or another text file in this module', disabled: !mod, onclick: () => newFile() })), search, noteForm, list);
   }
 
-  /* ---------- tiles (middle) */
   const modeOf = (d) => (d.lang !== 'markdown' ? 'edit' : d.mode || (used() === 1 ? 'both' : d.text.trim() ? 'preview' : 'edit'));
-  function chrome() {                           // refresh what can change without rebuilding the tiles: dirty marks, buttons, the status line
+  function chrome() {
     if (!host) return;
     refs.forEach((r, i) => {
       const d = docs.get(shownRel(i)); if (!d || !r) return;
       r.el.classList.toggle('focus', i === focus); r.dots.forEach((dot, rel) => { const x = docs.get(rel); dot.hidden = !(x && x.dirty); });
-      if (r.save) r.save.disabled = !d.dirty; if (r.rev) r.rev.hidden = !d.dirty; r.warn.hidden = !d.conflict; r.rel.hidden = !d.conflict;
+      if (r.save) r.save.disabled = !d.dirty; if (r.rev) r.rev.hidden = !d.dirty; if (r.compile) r.compile.disabled = d.dirty; r.warn.hidden = !d.conflict; r.rel.hidden = !d.conflict;
     });
     status(); ctxLine(); quickMenu();
   }
@@ -270,14 +301,17 @@
     el.append(h('span', { text: d.rel.split('/').join(' › ') }), ta ? h('span', { text: `Ln ${ln}, Col ${col}` }) : null, h('span', { text: `${words} words` }), h('span', { class: 'sp' }), h('span', { text: d.dirty ? 'Unsaved changes' : d.savedAt ? 'Saved ' + d.savedAt.toLocaleTimeString() : 'Up to date' }));
   }
   function setFocus(i) { if (i === focus || !secs[i].tabs.length) return; focus = i; keep(); setUrl(); chrome(); }
-  function section(i) {                           // one of the four: its tabs, the tools of the tab that shows, and that file
+  function section(i) {
     const s = secs[i], rel = s.tabs[s.on], d = docs.get(rel), r = { ta: null, prev: null, dots: new Map() }; refs[i] = r;
     const mode = modeOf(d), body = h('div', { class: 'edbody' + (mode === 'both' ? ' split' : '') });
     r.warn = h('span', { class: 'stt s-update', text: 'Changed on disk', hidden: !d.conflict }); r.rel = h('button', { text: 'Reload', hidden: !d.conflict, onclick: () => reload(d) });
     r.rev = d.editable ? h('button', { class: 'ghost', text: 'Revert', hidden: !d.dirty, title: 'Back to the saved text', onclick: () => revert(d) }) : null;
     r.save = d.editable ? h('button', { class: 'primary save', 'aria-label': 'Save', title: 'Save (Ctrl/Cmd S)', disabled: !d.dirty, onclick: () => save(d) }, icon('save'), h('span', { class: 'l', text: 'Save' })) : null;
+    r.compile = d.kind === 'text' && d.rel.toLowerCase().endsWith('.tex')
+      ? h('button', { class: 'ghost', text: 'Compile PDF', title: d.dirty ? 'Save before compiling' : 'Compile with local pdflatex; output stays temporary', disabled: d.dirty, onclick: safe(() => compileLatex(d)) })
+      : null;
     const modes = d.kind === 'text' && d.lang === 'markdown' ? h('div', { class: 'seg sm', role: 'group', 'aria-label': 'View of ' + d.name }, [['preview', 'Read', 'eye'], ['edit', 'Edit', 'edit'], ['both', 'Both', 'columns']].map(([k, l, ic], n, all) => h('button', { 'aria-label': l, title: l, 'aria-pressed': String(mode === k),
-      onclick: (e) => {                         // a very narrow section shows only the current view: clicking it moves on to the next one
+      onclick: (e) => {
         const alone = mode === k && [...e.currentTarget.parentElement.children].every((b) => b === e.currentTarget || !b.offsetWidth);
         d.mode = alone ? all[(n + 1) % all.length][0] : k; focus = i; draw();
       } }, icon(ic), h('span', { class: 'l', text: l })))) : null;
@@ -288,7 +322,7 @@
         dot, h('span', { class: 'name', text: td.name }), h('button', { class: 'ghost x', 'aria-label': 'Close ' + td.name, title: 'Close', text: '×', onclick: (e) => { e.stopPropagation(); closeTab(i, t); } }));
     }));
     tabs.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tabs.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-    r.tab = h('header', { class: 'edtab', title: SEC[i] }, tabs, h('div', { class: 'sec-tools' }, r.warn, r.rel, modes, r.rev, r.save,
+    r.tab = h('header', { class: 'edtab', title: SEC[i] }, tabs, h('div', { class: 'sec-tools' }, r.warn, r.rel, modes, r.rev, r.save, r.compile,
       d.url ? h('button', { class: 'ghost newtab', text: 'New tab', title: 'Open in a browser tab', onclick: () => window.open(d.url, '_blank', 'noopener') }) : null,
       h('button', { class: 'ghost icon arr', 'aria-label': 'Arrange ' + d.name, title: 'Move to another section', onclick: (e) => arrangeMenu(e, rel, i) }, icon('more'))));
     if (d.kind === 'pdf') body.append(h('iframe', { src: d.url, title: d.name }));
@@ -298,7 +332,7 @@
     else {
       if (mode !== 'preview') {
         const ta = r.ta = h('textarea', { spellcheck: 'false', 'aria-label': 'Editing ' + d.name, wrap: d.wrap ? 'soft' : 'off', style: { 'white-space': d.wrap ? 'pre-wrap' : 'pre' } }); ta.value = d.text;
-        ta.addEventListener('input', () => { d.text = ta.value; const was = d.dirty; d.dirty = d.text !== d.orig; if (was !== d.dirty) chrome(); else status(); if (r.prev) renderPrev(d, r); });
+        ta.addEventListener('input', () => { d.text = ta.value; refreshReplace(); const was = d.dirty; d.dirty = d.text !== d.orig; if (was !== d.dirty) chrome(); else status(); if (r.prev) renderPrev(d, r); });
         ta.addEventListener('keyup', status); ta.addEventListener('click', status); ta.addEventListener('keydown', (e) => onKey(e, d, ta));
         ta.addEventListener('blur', () => { d.pos = ta.selectionStart; d.end = ta.selectionEnd; d.scroll = ta.scrollTop; });
         body.append(ta);
@@ -316,7 +350,7 @@
   function draw() {
     if (!host) return; refs = []; tidy();
     const grid = clear($('.st-tiles', host)), n = used(); grid.dataset.n = n;
-    if (!n) grid.append(h('div', { class: 'empty', style: { margin: 'auto' } }, h('b', { text: 'Nothing open' }), 'Pick a file on the left, or drag one onto a section (Alt-click gives it a section of its own). ', h('button', { text: 'Create a new file', onclick: () => newFile() })));
+    if (!n) grid.append(h('div', { class: 'empty st-empty' }, h('b', { text: 'Nothing open' }), h('p', { text: 'Pick a file on the left, or drag one onto a section. Alt-click opens it in a new section.' }), h('button', { text: 'Create a new file', onclick: () => newFile() })));
     else {
       const rows = [[0, 1], [2, 3]].map((ids) => ids.filter((i) => secs[i].tabs.length));
       const els = rows.map((ids, ri) => {
@@ -350,7 +384,6 @@
     }
   }
 
-  /* ---------- file creator */
   const KINDS = [['md', 'Note (Markdown)', (t) => `# ${t}\n\n`], ['txt', 'Plain text', () => ''], ['py', 'Python', (t) => `"""${t}"""\n\n\ndef main():\n    pass\n\n\nif __name__ == "__main__":\n    main()\n`], ['tex', 'LaTeX', (t) => `\\documentclass{article}\n\\title{${t}}\n\\begin{document}\n\\maketitle\n\n\\end{document}\n`]];
   function newFile(preset) {
     return new Promise((resolve) => {
@@ -375,8 +408,7 @@
     });
   }
 
-  /* ---------- the assistant (right). It is sent exactly what the context list shows, and only when you press Send. */
-  const openCtx = () => (useOpen ? shown().map((t) => docs.get(t)).filter((d) => d && (d.kind === 'text' || d.kind === 'pdf')) : []);      // what you can see, not every tab
+  const openCtx = () => (useOpen ? shown().map((t) => docs.get(t)).filter((d) => d && (d.kind === 'text' || d.kind === 'pdf')) : []);
   function ctxLine() {
     const box = host && $('.st-ctx', host); if (!box) return;
     const open = openCtx();
@@ -410,20 +442,64 @@
   function insert(text, replace) {
     const d = cur(); if (!d || d.kind !== 'text' || !d.editable) return toast('Click into a text tile first', { err: true });
     if (replace) d.text = text; else { const at = typeof d.pos === 'number' ? Math.min(d.pos, d.text.length) : d.text.length; d.text = d.text.slice(0, at) + (at && d.text[at - 1] !== '\n' ? '\n' : '') + text + '\n' + d.text.slice(at); }
-    d.dirty = d.text !== d.orig; if (d.lang === 'markdown' && modeOf(d) === 'preview') d.mode = 'both'; draw();
+    d.dirty = d.text !== d.orig; if (d.lang === 'markdown' && modeOf(d) === 'preview') d.mode = 'both'; draw(); refreshReplace();
     toast(replace ? `Replaced the text of ${d.name}. Not saved yet: Revert undoes it.` : `Inserted into ${d.name}. Not saved yet.`, { ms: 4500 });
   }
+  function diffText(before, after) {
+    const oldLines = before.split('\n'), newLines = after.split('\n');
+    let prefix = 0, suffix = 0;
+    while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
+    while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix && oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
+    const start = Math.max(0, prefix - 3), oldEnd = oldLines.length - suffix, newEnd = newLines.length - suffix;
+    const out = [`@@ -${start + 1},${oldEnd - prefix} +${start + 1},${newEnd - prefix} @@`];
+    oldLines.slice(start, prefix).forEach((line) => out.push(' ' + line));
+    oldLines.slice(prefix, oldEnd).forEach((line) => out.push('-' + line));
+    newLines.slice(prefix, newEnd).forEach((line) => out.push('+' + line));
+    oldLines.slice(oldEnd, oldEnd + 3).forEach((line) => out.push(' ' + line));
+    return out.join('\n');
+  }
+  function replaceWithDiff(message) {
+    const source = message.source, d = source && docs.get(source.rel);
+    if (!d || !d.editable) return toast('Reopen the source file before applying this proposal.', { err: true });
+    if (d.text !== source.text) return toast('The source changed after this answer was generated. Send it again before applying edits.', { err: true });
+    const dlg = h('dialog', { class: 'st-diff' },
+      h('h3', { text: 'Review proposed changes' }),
+      h('p', { class: 'muted', text: source.rel }),
+      h('pre', { class: 'st-diff-text', text: diffText(source.text, message.text) }),
+      h('div', { class: 'btns' },
+        h('button', { text: 'Cancel', onclick: () => dlg.close('no') }),
+        h('button', { class: 'primary', text: 'Apply changes', onclick: safe(async () => {
+          const current = await api('/api/file?rel=' + encodeURIComponent(source.rel));
+          if (current.sha !== source.sha || d.text !== source.text) {
+            dlg.close('no');
+            return toast('The source changed after this proposal was generated. Reload or reopen it, then ask the assistant again.', { err: true });
+          }
+          d.text = message.text;
+          d.dirty = d.text !== d.orig;
+          if (d.lang === 'markdown' && modeOf(d) === 'preview') d.mode = 'both';
+          dlg.close('yes');
+          draw(); refreshReplace();
+          toast(`Applied proposed changes to ${d.name}. Not saved yet.`, { ms: 4500 });
+        }) })));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg); dlg.showModal();
+  }
+  const replaceable = (m) => { const d = m.source && docs.get(m.source.rel); return !!(d && d.editable && d.text === m.source.text); };
+  function refreshReplace() { replaceBtns.forEach(([b, m]) => { b.disabled = !replaceable(m); }); }
   function drawThread() {
     const box = host && $('.st-thread', host); if (!box) return;
-    clear(box);
+    clear(box); replaceBtns = [];
     if (!chat.length) box.append(h('div', { class: 'muted st-hello' }, h('b', { text: 'Ask about what is open' }), 'Tidy notes, get an explanation, hints or a quiz. Answers can be inserted into the file or saved as a note.'));
     chat.forEach((m) => {
       if (m.role === 'user') return box.append(h('div', { class: 'msg me' }, h('div', { class: 'mtext', text: m.text }), m.ctx && m.ctx.length ? h('div', { class: 'mctx', text: 'with ' + m.ctx.join(', ') }) : null));
-      const d = cur(), can = !!(d && d.kind === 'text' && d.editable), body = h('div', { class: 'md' }, markdown(m.text));
+      const d = cur(), can = !!(d && d.kind === 'text' && d.editable), sourceDoc = m.source && docs.get(m.source.rel);
+      const canReplace = replaceable(m), body = h('div', { class: 'md' }, markdown(m.text));
+      const rep = h('button', { class: 'ghost', text: 'Replace file', disabled: !canReplace, title: sourceDoc ? 'Review a diff and confirm before replacing ' + sourceDoc.name + '; the source must be unchanged since this answer' : 'Open the source file, unchanged since this answer, to replace it', onclick: () => replaceWithDiff(m) });
+      if (m.source) replaceBtns.push([rep, m]);
       box.append(h('div', { class: 'msg ai' + (m.err ? ' err' : '') }, body, m.err ? null : h('div', { class: 'macts' },
         h('button', { class: 'ghost', text: 'Copy', onclick: async () => { try { await navigator.clipboard.writeText(m.text); toast('Copied', { ms: 1500 }); } catch (e) { toast('Could not copy', { err: true }); } } }),
         h('button', { class: 'ghost', text: 'Insert', disabled: !can, title: can ? 'Insert at the cursor of ' + d.name : 'Click into a text tile first', onclick: () => insert(m.text, false) }),
-        h('button', { class: 'ghost', text: 'Replace file', disabled: !can, title: can ? 'Replace the whole text of ' + d.name + ' (you can Revert before saving)' : 'Click into a text tile first', onclick: async () => { if (await dialog({ title: `Replace the text of ${d.name}?`, text: 'Nothing is saved until you press Save, and Revert brings the old text back.', ok: 'Replace' })) insert(m.text, true); } }),
+        rep,
         h('button', { class: 'ghost', text: 'Save as note', title: 'Create a new note with this answer', onclick: () => newFile({ text: m.text.endsWith('\n') ? m.text : m.text + '\n' }) }),
         m.info ? h('span', { class: 'faint minfo', text: m.info }) : null)));
     });
@@ -432,10 +508,13 @@
   }
   const send = async (text) => {
     text = (text || '').trim(); if (!text || busy) return;
-    aiTarget = await api('/api/ai/target', { task: 'chat' });          // read again each time: the model may have been changed in Settings
+    aiTarget = await api('/api/ai/target', { task: 'chat' });
     showTarget();
     if (!(await confirmSend(aiTarget))) return;
-    const open = openCtx(), snippets = [], rels = [];
+    const open = openCtx(), snippets = [], rels = [], target = cur();
+    const source = target && target.kind === 'text' && target.editable && open.includes(target)
+      ? { rel: target.rel, sha: target.sha, text: target.text }
+      : null;
     open.forEach((d) => { if (d.kind === 'text') snippets.push({ label: 'FILE: ' + d.name + (d.dirty ? ' (with unsaved edits)' : ''), text: d.text }); else rels.push(d.rel); });
     const modules = pins.filter((p) => p.module).map((p) => p.module);
     pins.forEach((p) => { if (p.rel) { if (!open.some((d) => d.rel === p.rel)) rels.push(p.rel); } else if (!p.module) snippets.push({ label: p.label, text: p.text }); });
@@ -444,31 +523,22 @@
     const box = $('.st-ask textarea', host); if (box) box.value = '';
     try {
       const r = await studyApi('/api/ai/chat', { messages, rels, snippets, modules });
-      chat.push({ role: 'assistant', text: r.answer, info: `${r.in_tokens.toLocaleString()} in · ${r.out_tokens.toLocaleString()} out` + (r.truncated ? ' · context was cut to fit' : '') });
+      chat.push({ role: 'assistant', text: r.answer, source, info: `${r.in_tokens.toLocaleString()} in · ${r.out_tokens.toLocaleString()} out` + (r.truncated ? ' · context was cut to fit' : '') });
     } catch (e) { chat.push({ role: 'assistant', err: true, text: e.message + (/key|login|claude|provider|model/i.test(e.message) ? '\n\nConnect a model under Settings › Connections.' : '') }); }
     busy = false; drawThread();
   };
-  /** The assistant's header line: the model and where text goes, known before anything is sent. */
   const showTarget = () => { const to = host && $('.st-to', host); if (to && aiTarget) to.textContent = modelLine(aiTarget); };
-  /* ---------- the quick menu: one job for what is open (its week's notes, its category for the whole term, the study
-     guide), each through the usual plan and confirm; and the module's notes as context. */
-  /**
-   * Plan one job, confirm it (model, where the text goes, what is written, tokens), run it as a background job and
-   * open what it wrote. Nothing is sent before the confirm.
-   * @param {object} body an /api/ai/plan body: {module, what, group, week}
-   * @param {string} label the button's text, used as the confirm's title
-   */
   async function quickJob(body, label) {
     let plan = await studyApi('/api/ai/plan', { ...body, rels: [] });
     if (plan.error) throw new Error(plan.error);
     if (plan.limit_problem) throw new Error(plan.limit_problem);
-    if (!plan.jobs.some((j) => j.runs) && !body.force) {      // up to date or edited by you: offer a rewrite (it keeps a .bak)
+    if (!plan.jobs.some((j) => j.runs) && !body.force) {
       if (!(await dialog({ title: `Rewrite ${label.toLowerCase()}?`, text: 'Nothing new to write: it is up to date or edited by you. A rewrite keeps the old text as .bak.', ok: 'Rewrite…' }))) return;
       body = { ...body, force: true };
       plan = await studyApi('/api/ai/plan', { ...body, rels: [] });
       if (plan.error) throw new Error(plan.error);
     }
-    const jobs = plan.jobs.filter((j) => j.runs);          // a study guide reads notes, not files: `runs`, not `files`, says it will be written
+    const jobs = plan.jobs.filter((j) => j.runs);
     if (!jobs.length) return toast(`${label}: nothing to write (no source yet).`);
     const tin = jobs.reduce((a, j) => a + j.in_tokens, 0), tout = jobs.reduce((a, j) => a + j.out_tokens, 0);
     const outs = jobs.map((j) => j.out.split('/').pop());
@@ -480,11 +550,6 @@
     const first = body.module + '/' + jobs[0].out;
     if (moduleFiles().some((f) => f.rel === first)) await show(first, true);
   }
-  /**
-   * The quick menu's audio guide: the same plan, confirm and jobs as the AI tab (`audioGuide` in core.js), for the file in focus,
-   * then the audio opens beside it. A script you edited is kept and only spoken.
-   * @param {string} rel the focused note, study guide, text file or script
-   */
   async function quickAudio(rel) {
     const r = await audioGuide(rel, { headers: { 'X-Page': 'study' }, paths: { plan: '/api/ai/audio/plan', script: '/api/ai/audio/script', speak: '/api/ai/audio/speak' } });
     if (!r) return;
@@ -492,14 +557,13 @@
     if (r.audio_rel && moduleFiles().some((f) => f.rel === r.audio_rel)) await show(r.audio_rel, true);
     else if (r.script_rel && moduleFiles().some((f) => f.rel === r.script_rel)) await show(r.script_rel, true);
   }
-  /** The buttons above the assistant, recomputed when the focused file or the module changes. */
   async function quickMenu() {
     const box = host && $('.st-menu', host); if (!box) return;
     const rel = shownRel(focus), key = (rel || '') + '\0' + mod;
     if (key === quickKey) return;
     quickKey = key;
     about = { module: mod, week: null, category: null };
-    if (rel) { try { about = await api('/api/ai/week?rel=' + encodeURIComponent(rel)); } catch (e) { /* not in a module */ } if (quickKey !== key) return; }
+    if (rel) { try { about = await api('/api/ai/week?rel=' + encodeURIComponent(rel)); } catch (e) {} if (quickKey !== key) return; }
     const m = about.module || mod; if (!m) return void clear(box);
     const cat = about.category === 'summaries' ? ['summaries', 'Workshops'] : ['lectures', 'Lectures'];
     const run = (label, body) => h('button', { class: 'chip', text: label, title: 'Shows the plan and the model first; nothing is sent before you confirm', onclick: safe(() => quickJob({ module: m, ...body }, label)) });
@@ -508,9 +572,9 @@
       about.week ? run(`Notes for week ${about.week}`, { what: 'lectures,summaries', group: 'week', week: about.week }) : null,
       run(`${cat[1]}, all weeks`, { what: cat[0], group: 'term' }),
       run('Study guide', { what: 'course', group: 'week' }),
-      rel && /\.(md|markdown|txt|pdf)$/i.test(rel) ? h('button', { class: 'chip', text: 'Audio guide for this note', title: 'A spoken script, then speech. Shows the plan, the model and where the text goes first', onclick: safe(() => quickAudio(rel)) }) : null,
+      rel && /\.(md|markdown|txt|tex|pdf)$/i.test(rel) ? h('button', { class: 'chip', text: 'Audio guide for this note', title: 'A spoken script, then speech. Shows the plan, the model and where the text goes first', onclick: safe(() => quickAudio(rel)) }) : null,
       h('button', { class: 'chip', text: '+ Module notes', title: 'Every note of this module as context (cut to fit)', disabled: pins.some((p) => p.module === m),
-        onclick: (e) => { e.currentTarget.disabled = true; pins.push({ module: m, label: 'Notes of ' + m.split('/').pop().split(' ')[0] }); quickKey = null; ctxLine(); quickMenu(); } }),     // disabled at once: the redraw waits for /api/ai/week
+        onclick: (e) => { e.currentTarget.disabled = true; pins.push({ module: m, label: 'Notes of ' + m.split('/').pop().split(' ')[0] }); quickKey = null; ctxLine(); quickMenu(); } }),
       h('button', { class: 'chip ghost', text: 'Open in AI tab ›', title: 'The Create panel, filled in for this module and week', onclick: () => go('ai', 'create?' + link) }));
   }
   function drawAi() {
@@ -540,7 +604,7 @@
           h('button', { class: 'chip', id: 'aitoggle', text: 'Assistant', title: 'Show or hide the assistant', 'aria-pressed': String(aiOpen), onclick: () => { aiOpen = !aiOpen; ls('ai', aiOpen ? '1' : '0'); drawAi(); } })),
         h('div', { class: 'st-tiles', 'aria-label': 'Open files, in four sections' }), h('div', { class: 'edbar' })),
       h('aside', { class: 'st-ai', 'aria-label': 'Assistant' }));
-    el.append(host); el.style.overflow = 'hidden';
+    el.append(host);
     paneWidth('l', +ls(PANE.l.v) || PANE.l.def); paneWidth('r', +ls(PANE.r.v) || PANE.r.def);
     aiOpen = ls('ai') !== '0';
     try { tree = App.S.tree = await api('/api/tree'); } catch (e) { tree = App.S.tree; }
@@ -549,7 +613,7 @@
       try {
         const s = JSON.parse(sessionStorage.getItem('study.secs') || 'null');
         if (s && Array.isArray(s.secs)) {
-          for (let i = 0; i < SEC.length; i++) for (const t of ((s.secs[i] || {}).tabs || []).slice(0, MAX_TABS)) { try { await openDoc(t); if (!openRels().includes(t)) secs[i].tabs.push(t); } catch (e) { /* gone */ } }
+          for (let i = 0; i < SEC.length; i++) for (const t of ((s.secs[i] || {}).tabs || []).slice(0, MAX_TABS)) { try { await openDoc(t); if (!openRels().includes(t)) secs[i].tabs.push(t); } catch (e) {} }
           secs.forEach((x, i) => { x.on = (s.secs[i] || {}).on || 0; }); focus = Math.max(0, Math.min(3, s.focus || 0)); if (s.split) split = { ...split, ...s.split };
         }
       } catch (e) {}
@@ -562,8 +626,8 @@
     const onFocus = () => { if (document.visibilityState === 'visible') checkDisk(); }; document.addEventListener('visibilitychange', onFocus); addEventListener('focus', onFocus);
     const onSave = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && host && !e.target.closest('textarea')) { const d = cur(); if (d && d.editable) { e.preventDefault(); save(d); } } };
     addEventListener('keydown', onSave);
-    return () => { refs.forEach((r, i) => { const d = docs.get(shownRel(i)); if (d && r && r.ta) { d.pos = r.ta.selectionStart; d.scroll = r.ta.scrollTop; } }); host = null; refs = []; el.style.overflow = ''; document.removeEventListener('visibilitychange', onFocus); removeEventListener('focus', onFocus); removeEventListener('keydown', onSave); };
+    return () => { refs.forEach((r, i) => { const d = docs.get(shownRel(i)); if (d && r && r.ta) { d.pos = r.ta.selectionStart; d.scroll = r.ta.scrollTop; } }); host = null; refs = []; document.removeEventListener('visibilitychange', onFocus); removeEventListener('focus', onFocus); removeEventListener('keydown', onSave); };
   } };
   App.pages.study = App.pages.edit;
-  App.markdown = markdown;                         // shared with the Chat page (same safe renderer: DOM only, KaTeX for maths)
+  App.markdown = markdown;
 })();

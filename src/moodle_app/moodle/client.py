@@ -1,4 +1,4 @@
-"""Moodle web-service client (standard library only). Read-only by policy: write functions are never called."""
+
 from __future__ import annotations
 
 import json
@@ -18,7 +18,7 @@ class NetworkError(RuntimeError):
 
 
 def flatten(params, prefix=""):
-    """Moodle's REST encoding of nested params: courseids[0]=1, options[0][name]=x ..."""
+
     out = []
     for k, v in params.items():
         key = f"{prefix}[{k}]" if prefix else str(k)

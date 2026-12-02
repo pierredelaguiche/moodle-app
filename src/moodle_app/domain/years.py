@@ -1,7 +1,4 @@
-"""Year folders: <study folder>/Y1/<module>, the same idea as week folders one level up.
 
-A study folder is "divided by years" when it has at least one folder named like a year (Y1, Year 2, yr_3). Module folders
-then live inside the year folders (a module folder directly in the study folder still works)."""
 from __future__ import annotations
 
 import re
@@ -17,7 +14,7 @@ def _visible(d: Path) -> bool:
 
 
 def year_dirs(root: Path) -> dict:
-    """{year number: folder} of the year folders directly inside the study folder."""
+
     out = {}
     if root.is_dir():
         for d in sorted(root.iterdir()):
@@ -28,8 +25,7 @@ def year_dirs(root: Path) -> dict:
 
 
 def module_dirs(root: Path) -> list:
-    """Every folder that can be a module, as a path relative to the study folder with '/': the folders directly inside it,
-    and the folders inside its year folders ('Y1/MATH.101 Calculus')."""
+
     out = []
     if not root.is_dir():
         return out
@@ -44,7 +40,7 @@ def module_dirs(root: Path) -> list:
 
 
 def year_name(existing, n: int) -> str:
-    """Name for a new year folder that follows the ones already there ('Year 2' next to 'Year 1'); 'Y<n>' otherwise."""
+
     for name in existing:
         m = YEAR_DIR.match(name)
         if m:
@@ -63,8 +59,7 @@ def academic_year(ts) -> int:
 
 
 def year_of(course, first_academic_year=None):
-    """Which year of study a course belongs to: the level digit of its module code (CSCI.323 -> 3, MATH101 -> 1), else how
-    many academic years after your first course it started. None when neither says."""
+
     text = f"{course.get('shortname') or ''} {course.get('fullname') or ''}".upper()
     m = CODE_LEVEL.search(text)
     if m and 1 <= int(m.group(1)) <= 9:

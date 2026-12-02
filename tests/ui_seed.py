@@ -1,4 +1,4 @@
-"""A seeded app + mock Moodle for the browser tests (real clock, so dates in the UI are today-relative)."""
+
 import threading
 import time
 

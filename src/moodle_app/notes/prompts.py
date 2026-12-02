@@ -1,9 +1,4 @@
-"""Prompts for `create-notes`. Each has a version (bump it when the text changes: it invalidates 'up to date' checks).
 
-Override any of them without touching code: put a file named <prompt name>.md in the folder given by config
-`notes.prompts_dir`. The file replaces the instructions; the placeholders {{module}} {{title}} {{week}} {{source}}
-{{part}} {{text}} are filled in. An override is versioned by its content hash.
-"""
 import hashlib
 import re
 from pathlib import Path
@@ -166,7 +161,7 @@ Partial guides:
 
 
 def get(name, prompts_dir=None):
-    """Return (version, template) for a prompt, honouring a user override file."""
+
     version, tpl = DEFAULTS[name]
     if prompts_dir:
         f = Path(prompts_dir).expanduser() / f"{name}.md"
@@ -177,5 +172,5 @@ def get(name, prompts_dir=None):
 
 
 def render(tpl, **values):
-    """Single pass, so placeholder-looking text inside course material is never substituted."""
+
     return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values.get(m.group(1), m.group(0))), tpl)

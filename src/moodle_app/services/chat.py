@@ -1,22 +1,4 @@
-"""The Chat page: a conversation with Claude Code that works inside a folder you pick, like the chat panel of an editor.
 
-Each conversation belongs to a *project*: a module folder, the whole study folder, or another folder you added. A message runs
-the signed-in `claude` command in that folder (`claude -p --output-format stream-json`), so Claude can read the files there
-(and, if you allow it, edit them or run commands). The command's session id is kept, so the next message continues the same
-conversation (`--resume`) instead of resending it. The answer streams: the page polls the conversation while a turn runs.
-
-What Claude may do is chosen per conversation:
-    ask    read and search files only (Read, Grep, Glob)                                   the default
-    edit   also create and change files (Edit, Write)
-    run    also run shell commands (Bash), without asking first
-Anything else is unavailable (`--tools`) and refused (`--permission-mode dontAsk`): a headless run cannot ask you.
-
-Two engines (`chat.engine`, chosen per conversation when it is created):
-    claude_code   the above: Claude works inside the folder
-    model         a plain chat: the files you add are the context and any provider of `llm` answers (task `chat`, `AI.chat`);
-                  nothing runs on this computer. The page confirms the model and where the text goes before the first message.
-Conversations are saved as JSON under <data dir>/chat/ and survive restarts. Nothing is sent before you press Send.
-"""
 from __future__ import annotations
 
 import json
@@ -38,16 +20,16 @@ MODES = {
     "run": ("Edit files and run commands", "Read,Grep,Glob,Edit,Write,Bash"),
 }
 ENGINES = {"claude_code": "Claude Code", "model": "Model chat"}
-MAX_CONTEXT = 20                # files attached to one Model chat conversation
+MAX_CONTEXT = 20
 MODELS = ("haiku", "sonnet", "opus", "fable")
-# what `claude --model` accepts: an alias (with an optional [1m] context suffix) or a full Claude model id
+
 CLAUDE_MODEL = re.compile(r"(?:default|opusplan|haiku|sonnet|opus|fable)(?:\[1m\])?|claude-[a-z0-9.\-]+(?:\[1m\])?", re.I)
 SYSTEM = ("You are working for a university student inside their study app, in the folder named in your working directory. "
           "Their course files, notes and code are there. Answer in Markdown; write maths as LaTeX between $ signs. "
           "Be concise. When you change files, say which ones.")
-MAX_RUNNING = 3                 # conversations that may run a turn at the same time
-MAX_TEXT = 40_000               # characters in one message
-KEEP_RESULT = 1500              # characters of a tool's output kept for display
+MAX_RUNNING = 3
+MAX_TEXT = 40_000
+KEEP_RESULT = 1500
 ID_RE = re.compile(r"^[a-f0-9]{16}$")
 LOST_SESSION = re.compile(r"no conversation found|session.{0,40}not found|could not resume|cannot resume", re.I)
 
@@ -57,7 +39,7 @@ class ChatError(ValueError):
 
 
 def _summary(name, inp):
-    """One line saying what a tool call did: 'Read notes/week1.md', 'Bash: pytest -q'."""
+
     inp = inp or {}
     for k in ("file_path", "path", "notebook_path"):
         if inp.get(k):
@@ -72,11 +54,11 @@ def _summary(name, inp):
 
 
 class Turn:
-    """Folds the CLI's stream-json events into one assistant message: text parts (streamed) and tool parts."""
+
 
     def __init__(self, msg):
         self.msg = msg
-        self.live = []                           # text parts still being streamed, oldest first
+        self.live = []
 
     def feed(self, ev):
         t = ev.get("type")
@@ -134,16 +116,16 @@ class Turn:
 class Chat:
     def __init__(self, ctx, lock=None, exe=None, ai=None):
         self.x = ctx
-        self.ai = ai                                          # services.ai.AI: the Model chat engine answers through it
-        self.lock = lock or threading.RLock()                 # the app's database lock (limits are stored in the database)
-        self.mu = threading.RLock()                          # this service's own state
+        self.ai = ai
+        self.lock = lock or threading.RLock()
+        self.mu = threading.RLock()
         self.dir = Path(ctx.settings.home) / "chat"
         self.exe = exe
-        self.procs = {}                                      # conversation id -> running Popen
-        self.stopped = set()                                 # Model chat conversations whose pending answer is to be dropped
-        self.cache = {}                                      # conversation id -> loaded conversation
+        self.procs = {}
+        self.stopped = set()
+        self.cache = {}
 
-    # ---------- projects ----------
+
     def _root(self):
         return Path(self.x.settings.dest_root).expanduser()
 
@@ -157,7 +139,7 @@ class Chat:
             return []
 
     def projects(self):
-        """Folders a conversation can work in: every module folder, the study folder itself, and folders you added."""
+
         from ..domain.years import module_dirs
         root = self._root()
         out = []
@@ -200,7 +182,7 @@ class Chat:
                 return p
         raise ChatError("pick a project")
 
-    # ---------- conversations ----------
+
     def _file(self, cid):
         if not ID_RE.match(cid or ""):
             raise ChatError("unknown conversation")
@@ -215,7 +197,7 @@ class Chat:
             except (OSError, ValueError):
                 raise ChatError("unknown conversation")
             c["running"] = False
-            c.setdefault("engine", "claude_code")                # conversations saved before the second engine
+            c.setdefault("engine", "claude_code")
             c.setdefault("rels", [])
             self.cache[cid] = c
             return c
@@ -242,7 +224,7 @@ class Chat:
         return sorted(out, key=lambda c: -c["updated"])
 
     def found(self):
-        """Is the `claude` command (Claude Code) available?"""
+
         try:
             self._exe()
             return True
@@ -250,7 +232,7 @@ class Chat:
             return False
 
     def default_engine(self):
-        """`chat.engine`; `auto` (the default) is Claude Code when it is found, otherwise Model chat."""
+
         want = (self.x.settings.chat or {}).get("engine") or "auto"
         return want if want in ENGINES else ("claude_code" if self.found() else "model")
 
@@ -279,16 +261,12 @@ class Chat:
         return self.get(c["id"])
 
     def default_model(self):
-        """The model a new conversation starts with: the default AI model when that is a Claude one, else sonnet.
 
-        This page runs Claude Code, which only knows Claude models; the default model may be a local one
-        (an OpenAI-compatible server or a command) that `claude --model` would refuse."""
         cfg = task_config(self.x.settings.llm)
         return (cfg.get("model") or "sonnet") if (cfg.get("provider") or "auto") in ("auto", "claude", "claude_cli") else "sonnet"
 
     def _model(self, model):
-        """A model Claude Code can run. Anything else (a local model's name, kept from an earlier setting or an old
-        conversation) becomes `default_model()` instead of being passed to `claude --model`, which would refuse it."""
+
         model = str(model or "").strip()
         if not CLAUDE_MODEL.fullmatch(model):
             model = self.default_model()
@@ -334,7 +312,7 @@ class Chat:
                 pass
         return {"ok": True}
 
-    # ---------- a turn ----------
+
     def _exe(self):
         exe = self.exe or (self.x.settings.llm or {}).get("executable") or find_claude_cli()
         if not exe:
@@ -361,7 +339,7 @@ class Chat:
         p = self._project(c["project"])
         if c["engine"] == "model":
             return self._send_model(c, text)
-        c["model"] = self._model(c.get("model"))             # a conversation saved with a non-Claude model runs on the default
+        c["model"] = self._model(c.get("model"))
         with self.lock:
             limits = usage_service.load_limits(self.x)
         why = limits_problem(limits, float((self.x.settings.llm or {}).get("stop_at", 0.8)))
@@ -385,9 +363,7 @@ class Chat:
         return self.get(cid)
 
     def _send_model(self, c, text):
-        """Model chat: the answer to this message from the model of task `chat`, given the files attached to the conversation.
-        The model call runs in a thread like a Claude Code turn, so the page polls the same way. It cannot be interrupted
-        mid-call: Stop makes the answer be dropped when it arrives."""
+
         if self.ai is None:
             raise ChatError("Model chat is not available")
         if self._project(c["project"])["kind"] == "folder":
@@ -424,15 +400,14 @@ class Chat:
                     reply["context"] = res.get("context", [])
                     if res.get("truncated"):
                         reply["note"] = "Some of the attached text did not fit and was cut."
-        except (ValueError, LLMError) as e:                      # LLMLimit is an LLMError; ValueError: a file that is not text, a path outside the folder
+        except (ValueError, LLMError) as e:
             problem = str(e)
-        except Exception as e:                                   # a thread must always finish the turn, or the page waits for ever
+        except Exception as e:
             problem = f"the model call failed: {e}"
         self._finish(c, reply, problem)
 
     def test_claude(self):
-        """Settings › *Test Claude Code*: one tiny `claude -p` call (no course text) that shows the real error when sign-in fails.
-        Some setup tokens are reported to give 401 in containers, so the output of the command is what the person needs to see."""
+
         exe = self._exe()
         import tempfile
         env = {**os.environ}
@@ -458,7 +433,7 @@ class Chat:
     def _run(self, c, reply, cmd, cwd, text, retried=False):
         turn, err = Turn(reply), []
         env = {**os.environ}
-        env.pop("CLAUDECODE", None)                         # a nested run must not think it is inside another session
+        env.pop("CLAUDECODE", None)
         try:
             proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8", errors="replace", bufsize=1,
@@ -504,7 +479,7 @@ class Chat:
             self._finish(c, reply, "stopped" if not reply["parts"] else None, stopped=True)
             return
         if proc.returncode and not got_any and not retried and c.get("session") and LOST_SESSION.search(stderr):
-            with self.mu:                                       # the CLI no longer has that session: start a fresh one
+            with self.mu:
                 c["session"] = None
                 reply["note"] = "The earlier conversation could not be resumed; this answer starts a new one."
             self._run(c, reply, [a for i, a in enumerate(cmd) if a != "--resume" and (i == 0 or cmd[i - 1] != "--resume")], cwd, text, retried=True)
@@ -561,6 +536,6 @@ class Chat:
         target = self.ai.target("chat") if self.ai else {"error": "no model"}
         llm = task_config(self.x.settings.llm, "chat")
         return {"cli": exe, "engine": self.default_engine(), "engines": [{"id": k, "label": v} for k, v in ENGINES.items()], "target": target,
-                "suggest_claude": bool(exe) and (llm.get("provider") or "auto") in ("claude", "claude_cli"),     # a Claude chat model: Claude Code is the better fit
+                "suggest_claude": bool(exe) and (llm.get("provider") or "auto") in ("claude", "claude_cli"),
                 "models": list(MODELS), "model": self.default_model(),
                 "modes": [{"id": k, "label": v[0], "tools": v[1]} for k, v in MODES.items()]}

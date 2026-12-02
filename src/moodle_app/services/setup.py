@@ -1,4 +1,4 @@
-"""First-run setup from the app: where the Moodle site and study folder are, getting the Moodle token, and an optional model API key."""
+
 from __future__ import annotations
 
 import os
@@ -12,16 +12,16 @@ from ..moodle.client import Moodle
 
 class Setup:
     KEY_FILE = ".llm_key"
-    TOKEN_FILE = ".claude_token"                 # a `claude setup-token` token, owner-only; passed to `claude` as CLAUDE_CODE_OAUTH_TOKEN
+    TOKEN_FILE = ".claude_token"
 
     def __init__(self, ctx, lock):
         self.x, self.lock = ctx, lock
-        self._pending = None                     # (site, passport) of the login link that was handed out
-        self._env_token = bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))      # set outside the app: never changed or removed by it
+        self._pending = None
+        self._env_token = bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))
         self._load_claude_token()
 
     def _load_claude_token(self):
-        """Put the stored Claude token in this process's environment so every `claude` run it starts (chat, notes) signs in with it."""
+
         f = self.x.settings.home / self.TOKEN_FILE
         if not self._env_token and f.is_file():
             os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = f.read_text(encoding="utf-8").strip()
@@ -59,7 +59,7 @@ class Setup:
         return self.status()
 
     def begin(self):
-        """The Moodle sign-in link. After signing in, Moodle redirects to an address starting moodlemobile://token=…, which is pasted back."""
+
         base = self.x.settings.require_site()
         url, passport = auth.begin(base)
         self._pending = (base, passport)
@@ -99,7 +99,7 @@ class Setup:
         return self.status()
 
     def save_claude_token(self, token):
-        """Store the token `claude setup-token` printed (the container has no browser to sign in with). It is never logged or returned."""
+
         token = (token or "").strip()
         if len(token) < 20 or any(c.isspace() for c in token):
             raise ValueError("That does not look like a Claude token (run `claude setup-token` on your computer).")

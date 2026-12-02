@@ -1,14 +1,4 @@
-"""Slides whose text is missing or garbled: find them, render them to a picture, have the `vision` model describe them.
 
-Extraction (`extract.py`) gives one `<!-- p.N -->` marker per page. A page is *weak* when it has no text (`p.N: no text (image
-only)`), very little, or text that is mostly symbols (a diagram, a scanned slide, a broken font). With `notes.pages.mode`
-"auto" those pages are rendered with pymupdf and described by the model of task `vision`; the description is put where the
-page's text would be, so the notes model reads it like any other page and cites it as (p.N).
-
-Nothing is sent from here on its own: `describe_pages` is called by the notes run after the plan was shown (and confirmed:
-a run with pages to describe always asks). Descriptions are kept in `<home>/cache/pages/`, one file per PDF version, so a
-page is described once; remove that folder to describe again with another model.
-"""
 import hashlib
 import json
 import re
@@ -18,12 +8,12 @@ from .extract import _PAGE_RE, PAGE_MARK, _open_pdf
 from ..llm.providers import LLMError
 
 DEFAULTS = {
-    "mode": "off",          # off | auto
-    "min_chars": 40,        # a page with fewer letters and digits than this counts as weak
-    "max_pages": 30,        # most pages described per file in one run (a scanned book is not meant for this)
-    "dpi": 110,             # render resolution; 110 keeps a slide readable at about 1,000 px wide
-    "max_side": 1600,       # longest side of the picture sent, in pixels
-    "max_tokens": 700,      # longest description
+    "mode": "off",
+    "min_chars": 40,
+    "max_pages": 30,
+    "dpi": 110,
+    "max_side": 1600,
+    "max_tokens": 700,
 }
 MARK = "[Slide image, described by the vision model]"
 SYSTEM = ("You read one lecture slide shown as a picture, for a student's study notes. Describe only what is visible: the title, "
@@ -36,7 +26,7 @@ _cache_dir = None
 
 
 def settings(notes_cfg):
-    """`notes.pages` over its defaults."""
+
     return {**DEFAULTS, **((notes_cfg or {}).get("pages") or {})}
 
 
@@ -45,19 +35,19 @@ def enabled(notes_cfg):
 
 
 def configure_cache(directory):
-    """The folder descriptions are kept in (the app's data folder, never your study folder)."""
+
     global _cache_dir
     _cache_dir = Path(directory) if directory else None
 
 
 def split_pages(text):
-    """[(page number, marker line, body)] for page-marked text; text before the first marker is ignored (there is none for PDFs)."""
+
     parts = _PAGE_SPLIT.split(text)
     return [(int(parts[i + 1]), parts[i], parts[i + 2]) for i in range(1, len(parts) - 2, 3)]
 
 
 def _garbled(body):
-    """Mostly symbols or one-letter lines: what a diagram or a broken font extracts to."""
+
     chars = [c for c in body if not c.isspace()]
     if not chars:
         return False
@@ -68,7 +58,7 @@ def _garbled(body):
 
 
 def weak_pages(text, min_chars=DEFAULTS["min_chars"]):
-    """[(page, reason)] for pages worth looking at: 'image only', 'little text' or 'garbled text'."""
+
     out = []
     for n, marker, body in split_pages(text):
         if "no text" in marker:
@@ -82,7 +72,7 @@ def weak_pages(text, min_chars=DEFAULTS["min_chars"]):
     return out
 
 
-# ---------- descriptions kept on disk ----------
+
 def _cache_file(path):
     if _cache_dir is None:
         return None
@@ -95,7 +85,7 @@ def _cache_file(path):
 
 
 def cached(path):
-    """{page: description} already made for this version of the file."""
+
     f = _cache_file(path)
     if f is None or not f.is_file():
         return {}
@@ -123,8 +113,7 @@ def _store(path, page, text, model):
 
 
 def apply(text, descriptions):
-    """The page-marked text with each description put in: an image-only page's marker becomes a normal one followed by the
-    description; a page with some text keeps it and gets the description after it."""
+
     if not descriptions:
         return text
     out = []
@@ -138,7 +127,7 @@ def apply(text, descriptions):
 
 
 def pending(path, raw_text, notes_cfg):
-    """Pages of a PDF that are weak and have no description yet (at most `max_pages`). Calls nothing."""
+
     cfg = settings(notes_cfg)
     if cfg["mode"] != "auto" or Path(path).suffix.lower() != ".pdf":
         return []
@@ -146,9 +135,9 @@ def pending(path, raw_text, notes_cfg):
     return [n for n, _ in weak_pages(raw_text, cfg["min_chars"]) if n not in have][: int(cfg["max_pages"])]
 
 
-# ---------- rendering and describing ----------
+
 def render_page(path, page, dpi=DEFAULTS["dpi"], max_side=DEFAULTS["max_side"]):
-    """One page (1-based) as PNG bytes. Needs pymupdf (the `[pdf]` extra), like text extraction."""
+
     doc = _open_pdf(path)
     try:
         if not 1 <= page <= len(doc):
@@ -158,7 +147,7 @@ def render_page(path, page, dpi=DEFAULTS["dpi"], max_side=DEFAULTS["max_side"]):
         longest = max(pg.rect.width, pg.rect.height) * zoom
         if longest > max_side:
             zoom *= max_side / longest
-        import pymupdf as _fitz  # already importable here: _open_pdf succeeded
+        import pymupdf as _fitz
         pix = pg.get_pixmap(matrix=_fitz.Matrix(zoom, zoom), alpha=False)
         return pix.tobytes("png")
     finally:
@@ -166,8 +155,7 @@ def render_page(path, page, dpi=DEFAULTS["dpi"], max_side=DEFAULTS["max_side"]):
 
 
 def describe_pages(path, pages, provider, notes_cfg, log=print, check=None):
-    """Describe `pages` of one PDF with `provider` and keep the answers. Returns (described, failed). A page that fails
-    (the model cannot see, a bad answer) is logged and left as it was; the run goes on. A cancelled run stops between pages."""
+
     cfg = settings(notes_cfg)
     name = Path(path).name
     done = failed = 0
@@ -181,7 +169,7 @@ def describe_pages(path, pages, provider, notes_cfg, log=print, check=None):
             log(f"    ! {name} p.{n}: {e}")
             failed += 1
             if isinstance(e, LLMError) and "cannot read images" in str(e):
-                break                                       # the same for every page: say it once
+                break
             continue
         _store(path, n, res.text.strip(), getattr(provider, "model", ""))
         log(f"    {name} p.{n}: described")

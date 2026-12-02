@@ -27,14 +27,11 @@ Python, stdlib-only core + plain JS front end (no build step), SQLite. Read `doc
 ## Tests
 - `python3 -m pytest tests/unit` and the Playwright tests in `tests/e2e` after every change. No network: use the mocks (`tests/mock_moodle.py`,
   `tests/fake_claude.py`, `tests/fake_cli.py`, `tests/mock_tts.py`).
-- Known failures, do not fix unasked; report only if their failure changes:
-  `test_ai_course.py::test_plan_covers_all_modules_and_select_limits_what_runs`, `test_web.py::test_badges_digest_tracker_overview`,
-  `test_web.py::test_reviewed_flow_over_http_marks_only_downloaded_files`, `test_files_ui.py::test_expand_and_collapse_on_the_moodle_side`,
-  `test_ui.py::test_markdown_preview_typesets_maths` (and `test_ui.py::test_overdue_deadline_ticked_done_leaves_the_list`, which looks date-dependent).
+- No known failures: the whole unit and browser suites passed on macOS (December 2026). Report any failure.
 - For UI changes, take Playwright screenshots and check them before reporting.
 
 ## Code and text
-- A docstring per module and public function (contract + why); JSDoc on shared JS helpers. Inline comments say why, not what.
+- Keep source code free of explanatory comments and docstrings. Put durable design explanations in `docs/ARCHITECTURE.md`; preserve only required tool directives.
 - UI text: short, one fact in one place. Card intros at most one line; detail goes in a `title` tooltip or the Help page. `tests/unit/test_ui_text.py`
   enforces this (literals ≤140 chars, intros ≤110, outside `guide.js`).
 - The DOM helper sets `textContent` only; never `innerHTML`.

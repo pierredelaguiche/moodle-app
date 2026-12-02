@@ -1,10 +1,4 @@
-"""Open, edit, create and save text files inside the study folder, safely.
 
-Rules: paths are resolved and must stay inside dest_root; symlinks are refused; only known text suffixes are editable and
-they must be valid UTF-8 (we never guess an encoding and corrupt a file); a save is refused when the file changed on disk
-since it was opened (the client sends the hash it opened); the previous version is copied to <home>/backups first (last 10
-per file kept, outside your study folder); the write is atomic (temp file in the same folder, fsync, rename).
-"""
 from __future__ import annotations
 
 import hashlib
@@ -27,7 +21,7 @@ class EditorError(ValueError):
 
 
 class Conflict(EditorError):
-    """The file changed on disk since it was opened."""
+    pass
 
 
 def sha(data: bytes) -> str:
@@ -38,12 +32,12 @@ class Editor:
     def __init__(self, root: Path, home: Path):
         self.root, self.home = Path(root).resolve(), Path(home)
 
-    # ---------- paths
+
     def resolve(self, rel, must_exist=True) -> Path:
         if not rel or "\0" in rel:
             raise EditorError("no file given")
         p = (self.root / rel)
-        # refuse symlinks anywhere below the root (a link inside the folder could point out of it)
+
         cur = self.root
         for part in Path(rel).parts:
             cur = cur / part
@@ -59,7 +53,7 @@ class Editor:
     def rel(self, p: Path) -> str:
         return p.relative_to(self.root).as_posix()
 
-    # ---------- read
+
     def read(self, rel):
         p = self.resolve(rel)
         suf = p.suffix.lower()
@@ -89,7 +83,7 @@ class Editor:
             raise EditorError("file too large to preview")
         return p.read_bytes(), ctype
 
-    # ---------- write
+
     def _backup(self, p: Path, data: bytes):
         d = self.home / "backups" / sha(self.rel(p).encode())[:16]
         d.mkdir(parents=True, exist_ok=True)
@@ -141,7 +135,7 @@ class Editor:
             raise EditorError("choose a text file name such as notes.md, .txt, .py or .tex")
         p = (self.root / rel)
         parent = p.parent
-        # create missing folders one by one, never through a symlink
+
         cur = self.root
         for part in parts[:-1]:
             cur = cur / part

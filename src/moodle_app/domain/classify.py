@@ -1,4 +1,4 @@
-"""Which category folder a Moodle file belongs in. First keyword hit over (file name, activity name, section name) wins."""
+
 from __future__ import annotations
 
 import re
@@ -6,7 +6,7 @@ import re
 from .util import norm
 
 FALLBACK = "Other"
-NUMBERED_LECTURE = re.compile(r"^\d{1,2}\s")      # "00 intro", "01 QualityScalability" -> Lectures
+NUMBERED_LECTURE = re.compile(r"^\d{1,2}\s")
 
 
 def classify(categories, *texts):

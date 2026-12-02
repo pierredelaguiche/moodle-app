@@ -1,7 +1,4 @@
-"""Everything that talks to the LLM, in one place: the backend of the AI page and of the Study page's assistant.
 
-Only those two pages call these (the server refuses the endpoints without the page's header). Pieces: the module list and
-connection state, prompt overrides, the notes plan, a job body for writing notes, and a free question about chosen files."""
 from __future__ import annotations
 
 import json
@@ -15,7 +12,7 @@ from zoneinfo import ZoneInfo
 from ..llm.providers import TASKS, LLMError, LLMLimit, estimate_tokens, make_provider
 from ..notes import planner, prompts
 from ..notes.extract import SOURCE_SUFFIXES, extract_info, has_text
-from . import usage as usage_service
+from . import notes_search, usage as usage_service
 from .audio import AUDIO_SUFFIXES, SCRIPT_SUFFIX, Audio
 from .notes import run_notes, week_hints
 
@@ -28,20 +25,20 @@ STUDY_SYSTEM = ("You are a study assistant for a university student, working ins
                 "For exercises, reason step by step and give hints before a full solution unless the student asks for the solution. "
                 "Write maths as LaTeX between $ signs. Be concise.")
 CHAT_MAX_OUT = 3000
-CHAT_TURNS = 12                          # how much of the conversation is sent along with a new message
-CHAT_ITEMS = 20                          # files and text snippets per message
+CHAT_TURNS = 12
+CHAT_ITEMS = 20
 LISTING_CAP = 600
-LEGACY = "formatted txt"                 # text bundles written by early versions: never a source, never listed
+LEGACY = "formatted txt"
 
 
 class AI:
     def __init__(self, ctx, lock=None):
         self.x = ctx
-        self.lock = lock or threading.RLock()          # the app's database lock: held for database work only, never during an LLM call
-        self.audio = Audio(self)                       # audio guides: script (task `audio_script`), then speech (services/audio.py)
+        self.lock = lock or threading.RLock()
+        self.audio = Audio(self)
 
     def _usage(self):
-        """Plan usage as data (`usage.summary`); the page formats it once, as the chip in the AI header."""
+
         with self.lock:
             return usage_service.summary(self.x)
 
@@ -49,7 +46,7 @@ class AI:
         with self.lock:
             usage_service.save_limits(self.x, limits)
 
-    # ---------- what exists
+
     def _root(self):
         return self.x.root.resolve()
 
@@ -61,7 +58,7 @@ class AI:
 
     def modules(self):
         from ..domain.years import module_dirs
-        return module_dirs(self._root())                     # 'CSCI.323 X', or 'Y3/CSCI.323 X' when the study folder is divided by years
+        return module_dirs(self._root())
 
     def _module(self, name):
         if name not in self.modules():
@@ -69,7 +66,7 @@ class AI:
         return self._root() / name
 
     def files(self, module):
-        """PDFs and text files in a module (notes included), as paths relative to the study folder."""
+
         m, out = self._module(module), self.x.settings.notes.get("output_dir", "Notes")
         found = []
         for f in sorted(m.rglob("*")):
@@ -81,9 +78,13 @@ class AI:
                 break
         return found
 
-    # ---------- what has been generated
+
+    def search_notes(self, query, module=None):
+        return notes_search.search_notes(self._root(), self.modules(), self.x.settings.notes.get("output_dir", "Notes"), query, module)
+
+
     def generated(self):
-        """Per module: the notes (with whether you edited them), and the deadlines saved from notes."""
+
         root = self._root()
         manifest = {k: v for k, v in self.x.notes_manifest.all().items()}
         out_name = self.x.settings.notes.get("output_dir", "Notes")
@@ -100,7 +101,7 @@ class AI:
                         mf = manifest.get(rel)
                         info["state"] = "yours" if not mf else "generated"
                         info["kind"] = ("audio" if f.suffix.lower() in AUDIO_SUFFIXES else "script" if f.name.endswith(SCRIPT_SUFFIX)
-                                        else "guide" if f.stem.startswith("Study guide") else "note")       # the Library lists them apart
+                                        else "guide" if f.stem.startswith("Study guide") else "note")
                         notes.append(info)
             if notes:
                 mods.append({"module": name, "notes": notes})
@@ -111,8 +112,8 @@ class AI:
         st = f.stat()
         return {"rel": f.relative_to(root).as_posix(), "name": f.name, "size": st.st_size, "mtime": st.st_mtime}
 
-    # ---------- deadlines found in coursework notes are kept as calendar events
-    DEADLINE_RE = re.compile(r"<!--\s*deadlines:\s*(\[.*?\])\s*-->", re.S)
+
+    DEADLINE_RE = re.compile(r"<!--\s*deadlines:\s*(\[.*?\])\s*-->|^\s*%\s*deadlines:\s*(\[.*?\])\s*$", re.S | re.M)
 
     def _course_id(self, module):
         for c in self.x.courses.all():
@@ -121,7 +122,7 @@ class AI:
         return None
 
     def save_deadlines(self):
-        """Read the deadline line of every coursework note and add the dates to your calendar (once each). Returns how many are new."""
+
         root, out_name = self._root(), self.x.settings.notes.get("output_dir", "Notes")
         tz = ZoneInfo(self.x.settings.timezone)
         added = 0
@@ -130,12 +131,12 @@ class AI:
             if not cw.is_dir():
                 continue
             cid = self._course_id(name)
-            for f in sorted(cw.glob("*.md")):
+            for f in sorted([*cw.glob("*.md"), *cw.glob("*.tex")]):
                 m = self.DEADLINE_RE.search(f.read_text(encoding="utf-8", errors="replace"))
                 if not m:
                     continue
                 try:
-                    items = json.loads(m.group(1))
+                    items = json.loads(next(group for group in m.groups() if group))
                 except ValueError:
                     continue
                 for it in items if isinstance(items, list) else []:
@@ -165,9 +166,9 @@ class AI:
                 raise ValueError("not a deadline saved from notes")
             self.x.events.delete(id_)
 
-    # ---------- connection
+
     def provider(self, task=None, cached=True):
-        """The provider a task uses (`llm.tasks.<task>`, else the default). Raises LLMError when it is not usable."""
+
         s = self.x.settings
         with self.lock:
             known = usage_service.load_limits(self.x)
@@ -175,12 +176,12 @@ class AI:
 
     @staticmethod
     def describe(p, task=None):
-        """A provider as data for a confirm: which model, and whether the text leaves this computer."""
+
         return {"task": task, "provider": p.name, "model": p.model or getattr(p, "program", "") or p.name, "local": not p.remote,
                 "where": p.where, "to": p.destination}
 
     def target(self, task=None):
-        """What a task would send to, without calling the model: `describe(provider)`, or {task, error} when not set up."""
+
         try:
             return self.describe(self.provider(task), task)
         except LLMError as e:
@@ -197,7 +198,7 @@ class AI:
         return out
 
     def check(self, task=None):
-        """One tiny call to prove a task's connection works (and, with the Claude command, to learn where the plan stands)."""
+
         if task is not None and task not in TASKS:
             raise ValueError("unknown task")
         p = self.provider(task, cached=False)
@@ -208,7 +209,7 @@ class AI:
         self._save(p.limits)
         return {"usage": self._usage(), "to": p.destination, "limit_problem": p.limit_problem(), "target": self.describe(p, task)}
 
-    # ---------- prompts
+
     def _pdir(self):
         n = self.x.settings.notes
         if not n.get("prompts_dir"):
@@ -226,7 +227,7 @@ class AI:
         if name not in prompts.DEFAULTS:
             raise ValueError("unknown prompt")
         f = self._pdir() / f"{name}.md"
-        if text is None or text.strip() == prompts.DEFAULTS[name][1].strip():     # same as the built-in: drop the override
+        if text is None or text.strip() == prompts.DEFAULTS[name][1].strip():
             f.unlink(missing_ok=True)
         else:
             if "{{text}}" not in text:
@@ -235,9 +236,9 @@ class AI:
             f.write_text(text, encoding="utf-8")
         return self.prompts()
 
-    # ---------- notes
+
     def sources(self, module, rels):
-        """The exact files picked in the app, or None for 'everything in the module'."""
+
         if not rels:
             return None
         m, out = self._module(module), self.x.settings.notes.get("output_dir", "Notes")
@@ -259,17 +260,16 @@ class AI:
     def _scope(self, module):
         if module == self.ALL:
             return self.modules()
-        self._module(module)                                 # raises 'pick a module' for an unknown one
-        return [module]                                      # as listed ('Y3/CSCI.323 X'): plan() and notes_job() look it up again
+        self._module(module)
+        return [module]
 
     def plan(self, module, what, week, rels, force=False, exclude=None, group=None):
-        """The plan as an editable list of jobs. module '*' = every module in the study folder (rels are ignored there).
-        `group`: "week" or "term" (see `planner.build_plan`); None = `notes.group`."""
+
         s = self.x.settings
         self._pdir()
         names = self._scope(module)
         kinds = planner.parse_what(what or "lectures,summaries")
-        made = {}                                              # task -> provider: notes and the study guide may use different models
+        made = {}
 
         def pick(kind):
             task = planner.task_of(kind)
@@ -277,7 +277,7 @@ class AI:
                 made[task] = self.provider(task)
             return made[task]
         try:
-            p = pick("lecture_notes")                          # the notes model also answers for plan limits when nothing runs
+            p = pick("lecture_notes")
             for k in kinds:
                 pick(k)
         except LLMError as e:
@@ -292,7 +292,7 @@ class AI:
                 plan = planner.build_plan(mod, kinds, week, s.notes, self.x.notes_manifest.all(), force=force, only=only, log=lambda m: None, week_hint=hints, root=self._root(),
                                           exclude=(exclude if isinstance(exclude, dict) else {}).get(name), group=group)
             for j in plan.jobs:
-                if not j.runs and not j.excluded:             # a note with unticked files stays listed, so they can be ticked again
+                if not j.runs and not j.excluded:
                     skipped += 1
                     continue
                 jobs.append({"module": name, "key": j.key or planner.job_key(j.kind, j.source.relative_to(mod).as_posix() if j.source else ""),
@@ -318,7 +318,7 @@ class AI:
                 "scope": "all" if module == self.ALL else "module"}
 
     def notes_job(self, module, what, week, rels, force=False, select=None, exclude=None, group=None):
-        """select: [{module, key}] = the plan as you edited it (None = everything the plan lists). `group` as in `plan`."""
+
         if group not in (None, *planner.GROUPS):
             raise ValueError("unknown grouping")
         self._pdir()
@@ -341,8 +341,8 @@ class AI:
                 if code:
                     failed = True
                     if self._limit_hit():
-                        break                                         # the plan's limit: no point trying the next module
-            n = self.save_deadlines()                                 # whatever was written before a stop still counts
+                        break
+            n = self.save_deadlines()
             if n:
                 print(f"Saved {n} deadline(s) from the coursework notes to your calendar (AI page > Generated files).")
             if failed:
@@ -354,20 +354,18 @@ class AI:
             p = self.provider("notes")
         return bool(p.limit_problem())
 
-    # ---------- a free question
+
     def module_notes(self, module):
-        """Every Markdown note under <module>/<notes folder>, as paths relative to the study folder, in path order.
-        Backups (`.bak`), hidden files and the audio scripts (`Notes/Audio`: spoken rewrites, not notes) are left out."""
+
         nd = self._module(module) / self.x.settings.notes.get("output_dir", "Notes")
         if not nd.is_dir():
             return []
-        return [f.relative_to(self._root()).as_posix() for f in sorted(nd.rglob("*.md"), key=lambda f: f.as_posix().lower())
-                if f.is_file() and not any(x.startswith(".") or x == "Audio" for x in f.relative_to(nd).parts)]
+        return [f.relative_to(self._root()).as_posix() for f in sorted(nd.rglob("*"), key=lambda f: f.as_posix().lower())
+                if f.is_file() and f.suffix.lower() in (".md", ".tex")
+                and not any(x.startswith(".") or x == "Audio" for x in f.relative_to(nd).parts)]
 
     def week(self, rel):
-        """What the Study quick menu needs about a file: its module, its week and its category ("lectures" or
-        "summaries", from the notes' lecture/workshop folders), each None when unknown. Calls no model.
-        The week is the note planner's own rule (`planner.week_of`), so "Notes for week 3" plans exactly week 3."""
+
         f = self._inside(rel)
         root = self._root()
         name = next((m for m in sorted(self.modules(), key=len, reverse=True) if (root / m) in f.parents), None)
@@ -383,12 +381,7 @@ class AI:
         return {"module": name, "week": planner.week_of(f, mod, hints, lead=category != "summaries"), "category": category}
 
     def chat(self, messages, rels=(), snippets=(), modules=()):
-        """The Study page's assistant: one answer to the last message, given the conversation so far and the context you attached.
 
-        `rels` are files in the study folder (PDFs are read through the shared text cache, so nothing is converted twice);
-        `snippets` are {label, text} pieces passed by the page: a selection, pasted text, or the unsaved text of an open file;
-        `modules` pins every note of those modules (`module_notes`). Everything shares one budget, `notes.max_input_tokens`:
-        what does not fit is cut and the answer says so (`truncated`)."""
         msgs = [{"role": m.get("role"), "text": str(m.get("text") or "").strip()} for m in (messages or []) if isinstance(m, dict)]
         msgs = [m for m in msgs if m["role"] in ("user", "assistant") and m["text"]][-CHAT_TURNS:]
         if not msgs or msgs[-1]["role"] != "user":
@@ -421,7 +414,7 @@ class AI:
             add(f"FILE: {f.name}", text if has_text(text) else "(no text found in this file)")
         for m in list(modules or [])[:CHAT_ITEMS]:
             for r in self.module_notes(str(m)):
-                if r not in rels:                                     # a note already attached on its own is not sent twice
+                if r not in rels:
                     add(f"NOTE: {r.split('/', 1)[-1] if '/' in r else r}", (self._root() / r).read_text(encoding="utf-8", errors="replace"))
         history = "\n\n".join(("Student: " if m["role"] == "user" else "Assistant: ") + m["text"] for m in msgs[:-1])[-16000:]
         prompt = (("CONTEXT\n\n" + "\n\n".join(parts) + "\n\n") if parts else "") \

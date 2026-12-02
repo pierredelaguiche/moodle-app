@@ -1,10 +1,4 @@
-"""Organise the study folder from the app: new folders, moves that keep Moodle files tracked, rename, subdivide by week,
-and a saved destination for Moodle files that are not downloaded yet.
 
-Rules: every path is relative to dest_root, never leaves it, and never goes through a symbolic link; nothing is overwritten
-(a name that is taken is skipped and reported); module folders (the ones Moodle courses are matched to) cannot be moved,
-renamed or removed; after a move the database follows the file, so a file you moved is *moved*, never "missing" or "new".
-"""
 from __future__ import annotations
 
 import os
@@ -12,7 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
-from ..domain.util import safe_name
+from ..domain.util import is_reserved_name, safe_name
 from ..domain.weeks import week_dir, week_for
 
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -26,7 +20,7 @@ class LayoutError(ValueError):
 
 def clean_name(name):
     n = (name or "").strip()
-    if not n or n in (".", "..") or n.startswith(".") or _BAD.search(n) or len(n) > 200 or n.endswith("."):
+    if not n or n in (".", "..") or n.startswith(".") or _BAD.search(n) or len(n) > 200 or n.endswith(".") or is_reserved_name(n):
         raise LayoutError(f"'{name}' is not a usable folder or file name (no slashes or leading dot)")
     return n
 
@@ -46,7 +40,7 @@ class Layout:
     def rel(self, p: Path) -> str:
         return p.relative_to(self.root).as_posix()
 
-    # ------------------------------------------------------------------ paths
+
     def _norm(self, rel):
         rel = (rel or "").strip().strip("/")
         if "\0" in rel:
@@ -68,15 +62,15 @@ class Layout:
         return cur
 
     def protected(self):
-        """Module folders: Moodle courses are matched to these by path."""
+
         return {c["folder_rel"] for c in self.x.courses.all() if c["folder_rel"]}
 
     def _is_protected(self, rel):
         return any(p == rel or p.startswith(rel + "/") for p in self.protected())
 
-    # ------------------------------------------------------------------ folders
+
     def _ensure(self, rel):
-        """Create `rel` and any missing parents. Returns the list of folders that were created."""
+
         rel = self._norm(rel)
         created, cur = [], self.root
         for part in (rel.split("/") if rel else []):
@@ -114,18 +108,34 @@ class Layout:
         p.rmdir()
         return {"removed": rel}
 
-    # ------------------------------------------------------------------ moves
-    def _after_move(self, old, new):
+
+    def _destination_snapshot(self, old):
+        explicit = self.x.destinations.all()
+        return {rec.key: explicit.get(rec.key) for rec in self.x.files.all()
+                if rec.rel_path == old or rec.rel_path.startswith(old + "/")}
+
+    def _restore_destinations(self, values):
+        with self.x.conn:
+            for key, folder in values.items():
+                if folder is None:
+                    self.x.destinations.delete([key])
+                else:
+                    self.x.destinations.set(key, folder)
+
+    def _after_move(self, old, new, explicit=True):
         x = self.x
         with x.conn:
             changed = x.files.rewrite_paths(old, new)
             x.notes_manifest.rewrite(old, new)
             x.targets.rewrite(old, new)
+            x.destinations.rewrite(old, new)
             for key, cid, status, op, np in changed:
-                if status == "pending":                              # keep the planned place through the next sync
+                if status == "pending":
                     x.targets.set(key, parent_of(np))
+                elif explicit and status == "downloaded":
+                    x.destinations.set(key, parent_of(np))
                 x.change("moved", cid, key, {"from": op, "to": np, "by": "you"})
-        for e in x.pending.values():                                 # downloads queued in memory follow too
+        for e in x.pending.values():
             try:
                 cur = e.dest.relative_to(self.root).as_posix()
             except ValueError:
@@ -133,8 +143,8 @@ class Layout:
             if cur == old or cur.startswith(old + "/"):
                 e.dest = self.root / (new + cur[len(old):])
 
-    def _do_move(self, old, new):
-        """Move one file or folder to the exact path `new` (parents are created). Nothing is overwritten."""
+    def _do_move(self, old, new, explicit=True):
+
         src = self.abs(old)
         if not old:
             raise LayoutError("the study folder itself cannot be moved")
@@ -150,11 +160,11 @@ class Layout:
             os.rename(src, dst)
         except OSError:
             shutil.move(str(src), str(dst))
-        self._after_move(old, new)
+        self._after_move(old, new, explicit=explicit)
         return created
 
     def move(self, rels, dst):
-        """Move files and folders into the folder `dst`. Returns {moved:[{from,to,dir}], skipped:[{rel,reason}], created:[...]}."""
+
         dst = self._norm(dst)
         dp = self.abs(dst, must_exist=False)
         if dp.exists() and not dp.is_dir():
@@ -168,7 +178,7 @@ class Layout:
             except LayoutError as e:
                 skipped.append({"rel": str(r), "reason": str(e)})
         items = sorted(good)
-        items = [r for r in items if not any(r.startswith(o + "/") for o in items if o != r)]   # a moved folder takes its contents along
+        items = [r for r in items if not any(r.startswith(o + "/") for o in items if o != r)]
         for rel in items:
             try:
                 src = self.abs(rel)
@@ -177,8 +187,10 @@ class Layout:
                     continue
                 new = f"{dst}/{src.name}" if dst else src.name
                 is_dir = src.is_dir()
+                destinations_before = self._destination_snapshot(rel)
                 created += self._do_move(rel, new)
-                moved.append({"from": rel, "to": new, "dir": is_dir})
+                moved.append({"from": rel, "to": new, "dir": is_dir,
+                              "destinations_before": destinations_before})
             except (LayoutError, OSError) as e:
                 skipped.append({"rel": rel, "reason": str(e)})
         return {"moved": moved, "skipped": skipped, "created": sorted(set(created))}
@@ -190,15 +202,91 @@ class Layout:
         if new == rel:
             return {"moved": [], "skipped": [], "created": []}
         src_is_dir = self.abs(rel).is_dir()
+        destinations_before = self._destination_snapshot(rel)
         created = self._do_move(rel, new)
-        return {"moved": [{"from": rel, "to": new, "dir": src_is_dir}], "skipped": [], "created": created}
+        return {"moved": [{"from": rel, "to": new, "dir": src_is_dir,
+                           "destinations_before": destinations_before}], "skipped": [], "created": created}
+
+    def move_plan(self, moves, explicit=False):
+        clean, sources, targets = [], set(), set()
+        for move in moves:
+            old, new = self._norm(move.get("from")), self._norm(move.get("to"))
+            if not old or not new:
+                raise LayoutError("a move needs a source and destination")
+            for part in new.split("/"):
+                clean_name(part)
+            if old in sources or new.casefold() in targets:
+                raise LayoutError("two moves use the same source or destination")
+            sources.add(old)
+            targets.add(new.casefold())
+            source = self.abs(old)
+            if self._is_protected(old):
+                raise LayoutError("this is a module folder that Moodle files are matched to")
+            if source.is_dir():
+                raise LayoutError("organization plans can only move files")
+            if source == self.abs(new, must_exist=False):
+                continue
+            destination = self.abs(new, must_exist=False)
+            if (destination.exists() or destination.is_symlink()) and not self._same(source, destination):
+                raise LayoutError(f"'{new}' already exists")
+            clean.append({"from": old, "to": new})
+        moved, created = [], []
+        try:
+            for item in clean:
+                created += self._move_exact(item["from"], item["to"], moved, explicit)
+        except (LayoutError, OSError) as error:
+            restored = self.undo(moved, created)
+            detail = f"organization stopped: {error}"
+            if restored["skipped"]:
+                detail += f"; rollback could not restore {len(restored['skipped'])} path(s)"
+            raise LayoutError(detail) from error
+        return {"moved": moved, "skipped": [], "created": sorted(set(created))}
+
+    @staticmethod
+    def _same(a, b):
+        try:
+            return a.exists() and b.exists() and os.path.samefile(a, b)
+        except OSError:
+            return False
+
+    def _move_exact(self, old, new, moved, explicit=False):
+        steps = [(old, new)]
+        if self._same(self.abs(old), self.abs(new, must_exist=False)):
+            parent, name = old.rsplit("/", 1) if "/" in old else ("", old)
+            temp = f"{parent}/{name}~renaming" if parent else f"{name}~renaming"
+            steps = [(old, temp), (temp, new)]
+        created = []
+        for a, b in steps:
+            before = self._destination_snapshot(a)
+            is_dir = self.abs(a).is_dir()
+            created += self._do_move(a, b, explicit=explicit)
+            moved.append({"from": a, "to": b, "dir": is_dir, "destinations_before": before})
+        return created
+
+    def rename_dirs(self, renames):
+        moved, created = [], []
+        try:
+            for item in renames:
+                old, new = self._norm(item["from"]), self._norm(item["to"])
+                clean_name(new.rsplit("/", 1)[-1])
+                if not self.abs(old).is_dir() or self._is_protected(old):
+                    raise LayoutError(f"'{old}' cannot be renamed")
+                target = self.abs(new, must_exist=False)
+                if (target.exists() or target.is_symlink()) and not self._same(self.abs(old), target):
+                    raise LayoutError(f"'{new}' already exists")
+                created += self._move_exact(old, new, moved)
+        except (LayoutError, OSError) as error:
+            self.undo(moved, created)
+            raise LayoutError(f"renaming folders stopped: {error}") from error
+        return {"moved": moved, "created": created}
 
     def undo(self, moved, created=()):
-        """Put things back exactly where they were; then remove the folders that the action had created (only if empty)."""
+
         restored, skipped = [], []
         for m in reversed(list(moved)):
             try:
-                self._do_move(self._norm(m["to"]), self._norm(m["from"]))
+                self._do_move(self._norm(m["to"]), self._norm(m["from"]), explicit=False)
+                self._restore_destinations(m.get("destinations_before", {}))
                 restored.append(m["from"])
             except (LayoutError, OSError, KeyError) as e:
                 skipped.append({"rel": m.get("to", ""), "reason": str(e)})
@@ -209,7 +297,7 @@ class Layout:
                 pass
         return {"restored": restored, "skipped": skipped}
 
-    # ------------------------------------------------------------------ subdivide by week
+
     def _week_for(self, rec, name):
         if rec is not None:
             wk, why = week_for(rec.section_no, rec.sec_name, name, rec.moodle_name, lead=True)
@@ -257,7 +345,7 @@ class Layout:
                     moved.append({"from": f["rel"], "to": f"{trel}/{f['name']}", "dir": False})
                 except (LayoutError, OSError) as e:
                     skipped.append({"rel": f["rel"], "reason": str(e)})
-        # files Moodle will still give you for these weeks go to the same week folders
+
         with self.x.conn:
             for r in self.x.files.all():
                 wk = week_for(r.section_no, r.sec_name, r.filename, r.moodle_name, lead=True)[0]
@@ -266,9 +354,9 @@ class Layout:
                     self.retarget([r.key], t)
         return {"plan": plan, "moved": moved, "skipped": skipped, "created": sorted(set(created))}
 
-    # ------------------------------------------------------------------ where Moodle files go
+
     def retarget(self, keys, dir_rel):
-        """Choose the folder a not-yet-downloaded Moodle file will be saved in. Survives later syncs."""
+
         dst = self._norm(dir_rel)
         for part in (dst.split("/") if dst else []):
             clean_name(part)
@@ -292,7 +380,7 @@ class Layout:
         return n
 
     def allocation(self):
-        """Every Moodle file with where it is (or will be) and what state it is in, for the Files page."""
+
         x, root = self.x, self.root
         courses = {c["id"]: c for c in x.courses.tracked()}
         targets, reviewed = x.targets.all(), x.reviewed.refs("file")

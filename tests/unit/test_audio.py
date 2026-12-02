@@ -1,5 +1,4 @@
-"""Audio guides (docs/ARCHITECTURE.md, "The AI layer"): chunking and joining, the engines and their order, the script and speech jobs
-(cancel, resume, manifest protection), the time estimate, and the endpoints. A mock TTS server and a fake model: no network."""
+
 import io
 import json
 import sys
@@ -27,17 +26,17 @@ def test_design_engine_sends_a_voice_description(mock):
     e = tts.DesignEngine(mock.base, fmt="wav", presets={"calm": "A quiet, slow voice."})
     assert tts.wav_seconds(e.speak("x" * 200, "calm", 1.0)) == pytest.approx(10.0, abs=0.01)
     assert mock.requests[0] == {"model": tts.DESIGN_MODEL, "input": "x" * 200, "response_format": "wav", "speed": 1.0, "instruct": "A quiet, slow voice."}
-    e.speak("hi", "A deep, gravelly storyteller.")                                          # free text is the description itself
+    e.speak("hi", "A deep, gravelly storyteller.")
     assert mock.requests[1]["instruct"] == "A deep, gravelly storyteller."
-    e.speak("hi", "af_heart")                                                               # the app's default Kokoro voice: the first preset
+    e.speak("hi", "af_heart")
     assert mock.requests[2]["instruct"] == tts.DESIGN_PRESETS["narrator"]
     assert e.voices() == ["narrator", "lecturer", "bright", "calm"] and e.where == "stays on this computer"
     seeded = tts.DesignEngine(mock.base, fmt="wav", field="voice_description", seed=7)
     seeded.speak("hi", "narrator")
     assert mock.requests[3]["voice_description"] == tts.DESIGN_PRESETS["narrator"] and mock.requests[3]["seed"] == 7 and "instruct" not in mock.requests[3]
-    assert e.key != tts.DesignEngine(mock.base, fmt="wav", presets={"calm": "Changed."}).key   # a new description is new audio
+    assert e.key != tts.DesignEngine(mock.base, fmt="wav", presets={"calm": "Changed."}).key
     mp3 = tts.DesignEngine(mock.base, fmt="mp3")
-    mp3._open = lambda req, timeout: tone(0.1)                                              # a server that ignores response_format and sends WAV
+    mp3._open = lambda req, timeout: tone(0.1)
     with pytest.raises(tts.TTSError, match="answered with WAV audio but Audio file is MP3"):
         mp3.speak("hi", "narrator")
     with pytest.raises(tts.TTSError, match="No voice-design server address"):
@@ -51,7 +50,7 @@ def test_make_engine_design_is_chosen_only_by_provider(mock):
     assert tts.make_engine({"provider": "design"}, env={"TTS_DESIGN_URL": mock.base}).base_url == mock.base
     with pytest.raises(tts.TTSError, match="No voice-design server address"):
         tts.make_engine({"provider": "design"}, env={})
-    assert not isinstance(tts.make_engine({"base_url": mock.base, "design_url": mock.base}, env={}), tts.DesignEngine)   # auto ignores it
+    assert not isinstance(tts.make_engine({"base_url": mock.base, "design_url": mock.base}, env={}), tts.DesignEngine)
     assert any("voice-design server" in line for line in tts.diagnose(cfg, env={}))
 
 
@@ -75,7 +74,7 @@ def mock():
 
 @pytest.fixture
 def env(web, mock):  # noqa: F811
-    """The web fixture with a note to speak, a fake model for `audio_script` and the mock voice server configured."""
+
     web.mock_tts, web.llm = mock, FakeLLM()
     web.ctx.settings.tts = {"provider": "container", "base_url": mock.base, "format": "wav"}
     web.app.ai.provider = lambda task=None, cached=True: web.llm
@@ -100,13 +99,13 @@ def write_script(env, text="First paragraph here.\n\nSecond paragraph here.\n\nT
     return f
 
 
-# ---------------------------------------------------------------- pieces
+
 def test_chunks_follow_paragraphs_and_never_exceed_the_limit():
     text = "# Title\n\nShort one.\n\n" + ("A long sentence about nothing. " * 120) + "\n\n- a bullet\n"
     pieces = tts.chunk_script(text, 1500)
-    assert pieces[0] == "Title" and pieces[1] == "Short one." and pieces[-1] == "a bullet"      # markers are not spoken
+    assert pieces[0] == "Title" and pieces[1] == "Short one." and pieces[-1] == "a bullet"
     assert all(0 < len(p) <= 1500 for p in pieces) and len(pieces) >= 4
-    assert all(p.endswith(".") for p in pieces[2:-1])                                          # cut at sentence ends
+    assert all(p.endswith(".") for p in pieces[2:-1])
     assert tts.chunk_script("x" * 4000, 1500) and all(len(p) <= 1500 for p in tts.chunk_script("x" * 4000, 1500))
 
 
@@ -116,7 +115,7 @@ def test_join_wav_and_mp3():
         assert abs(w.getnframes() / w.getframerate() - 1.5) < 0.01
     tag = b"ID3\x04\x00\x00\x00\x00\x00\x05" + b"xxxxx"
     mp3 = tts.join([tag + b"\xff\xfbAAA", tag + b"\xff\xfbBBB"], "mp3")
-    assert mp3 == tag + b"\xff\xfbAAA" + b"\xff\xfbBBB"                                        # the second tag is dropped
+    assert mp3 == tag + b"\xff\xfbAAA" + b"\xff\xfbBBB"
     with pytest.raises(tts.TTSError):
         tts.join([tone(1.0), tone(1.0, rate=16000)], "wav")
 
@@ -127,15 +126,15 @@ def test_voices_are_grouped_by_language_and_accent():
                                                                    ("French", "French", ["ff_siwis"])]
 
 
-# ---------------------------------------------------------------- engines
+
 def test_container_engine_speaks_lists_voices_and_knows_where_text_goes(mock):
     e = tts.ContainerEngine(mock.base, "kokoro", "wav")
     assert tts.wav_seconds(e.speak("x" * 200, "bf_emma", 1.0)) == pytest.approx(10.0, abs=0.01)
     assert mock.requests[0] == {"model": "kokoro", "input": "x" * 200, "voice": "bf_emma", "response_format": "wav", "speed": 1.0}
     assert "af_heart" in e.voices() and e.where == "stays on this computer"
-    assert tts.ContainerEngine("http://kokoro:8880/v1").remote is False                    # a compose service name
+    assert tts.ContainerEngine("http://kokoro:8880/v1").remote is False
     assert tts.ContainerEngine("http://voice.example.com/v1").where == "sent to voice.example.com"
-    assert tts.ContainerEngine("http://voice.example.com/v1", local=True).remote is False   # tts.local says so
+    assert tts.ContainerEngine("http://voice.example.com/v1", local=True).remote is False
     mock.fail_on = {len(mock.requests) + 2}
     e.speak("one", "af_heart")
     with pytest.raises(tts.TTSError, match="HTTP 500"):
@@ -143,7 +142,7 @@ def test_container_engine_speaks_lists_voices_and_knows_where_text_goes(mock):
 
 
 def _fake_kokoro(monkeypatch, with_numpy_audio=True):
-    """Stand-ins for the `[audio]` extra: `kokoro.KPipeline` and `soundfile.write`."""
+
     import numpy as np
     k, sf = types.ModuleType("kokoro"), types.ModuleType("soundfile")
     k.__spec__, sf.__spec__ = importlib.machinery.ModuleSpec("kokoro", None), importlib.machinery.ModuleSpec("soundfile", None)
@@ -167,37 +166,37 @@ def _fake_kokoro(monkeypatch, with_numpy_audio=True):
 
 def test_auto_tries_the_container_then_in_process_then_says_not_set_up(mock, monkeypatch):
     cfg = {"base_url": mock.base, "format": "wav"}
-    assert isinstance(tts.make_engine(cfg, env={}), tts.ContainerEngine)                   # 1. the container answers
-    assert tts.make_engine({}, env={"TTS_BASE_URL": mock.base}).base_url == mock.base        # ...also from $TTS_BASE_URL
+    assert isinstance(tts.make_engine(cfg, env={}), tts.ContainerEngine)
+    assert tts.make_engine({}, env={"TTS_BASE_URL": mock.base}).base_url == mock.base
     mock.down = True
-    monkeypatch.setitem(sys.modules, "kokoro", None)                                        # not installed
+    monkeypatch.setitem(sys.modules, "kokoro", None)
     with pytest.raises(tts.TTSError, match=r"Voice: not set up.*nothing answers.*\[audio\]"):
         tts.make_engine(cfg, env={})
     pytest.importorskip("numpy")
     _fake_kokoro(monkeypatch)
-    e = tts.make_engine(cfg, env={})                                                        # 2. the container is down: in-process
+    e = tts.make_engine(cfg, env={})
     assert isinstance(e, tts.InProcessEngine) and e.fmt == "wav" and e.remote is False
     assert tts.wav_seconds(e.speak("hello", "af_heart", 1.0)) == pytest.approx(0.2, abs=0.01)
     assert e.voices() == tts.BUNDLED_VOICES and "af_heart" in e.voices()
     assert isinstance(tts.make_engine({"provider": "inprocess"}, env={}), tts.InProcessEngine)
     with pytest.raises(tts.TTSError):
-        tts.make_engine({"provider": "container"}, env={})                                  # explicit container, no address
+        tts.make_engine({"provider": "container"}, env={})
     with pytest.raises(tts.TTSError, match="Unknown voice provider"):
         tts.make_engine({"provider": "nope"}, env={})
 
 
-# ---------------------------------------------------------------- step 1: the script
+
 def test_script_is_written_section_by_section_with_the_maths_rule_and_no_merge(env):
-    env.ctx.settings.tts["part_chars"] = 70                                               # the source is cut into several requests
+    env.ctx.settings.tts["part_chars"] = 70
     env.ctx.settings.tts["lang"] = "fr"
     env.audio.script_job(env.note_rel, minutes=3)()
     calls = env.llm.calls
-    assert len(calls) >= 3 and not any("Merge" in c for c in calls)                         # section by section, then nothing else
+    assert len(calls) >= 3 and not any("Merge" in c for c in calls)
     assert all("ten to the minus three" in c and "never output LaTeX" in c.lower() or "Never output LaTeX" in c for c in calls)
-    assert all("French" in c for c in calls)                                                 # the prompt follows the chosen language
+    assert all("French" in c for c in calls)
     assert "Begin with one sentence" in calls[0] and "short recap" not in calls[0]
     assert "short recap" in calls[-1] and all("do not conclude" in c for c in calls[:-1])
-    assert "(part 1 of" in calls[0] and "$E = mc^2$" in "".join(calls)                       # each part carries its own piece of the source
+    assert "(part 1 of" in calls[0] and "$E = mc^2$" in "".join(calls)
     f = env.ctx.root / env.script_rel
     text = f.read_text()
     assert text.startswith("---\n") and f"source: {env.note_rel}" in text and "model: fake-1" in text and "minutes: 3" in text
@@ -210,24 +209,24 @@ def test_script_is_written_section_by_section_with_the_maths_rule_and_no_merge(e
 def test_script_is_protected_like_a_note(env):
     env.audio.script_job(env.note_rel)()
     n = len(env.llm.calls)
-    env.audio.script_job(env.note_rel)()                                                    # unchanged source: up to date, nothing asked
+    env.audio.script_job(env.note_rel)()
     assert len(env.llm.calls) == n
     f = env.ctx.root / env.script_rel
     f.write_text(f.read_text() + "\nMy own addition.\n")
     with pytest.raises(ValueError, match="edited by you"):
         env.audio.script_job(env.note_rel)
-    env.audio.script_job(env.note_rel, force=True)()                                         # Rewrite: the old script is kept as .bak
+    env.audio.script_job(env.note_rel, force=True)()
     assert "My own addition." in f.with_name(f.name + ".bak").read_text() and "My own addition." not in f.read_text()
-    (env.ctx.root / env.note_rel).write_text(SOURCE + "\n## More\nNew material.\n")        # a changed source makes it out of date, not kept
+    (env.ctx.root / env.note_rel).write_text(SOURCE + "\n## More\nNew material.\n")
     before = len(env.llm.calls)
     env.audio.script_job(env.note_rel)()
     assert len(env.llm.calls) > before
 
 
-# ---------------------------------------------------------------- step 2: the speech
+
 def test_speech_pieces_are_joined_with_progress_and_a_measured_speed(env, monkeypatch):
     write_script(env)
-    monkeypatch.setattr(audio_service.tts, "timed", lambda fn, *a: (fn(*a), 0.5))          # a fixed engine: 0.5 s per piece
+    monkeypatch.setattr(audio_service.tts, "timed", lambda fn, *a: (fn(*a), 0.5))
     env.audio.speak_job(env.script_rel)()
     out = env.ctx.root / f"{env.module}/Notes/Audio/Week 03.wav"
     assert len(env.mock_tts.requests) == 3 and {r["voice"] for r in env.mock_tts.requests} == {"af_heart"}
@@ -237,15 +236,15 @@ def test_speech_pieces_are_joined_with_progress_and_a_measured_speed(env, monkey
     assert "of audio" in env.details[0] and "left" in env.details[0] and "left" not in env.details[-1]
     m = env.ctx.notes_manifest.get(f"{env.module}/Notes/Audio/Week 03.wav")
     assert m and m["version"] == audio_service.SPEECH_VERSION
-    assert not list((env.ctx.settings.home / "cache" / "tts").glob("*"))                      # pieces are only kept for resuming
-    env.audio.speak_job(env.script_rel)()                                                    # nothing changed: nothing spoken again
+    assert not list((env.ctx.settings.home / "cache" / "tts").glob("*"))
+    env.audio.speak_job(env.script_rel)()
     assert len(env.mock_tts.requests) == 3
 
 
 def test_mp3_is_the_container_default(env):
     env.ctx.settings.tts.pop("format")
     write_script(env)
-    env.audio.speak_job(env.note_rel)()                                                      # the note itself names its script
+    env.audio.speak_job(env.note_rel)()
     out = env.ctx.root / f"{env.module}/Notes/Audio/Week 03.mp3"
     data = out.read_bytes()
     assert data.startswith(b"ID3") and data.count(b"ID3") == 1 and data.count(b"\xff\xfb\x90\x00") == 3
@@ -257,11 +256,11 @@ def test_cancel_between_pieces_then_resume_skips_what_is_done(env):
     env.ctx.check = lambda: (asked.append(1), (_ for _ in ()).throw(Cancelled()) if len(asked) == 3 else None)[0]
     with pytest.raises(Cancelled):
         env.audio.speak_job(env.script_rel)()
-    assert len(env.mock_tts.requests) == 2                                                   # pieces 1 and 2 were spoken before the stop
+    assert len(env.mock_tts.requests) == 2
     assert not (env.ctx.root / f"{env.module}/Notes/Audio/Week 03.wav").exists()
     env.ctx.check = lambda: None
     env.audio.speak_job(env.script_rel)()
-    assert len(env.mock_tts.requests) == 3                                                   # only the missing piece was asked for
+    assert len(env.mock_tts.requests) == 3
     assert (env.ctx.root / f"{env.module}/Notes/Audio/Week 03.wav").is_file()
 
 
@@ -296,23 +295,23 @@ def test_an_edited_script_is_spoken_as_edited(env):
     assert [r["input"] for r in env.mock_tts.requests] == ["Only this sentence."]
 
 
-# ---------------------------------------------------------------- the estimate
+
 def test_estimate_text_and_the_measured_speed_factor(env, monkeypatch):
-    write_script(env, "word " * 400 + "\n")                                                  # 2,000 characters: about 2 minutes of audio
+    write_script(env, "word " * 400 + "\n")
     p = env.audio.plan(env.note_rel)
     assert "~2 min of audio" in p["speech"]["text"] and "(estimate improves after the first piece)" in p["speech"]["text"]
     assert p["speech"]["measured"] is False
-    monkeypatch.setattr(audio_service.tts, "timed", lambda fn, *a: (fn(*a), 4.0))          # the sentence takes 4 s to make
-    c = env.audio.check()                                                                    # Test voice: 1 sample sentence, 2.9 s long at 100 chars/s
+    monkeypatch.setattr(audio_service.tts, "timed", lambda fn, *a: (fn(*a), 4.0))
+    c = env.audio.check()
     assert c["measured"] is True and c["factor"] == pytest.approx(4.0 / c["audio_seconds"], rel=0.02)
     p = env.audio.plan(env.note_rel)
     assert p["speech"]["measured"] is True and "estimate improves" not in p["speech"]["text"]
     assert "ready in about" in p["speech"]["text"] and p["speech"]["gen_s"] == pytest.approx(p["speech"]["audio_s"] * c["factor"], rel=0.01)
     first = c["factor"]
     monkeypatch.setattr(audio_service.tts, "timed", lambda fn, *a: (fn(*a), 2.0))
-    again = env.audio.check()                                                                # a running average of both measurements
+    again = env.audio.check()
     assert again["factor"] == pytest.approx((first + 2.0 / again["audio_seconds"]) / 2, rel=0.02)
-    assert env.audio.check(preview=True)["audio"]                                            # the preview comes back as audio, nothing is saved
+    assert env.audio.check(preview=True)["audio"]
     assert not list((env.ctx.root / env.module / "Notes" / "Audio").glob("*.wav"))
 
 
@@ -322,16 +321,16 @@ def test_plan_names_the_model_and_the_engine_and_survives_a_missing_voice(env):
     assert p["speech"]["target"]["where"] == "stays on this computer" and p["speech"]["target"]["voice"] == "af_heart" and p["script_rel"] == env.script_rel
     env.ctx.settings.tts = {"provider": "container", "base_url": ""}
     p = env.audio.plan(env.note_rel)
-    assert p["speech"]["ok"] is False and "voice server" in p["speech"]["error"] and p["script"]["runs"]          # the script step can still be planned
+    assert p["speech"]["ok"] is False and "voice server" in p["speech"]["error"] and p["script"]["runs"]
 
 
-# ---------------------------------------------------------------- the pages
+
 def test_endpoints_follow_the_page_rules_and_run_as_jobs(env):
     paths = ["/api/ai/audio/script", "/api/ai/audio/speak", "/api/ai/tts/check"]
     assert all(p in server.Handler.LLM_PATHS for p in paths)
     for p in paths:
         assert req(env, p, {"rel": env.note_rel}, page="files")[0] == 403
-    assert req(env, "/api/ai/audio/script", {"rel": env.note_rel}, page="settings")[0] == 403              # Settings may only test the voice
+    assert req(env, "/api/ai/audio/script", {"rel": env.note_rel}, page="settings")[0] == 403
     assert req(env, "/api/ai/tts/check", {}, page="study")[0] == 403
     assert req(env, "/api/ai/tts/check", {}, page="settings")[0] == 200
     s, plan = req(env, "/api/ai/audio/plan", {"rel": env.note_rel}, page="study")
@@ -377,5 +376,5 @@ def test_voice_settings_are_validated_and_the_voice_shows_in_connections(env):
     voice = next(i for i in req(env, "/api/connections")[1]["items"] if i["id"] == "voice")
     assert voice["state"] == "warn" and voice["summary"] == "Not reachable"
     env.ctx.settings.tts = {"provider": "auto"}
-    assert next(i for i in req(env, "/api/connections")[1]["items"] if i["id"] == "voice")["state"] == "off"      # nothing set up: optional
-    assert any(f["key"] == "tts.speed" and f["group"] == "Voice" for f in config.editable(env.ctx.settings)["fields"])
+    assert next(i for i in req(env, "/api/connections")[1]["items"] if i["id"] == "voice")["state"] == "off"
+    assert any(f["key"] == "tts.speed" and f["group"] == "AI and audio" for f in config.editable(env.ctx.settings)["fields"])

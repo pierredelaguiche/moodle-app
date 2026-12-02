@@ -1,5 +1,6 @@
-"""HTTP-level tests: the security rules of the local server (carried over from the first version) and the main flows."""
+
 import json
+import shlex
 import threading
 import time
 import urllib.error
@@ -11,9 +12,26 @@ import pytest
 from helpers import PDF, close_env, make_env
 from moodle_app.host.bridge import HostBridge
 from moodle_app.services.sync import run_sync
+from moodle_app.web.app import App
 from moodle_app.web import server
 
 NOW, DAY = 1_800_000_000, 86400
+
+
+def test_external_editor_opens_supported_files_and_rejects_others(tmp_path):
+    class OpenApp(App):
+        @property
+        def editor(self):
+            return type("Resolver", (), {"resolve": lambda _, rel: tmp_path / rel})()
+
+    opened = []
+    app = OpenApp.__new__(OpenApp)
+    app.bridge = type("Bridge", (), {"open": lambda _, path: opened.append(path)})()
+    app.open_external("file.PDF")
+    assert opened == [tmp_path / "file.PDF"]
+    with pytest.raises(ValueError, match="not opened from here"):
+        app.open_external("notes.tex")
+    assert opened == [tmp_path / "file.PDF"]
 
 
 @pytest.fixture
@@ -141,7 +159,7 @@ def test_delete_refuses_traversal_directories_and_symlinks(web):
 
 
 def test_text_extraction_has_no_endpoint_of_its_own(web):
-    """PDF text is an internal step of notes: nothing on the page can ask for it, and nothing writes it into the study folder."""
+
     for path in ("/api/read", "/api/ai/read", "/api/ai/folders", "/api/pdf/text"):
         assert req(web, path, {"rel": "CSCI.999 Test Module", "rels": [], "module": "CSCI.999 Test Module"}, page="ai")[0] == 404, path
     assert "read_ready" not in req(web, "/api/tree")[1]
@@ -153,8 +171,27 @@ def test_deadlines_endpoint_and_flags(web):
     assert item["course"] == "CSCI.999" and item["status"] == "open" and not item["overdue"]
     assert req(web, "/api/deadline", {"id": item["id"], "done": True})[0] == 200
     assert req(web, "/api/deadline", {"id": "nope", "done": True})[0] == 400
-    assert req(web, "/api/deadline", {"id": item["id"], "evil": 1})[1] == {"ok": True}          # unknown flags are ignored
+    assert req(web, "/api/deadline", {"id": item["id"], "evil": 1})[1] == {"ok": True}
     assert [i for i in req(web, "/api/deadlines")[1]["items"] if i["title"] == "CW1"][0]["done"] is True
+
+
+def test_overdue_deadline_counted_on_dashboard_and_badge_is_listed_and_clears_when_done(web, monkeypatch):
+    (item,) = [i for i in req(web, "/api/deadlines")[1]["items"] if i["title"] == "CW1"]
+    monkeypatch.setattr(web.ctx, "ts", lambda: item["due_ts"] + 10 * 86400)
+    listed = [i for i in req(web, "/api/deadlines")[1]["items"] if i["title"] == "CW1"]
+    assert listed and listed[0]["overdue"] is True
+    assert req(web, "/api/badges")[1]["overdue"] == 1
+    assert [d["title"] for d in req(web, "/api/digest")[1]["overdue"]] == ["CW1"]
+    assert req(web, "/api/deadline", {"id": item["id"], "done": True})[0] == 200
+    assert req(web, "/api/badges")[1]["overdue"] == 0 and req(web, "/api/digest")[1]["overdue"] == []
+
+
+def test_done_deadline_is_not_overdue_after_its_due_date(web, monkeypatch):
+    (item,) = [i for i in req(web, "/api/deadlines")[1]["items"] if i["title"] == "CW1"]
+    monkeypatch.setattr(web.ctx, "ts", lambda: item["due_ts"] + 86400)
+    assert [i for i in req(web, "/api/deadlines")[1]["items"] if i["title"] == "CW1"][0]["overdue"] is True
+    assert req(web, "/api/deadline", {"id": item["id"], "done": True})[0] == 200
+    assert [i for i in req(web, "/api/deadlines")[1]["items"] if i["title"] == "CW1"][0]["overdue"] is False
 
 
 def test_announcements_are_served_as_plain_text_only(web):
@@ -177,7 +214,7 @@ def test_calendar_feed_needs_its_own_key_and_host_check(web):
     s, body = req(web, link["path"], token=False)
     assert s == 200 and b"BEGIN:VCALENDAR" in body and b"CW1" in body
     assert req(web, link["path"], token=False, host="evil.example")[0] == 403
-    assert req(web, "/api/ics-link")[1] == link                                  # key is stable
+    assert req(web, "/api/ics-link")[1] == link
 
 
 def test_refresh_job_reports_failure_when_token_is_bad(web):
@@ -187,7 +224,7 @@ def test_refresh_job_reports_failure_when_token_is_bad(web):
     wait_job(web)
     s, t = req(web, "/api/tree")
     assert "invalidtoken" in t["scan_error"]
-    assert t["totals"]["new"] == 2                                              # last known state is still shown
+    assert t["totals"]["new"] == 2
 
 
 def test_quit_stops_the_server(web):
@@ -197,7 +234,7 @@ def test_quit_stops_the_server(web):
         req(web, "/api/tree")
 
 
-# ------------------------------------------------------------------ pages added later: digest, tracker, calendar, editor
+
 NEW_GET = ["/api/badges", "/api/digest", "/api/tracker", f"/api/calendar?from={NOW}&to={NOW + 30 * DAY}", "/api/file?rel=x.md", "/api/raw?rel=x.pdf"]
 
 
@@ -264,7 +301,7 @@ def test_editor_endpoints_open_save_conflict_new_and_escape(web):
     rel = r["rel"]
     s, saved = req(web, "/api/file/save", {"rel": rel, "text": "two\n", "sha": r["sha"], "eol": r["eol"]})
     assert s == 200 and (f / "w.md").read_text() == "two\n"
-    s, bad = req(web, "/api/file/save", {"rel": rel, "text": "three\n", "sha": r["sha"]})                  # stale hash
+    s, bad = req(web, "/api/file/save", {"rel": rel, "text": "three\n", "sha": r["sha"]})
     assert s == 409 and bad["conflict"] and (f / "w.md").read_text() == "two\n"
     assert req(web, "/api/file/save", {"rel": rel, "text": "three\n", "sha": r["sha"], "force": True})[0] == 200
     s, n = req(web, "/api/file/new", {"rel": "CSCI.999 Test Module/Notes/new.md", "text": "# n\n"})
@@ -296,7 +333,7 @@ def test_announcements_can_be_marked_read_and_unread(web):
     assert req(web, "/api/digest")[1]["text"].startswith("Digest, ")
 
 
-# ------------------------------------------------------------------ organise (folders, moves, allocation, PDF text)
+
 FOLDER = "CSCI.999 Test Module"
 
 
@@ -316,7 +353,7 @@ def test_alloc_lists_moodle_files_with_state(web):
 
 def test_mkdir_move_rename_undo_over_http(web):
     assert req(web, "/api/fs/mkdir", {"rel": f"{FOLDER}/Research"})[0] == 200
-    assert req(web, "/api/fs/mkdir", {"rel": f"{FOLDER}/Research"})[0] == 400                 # already there
+    assert req(web, "/api/fs/mkdir", {"rel": f"{FOLDER}/Research"})[0] == 400
     (web.folder / "n.txt").write_text("n")
     code, out = req(web, "/api/fs/move", {"rels": [f"{FOLDER}/n.txt"], "dir": f"{FOLDER}/Research"})
     assert code == 200 and out["moved"][0]["to"] == f"{FOLDER}/Research/n.txt" and (web.folder / "Research" / "n.txt").exists()
@@ -378,10 +415,10 @@ def test_preview_shows_a_moodle_file_without_saving_anything(web):
     assert code == 200 and data.startswith(b"%PDF")
     code, txt = req(web, "/api/preview?key=" + urllib.parse.quote(tkey))
     assert code == 200 and txt == b"plain notes\n"
-    assert sorted(p.name for p in web.root.rglob("*")) == before                         # nothing landed in your folders
-    assert not list((web.home / "tmp" / "preview").glob("*"))                            # and the temporary copy is already gone
+    assert sorted(p.name for p in web.root.rglob("*")) == before
+    assert not list((web.home / "tmp" / "preview").glob("*"))
     _, a2 = req(web, "/api/alloc")
-    assert {f["name"]: f["status"] for f in a2["files"]}["Workshop 1.pdf"] == "new"       # still just "new"
+    assert {f["name"]: f["status"] for f in a2["files"]}["Workshop 1.pdf"] == "new"
     assert req(web, "/api/preview?key=nope")[0] == 400
     web.mock.add_file(7, 2, 201, "pic.xyz", b"data")
     web.app.refresh()
@@ -414,7 +451,7 @@ def test_page_answers_while_the_first_check_is_still_running(web, monkeypatch):
         s, _ = req(web, "/api/tree")
         assert s == 200
         time.sleep(0.1)
-    assert all(x[0] == 200 and x[2] < 0.35 for x in seen), seen       # reads are not held up by a request in flight
+    assert all(x[0] == 200 and x[2] < 0.35 for x in seen), seen
     assert any(x[1] for x in seen)
     deadline = time.time() + 30
     while time.time() < deadline:
@@ -448,14 +485,14 @@ def test_create_notes_for_picked_file_plans_then_runs(web, tmp_path):
     rel = src.relative_to(web.ctx.root).as_posix()
     s, plan = req(web, "/api/ai/plan", {"module": mod.name, "rels": [rel]}, page="ai")
     assert s == 200 and plan["runnable"] == 1 and "claude command" in plan["to"]
-    assert not (mod / "Notes").exists()                                       # planning writes nothing
+    assert not (mod / "Notes").exists()
     s, _ = req(web, "/api/ai/notes", {"module": mod.name, "rels": [rel]}, page="ai")
     assert s == 200
     j = wait_job(web)
     assert (mod / "Notes" / "Lectures" / "Week 01.md").exists(), str(req(web, '/api/job?since=0')[1])
-    assert "body" in (mod / "Notes" / "Lectures" / "Week 01.md").read_text()                # a lecture numbered 01: week 1
+    assert "body" in (mod / "Notes" / "Lectures" / "Week 01.md").read_text()
     s, plan2 = req(web, "/api/ai/plan", {"module": mod.name, "rels": [rel]}, page="ai")
-    assert plan2["runnable"] == 0                                             # already written: nothing to redo
+    assert plan2["runnable"] == 0
     assert req(web, "/api/ai/plan", {"module": mod.name, "rels": ["../x"]}, page="ai")[0] == 400
 
 
@@ -475,35 +512,35 @@ def test_notes_plan_stops_at_claude_plan_limit(web, tmp_path):
     src.parent.mkdir(parents=True, exist_ok=True)
     src.write_text("text " * 50)
     rel = src.relative_to(web.ctx.root).as_posix()
-    s, plan = req(web, "/api/ai/plan", {"module": mod.name, "rels": [rel]}, page="ai")                    # no limits known: asks Claude (probe), learns 93%
+    s, plan = req(web, "/api/ai/plan", {"module": mod.name, "rels": [rel]}, page="ai")
     assert "93%" in plan["limit_problem"] and plan["usage"]["five_hour"]["util"] == 0.93 and plan["usage"]["overage"] == "rejected"
     web.ctx.settings.llm["stop_at"] = 0.95
     s, plan = req(web, "/api/ai/plan", {"module": mod.name, "rels": [rel]}, page="ai")
-    assert plan["limit_problem"] is None                                    # your own threshold, applied to Claude's real numbers
+    assert plan["limit_problem"] is None
 
 
 def test_llm_endpoints_only_answer_to_the_ai_page(web):
     for path in sorted(server.Handler.LLM_PATHS):
         s, r = req(web, path, {"module": "x", "question": "q"})
         assert s == 403 and "AI page" in r["error"], path
-    assert req(web, "/api/ai/state", {}, page="ai")[0] == 200            # reading state calls no model
-    # and no other page's code even names an LLM endpoint, except the two that are meant to:
-    # the Study assistant (its one chat call) and Settings (the "Test connection" button, which sends no course text)
-    # each script says which page it is (X-Page) and may name only the paths that page may call
+    assert req(web, "/api/ai/state", {}, page="ai")[0] == 200
+
+
+
     page_of = {"ai.js": "ai", "editor.js": "study", "settings.js": "settings"}
     allowed = {f: {p for p, pages in server.Handler.LLM_ALLOW.items() if page in pages} for f, page in page_of.items()}
-    assert allowed == {"ai.js": set(server.Handler.LLM_PATHS) - {"/api/setup/claude-test"},     # that one is Settings' Test Claude Code button only
+    assert allowed == {"ai.js": set(server.Handler.LLM_PATHS) - {"/api/setup/claude-test"},
                        "editor.js": {"/api/ai/chat", "/api/ai/plan", "/api/ai/notes", "/api/ai/audio/script", "/api/ai/audio/speak"},
                        "settings.js": {"/api/ai/check", "/api/ai/tts/check", "/api/setup/claude-test"}}
     for f in server.STATIC.glob("*.js"):
         txt = f.read_text()
         named = {p for p in server.Handler.LLM_PATHS if p in txt}
         assert named <= allowed.get(f.name, set()), (f.name, named)
-    # and the server enforces the same table: every (path, page) pair outside it is refused before anything runs
+
     for path, pages in server.Handler.LLM_ALLOW.items():
         for page in {"ai", "study", "settings", "chat", "files"} - pages:
             assert req(web, path, {"module": "x", "question": "q", "messages": []}, page=page)[0] == 403, (path, page)
-    assert req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "x"}]}, page="settings")[0] == 403      # Settings may only test the connection
+    assert req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "x"}]}, page="settings")[0] == 403
 
 
 def test_ai_prompts_files_and_ask(web, tmp_path):
@@ -531,10 +568,10 @@ def test_ai_prompts_files_and_ask(web, tmp_path):
     sent = (tmp_path / "stdin.txt").read_text()
     assert "The answer is 42." in sent and "What is the answer?" in sent
     assert req(web, "/api/ai/ask", {"question": "", "rels": []}, page="ai")[0] == 400
-    # the Study assistant: conversation + attached files + text handed over by the page (a selection, unsaved edits)
+
     chat = {"messages": [{"role": "user", "text": "Summarise."}, {"role": "assistant", "text": "It is about 42."}, {"role": "user", "text": "Now tidy my notes."}],
             "rels": [f"{mod}/Lectures/x.txt"], "snippets": [{"label": "Selection from draft.md", "text": "my rough notes"}, {"label": "empty", "text": "  "}]}
-    assert req(web, "/api/ai/chat", chat)[0] == 403 and req(web, "/api/ai/chat", chat, page="files")[0] == 403      # only the two AI surfaces
+    assert req(web, "/api/ai/chat", chat)[0] == 403 and req(web, "/api/ai/chat", chat, page="files")[0] == 403
     s, r = req(web, "/api/ai/chat", chat, page="study")
     assert s == 200 and r["answer"] == "It says 42." and r["context"] == ["Selection from draft.md", "FILE: x.txt"]
     sent = (tmp_path / "stdin.txt").read_text()
@@ -551,7 +588,7 @@ def _free_port():
 
 
 def test_address_is_printed_even_when_the_first_check_is_slow(tmp_path, monkeypatch, capsys):
-    """The first check captures standard output for its log; the address must reach the terminal anyway."""
+
     env = make_env(tmp_path)
     monkeypatch.setattr(server.App, "refresh", lambda self, what=None: time.sleep(0.6))
     monkeypatch.setattr(server.ThreadingHTTPServer, "serve_forever", lambda self, *a, **k: time.sleep(0.2))
@@ -561,7 +598,7 @@ def test_address_is_printed_even_when_the_first_check_is_slow(tmp_path, monkeypa
         out = capsys.readouterr().out
         assert f"http://127.0.0.1:{port}/?t=" in out and "GUI running at" in out
     finally:
-        time.sleep(0.6)                                       # let the stub job finish before the database closes
+        time.sleep(0.6)
         close_env(env)
 
 
@@ -591,12 +628,12 @@ def test_connections_lists_every_connector_with_its_state(web):
     assert s == 200 and list(by) == ["moodle", "folder", "model", "voice", "calendar"]
     assert by["moodle"]["state"] == "ok" and by["moodle"]["summary"] == "Signed in" and any("1 course matched" in d for d in by["moodle"]["detail"])
     assert by["folder"]["state"] == "ok" and by["folder"]["detail"] == [str(web.root)]
-    assert by["model"]["state"] in ("ok", "off") and by["voice"]["state"] == "off"           # optional, and not set up here
+    assert by["model"]["state"] in ("ok", "off") and by["voice"]["state"] == "off"
     assert by["calendar"]["path"].startswith("/calendar.ics?k=")
-    assert not any("token" in k for i in r["items"] for k in i)                     # never the token itself
+    assert not any("token" in k for i in r["items"] for k in i)
     web.ctx.settings.dest_root = web.root / "gone"
     assert {i["id"]: i for i in req(web, "/api/connections")[1]["items"]}["folder"]["state"] == "todo"
-    assert req(web, "/api/ai/check", {}, page="files")[0] == 403                    # the test button is for Settings (and the AI pages) only
+    assert req(web, "/api/ai/check", {}, page="files")[0] == 403
     assert req(web, "/api/ai/plan", {"module": "x"}, page="settings")[0] == 403
 
 
@@ -604,7 +641,7 @@ FAKE_CLI = [__import__("sys").executable, str(__import__("pathlib").Path(__file_
 
 
 def test_a_model_per_task_over_http(web, tmp_path):
-    """Each task resolves to its own model; plans, answers and the Settings table say which one and where the text goes."""
+
     log = tmp_path / "cli.jsonl"
     body = json.dumps({"result": "from claude", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 9, "output_tokens": 4}})
     fake = tmp_path / "claude"
@@ -616,33 +653,33 @@ def test_a_model_per_task_over_http(web, tmp_path):
     t = st["targets"]
     assert set(t) == {"notes", "guide", "audio_script", "chat", "ask", "vision"}
     assert (t["notes"]["provider"], t["notes"]["model"], t["notes"]["local"], t["notes"]["where"]) == ("claude_cli", "haiku", False, "sent to Anthropic")
-    assert t["guide"]["model"] == "sonnet" and t["ask"] == {**t["notes"], "task": "ask"}                 # no entry: the default
+    assert t["guide"]["model"] == "sonnet" and t["ask"] == {**t["notes"], "task": "ask"}
     assert (t["chat"]["provider"], t["chat"]["model"], t["chat"]["local"], t["chat"]["where"]) == ("cli", "local-1", True, "stays on this computer")
-    assert req(web, "/api/ai/target", {"task": "chat"})[1] == t["chat"]                                  # reads config, calls no model: any page may ask
+    assert req(web, "/api/ai/target", {"task": "chat"})[1] == t["chat"]
     assert not log.exists()
-    # the Study assistant runs on the chat task, Ask on the default
+
     s, r = req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "hello"}]}, page="study")
     assert s == 200 and r["answer"] == "from the command" and r["target"]["where"] == "stays on this computer"
     (run,) = [json.loads(ln) for ln in log.read_text().splitlines()]
     assert run["args"] == ["local-1"] and run["stdin"].endswith("Student: hello")
     assert req(web, "/api/ai/ask", {"question": "q?", "rels": []}, page="ai")[1]["answer"] == "from claude"
-    # Test in Settings: one tiny call to that task's model
+
     s, r = req(web, "/api/ai/check", {"task": "chat"}, page="settings")
     assert s == 200 and r["target"]["model"] == "local-1" and len(log.read_text().splitlines()) == 2
     assert req(web, "/api/ai/check", {"task": "nope"}, page="settings")[0] == 400
     assert req(web, "/api/ai/check", {"task": "chat"}, page="files")[0] == 403
-    # a plan names every model it will use
+
     mod = next(d for d in web.ctx.root.iterdir() if d.is_dir())
     (mod / "Lectures").mkdir(exist_ok=True)
     (mod / "Lectures" / "01 Intro.txt").write_text("text " * 50)
     s, plan = req(web, "/api/ai/plan", {"module": mod.name, "what": "lectures"}, page="ai")
     assert [(x["task"], x["model"]) for x in plan["targets"]] == [("notes", "haiku")] and {j["task"] for j in plan["jobs"]} == {"notes"}
-    # a task whose model is not usable says so in its own row and does not break the others
+
     web.ctx.settings.llm["tasks"]["ask"] = {"provider": "cli", "command": ["no-such-program-xyz"]}
     rows = {r["task"]: r for r in next(i for i in req(web, "/api/connections")[1]["items"] if i["id"] == "model")["tasks"]}
     assert list(rows) == [None, "notes", "guide", "audio_script", "chat", "ask", "vision"]
     assert "was not found" in rows["ask"]["target"]["error"] and rows["chat"]["target"]["model"] == "local-1"
-    assert rows["chat"]["provider"] == "cli" and rows["chat"]["local"] is True and rows["chat"]["command"].endswith("fake_cli.py {model}")
+    assert rows["chat"]["provider"] == "cli" and rows["chat"]["local"] is True and shlex.split(rows["chat"]["command"])[-2:][0].endswith("fake_cli.py") and shlex.split(rows["chat"]["command"])[-1] == "{model}"
     assert rows["notes"]["provider"] == "" and rows[None]["provider"] == "claude_cli" and rows["guide"]["model"] == "sonnet"
     assert req(web, "/api/ai/ask", {"question": "q?", "rels": []}, page="ai")[0] == 400
 
@@ -654,24 +691,24 @@ def test_model_table_is_saved_and_checked_through_settings(web):
     table = {f["key"]: f for f in g["fields"] if f["table"]}
     assert {"llm.provider", "llm.model", "llm.tasks.chat.provider", "llm.tasks.audio_script.command", "llm.tasks.ask.local"} <= set(table)
     assert table["llm.tasks.chat.provider"]["options"][0] == ["", "Default"] and ["cli", "Any command"] in table["llm.provider"]["options"]
-    assert not any(f["group"] == "AI" and f["key"] in ("llm.provider", "llm.model") for f in g["fields"])           # one place: the table
+    assert not any(f["group"] == "AI" and f["key"] in ("llm.provider", "llm.model") for f in g["fields"])
     ok = {"llm.model": "sonnet", "llm.tasks.audio_script.provider": "openai_compat", "llm.tasks.audio_script.base_url": "http://localhost:11434/v1/",
           "llm.tasks.audio_script.model": "qwen3:14b", "llm.tasks.chat.provider": "cli", "llm.tasks.chat.command": 'opencode run -m "{model}" {prompt}',
           "llm.tasks.chat.model": "anthropic/claude-sonnet", "llm.tasks.chat.local": False}
     assert req(web, "/api/settings", {"changes": ok})[0] == 200
     raw = json.loads(s.config_path.read_text())["llm"]
-    assert raw == {"key_file": ".k", "stop_at": 0.7, "env": {"A": "1"}, "model": "sonnet",                              # keys the page does not know are kept
+    assert raw == {"key_file": ".k", "stop_at": 0.7, "env": {"A": "1"}, "model": "sonnet",
                    "tasks": {"audio_script": {"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "qwen3:14b"},
                              "chat": {"provider": "cli", "command": ["opencode", "run", "-m", "{model}", "{prompt}"], "model": "anthropic/claude-sonnet"}}}
-    assert s.llm == raw                                                                                                  # live, no restart
-    for bad in ({"llm.tasks.ask.provider": "openai_compat"},                                    # a server without an address
-                {"llm.tasks.ask.provider": "cli"},                                              # a command provider without a command
+    assert s.llm == raw
+    for bad in ({"llm.tasks.ask.provider": "openai_compat"},
+                {"llm.tasks.ask.provider": "cli"},
                 {"llm.tasks.ask.base_url": "ftp://x"}, {"llm.tasks.ask.provider": "gpt"}, {"llm.tasks.ask.command": 'bad "quote'},
                 {"llm.tasks.nope.provider": "cli"}):
         st, r = req(web, "/api/settings", {"changes": bad})
         assert st == 400, bad
-    assert json.loads(s.config_path.read_text())["llm"] == raw                                                          # nothing half-saved
-    # back to the default: the entry disappears, and so does `tasks` when it is empty
+    assert json.loads(s.config_path.read_text())["llm"] == raw
+
     back = {"llm.tasks.chat.provider": "", "llm.tasks.chat.command": "", "llm.tasks.chat.model": "",
             "llm.tasks.audio_script.provider": "", "llm.tasks.audio_script.base_url": "", "llm.tasks.audio_script.model": ""}
     assert req(web, "/api/settings", {"changes": back})[0] == 200
@@ -679,13 +716,13 @@ def test_model_table_is_saved_and_checked_through_settings(web):
 
 
 def test_notes_per_category_over_http(web, tmp_path):
-    """`group: term` plans and writes one note per category; the key is `kind|term`, and the Library tells guides from notes."""
+
     web.ctx.settings.llm = {"provider": "cli", "command": FAKE_CLI, "local": True, "env": {"FAKE_CLI_ANSWER": "# Notes\n\nbody"}}
     mod = next(d for d in web.ctx.root.iterdir() if d.is_dir())
     for wk in (1, 2):
         (mod / "Lectures" / f"Week {wk:02d}").mkdir(parents=True, exist_ok=True)
         (mod / "Lectures" / f"Week {wk:02d}" / f"{wk:02d} Topic.txt").write_text(f"topic {wk} " * 40)
-    assert req(web, "/api/ai/state", {}, page="ai")[1]["group"] == "week"                       # the default, from notes.group
+    assert req(web, "/api/ai/state", {}, page="ai")[1]["group"] == "week"
     body = {"module": mod.name, "what": "lectures", "group": "term"}
     s, plan = req(web, "/api/ai/plan", body, page="ai")
     (job,) = plan["jobs"]
@@ -698,8 +735,8 @@ def test_notes_per_category_over_http(web, tmp_path):
     assert s == 200
     wait_job(web)
     assert (mod / "Notes" / "Lectures" / "Lectures - all weeks.md").exists() and not (mod / "Notes" / "Lectures" / "Week 01.md").exists()
-    assert req(web, "/api/ai/plan", body, page="ai")[1]["runnable"] == 0                        # written: nothing to redo
-    # Settings can make it the default for the page and the `notes` command
+    assert req(web, "/api/ai/plan", body, page="ai")[1]["runnable"] == 0
+
     assert req(web, "/api/settings", {"changes": {"notes.group": "year"}})[0] == 400
     assert req(web, "/api/settings", {"changes": {"notes.group": "term"}})[0] == 200
     assert req(web, "/api/ai/state", {}, page="ai")[1]["group"] == "term"
@@ -711,7 +748,7 @@ def test_notes_per_category_over_http(web, tmp_path):
 
 
 def test_study_quick_menu_backend_week_and_module_notes(web, tmp_path):
-    """/api/ai/week gives the module, week and category of a file (no model); `modules` pins every note of a module."""
+
     mod = next(d for d in web.ctx.root.iterdir() if d.is_dir())
     (mod / "Lectures" / "Week 03").mkdir(parents=True)
     (mod / "Lectures" / "Week 03" / "Parsing.pdf").write_bytes(b"x")
@@ -737,7 +774,23 @@ def test_study_quick_menu_backend_week_and_module_notes(web, tmp_path):
     s, r = req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "Summarise"}], "modules": [mod.name]}, page="study")
     sent = (tmp_path / "stdin.txt").read_text()
     assert s == 200 and r["context"] == ["NOTE: Notes/Lectures/Week 03.md", "NOTE: Notes/own.md"] and "ALPHA" in sent and "BETA" in sent and "OLD" not in sent
-    web.ctx.settings.notes["max_input_tokens"] = 5                            # 20 characters for everything: cut, and said so
+    web.ctx.settings.notes["max_input_tokens"] = 5
     s, r = req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "Summarise"}], "modules": [mod.name]}, page="study")
     assert r["truncated"] is True and "BETA" not in (tmp_path / "stdin.txt").read_text()
     assert req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "x"}], "modules": ["../.."]}, page="study")[0] == 400
+
+
+def test_model_table_time_limit_thinking_and_answer_cap_round_trip(web):
+    s = web.ctx.settings
+    s.config_path.write_text(json.dumps({"dest_root": str(s.dest_root)}))
+    on = {"llm.tasks.notes.provider": "openai_compat", "llm.tasks.notes.base_url": "http://localhost:1234/v1", "llm.tasks.notes.model": "qwen3",
+          "llm.tasks.notes.timeout": 900, "llm.tasks.notes.thinking": "off", "llm.tasks.notes.cap_output": "on"}
+    assert req(web, "/api/settings", {"changes": on})[0] == 200
+    notes = json.loads(s.config_path.read_text())["llm"]["tasks"]["notes"]
+    assert notes["timeout"] == 900 and notes["thinking"] is False and notes["cap_output"] is True
+    row = next(r for r in web.app.model_rows() if r["task"] == "notes")
+    assert (row["timeout"], row["thinking"], row["cap_output"]) == (900, "off", "on")
+    assert req(web, "/api/settings", {"changes": {"llm.tasks.notes.timeout": 5}})[0] == 400
+    assert req(web, "/api/settings", {"changes": {"llm.tasks.notes.timeout": "", "llm.tasks.notes.thinking": "", "llm.tasks.notes.cap_output": ""}})[0] == 200
+    notes = json.loads(s.config_path.read_text())["llm"]["tasks"]["notes"]
+    assert not {"timeout", "thinking", "cap_output"} & set(notes)

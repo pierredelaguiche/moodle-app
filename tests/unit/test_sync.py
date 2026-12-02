@@ -1,4 +1,4 @@
-"""Deadlines, announcements, capability handling and run bookkeeping against the mock Moodle."""
+
 import pytest
 
 from helpers import PDF, close_env, make_env
@@ -82,7 +82,7 @@ def test_submission_status_graded_and_extension(env):
     assert r["status"] == "graded" and r["grade_text"] == "72.00 / 100.00" and s["deadlines"]["status"] == 1
     calls_before = sum(1 for f, _ in env.mock.calls if f == "mod_assign_get_submission_status")
     run_sync(env.ctx, what={"deadlines"})
-    assert sum(1 for f, _ in env.mock.calls if f == "mod_assign_get_submission_status") == calls_before   # graded: not asked again
+    assert sum(1 for f, _ in env.mock.calls if f == "mod_assign_get_submission_status") == calls_before
 
 
 def test_your_own_flags_survive_a_sync(env):
@@ -92,7 +92,7 @@ def test_your_own_flags_survive_a_sync(env):
     run_sync(env.ctx, what={"deadlines"})
     r = env.ctx.deadlines.get("7:301:assign")
     assert (r["hidden"], r["done"], r["note"]) == (1, 1, "started")
-    assert "7:301:assign" not in deadlines(env)               # hidden ones are left out of the feed
+    assert "7:301:assign" not in deadlines(env)
 
 
 def test_removed_deadline_is_marked_gone_but_only_if_the_fetch_worked(env):
@@ -100,7 +100,7 @@ def test_removed_deadline_is_marked_gone_but_only_if_the_fetch_worked(env):
     env.mock.quizzes = []
     s = run_sync(env.ctx, what={"deadlines"})
     assert s["deadlines"]["gone"] == 1 and env.ctx.deadlines.get("7:401:quiz_close")["gone"] == 1
-    # an API failure must not wipe deadlines
+
     env.mock.fail.add("mod_assign_get_assignments")
     s = run_sync(env.ctx, what={"deadlines"})
     assert env.ctx.deadlines.get("7:301:assign")["gone"] == 0 and any("mod_assign_get_assignments" in w for w in s["warnings"])
@@ -160,7 +160,7 @@ def test_site_release_is_recorded(env):
 
 
 def test_calendar_events_are_fetched_in_pages_of_at_most_50(env):
-    """Regression: Moodle answers 'Limit must be between 1 and 50' to larger limits; the mock now enforces that too."""
+
     env.mock.events = [{"id": 1000 + i, "name": f"Event {i}", "modulename": "page", "timesort": NOW + (i + 1) * 3600,
                         "course": {"id": 7}, "action": {"url": f"http://x/mod/page/view.php?id={2000 + i}"}} for i in range(120)]
     warnings = []

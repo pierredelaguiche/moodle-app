@@ -3,10 +3,19 @@
 **Help** (bottom left of the app) has the quick start and the keyboard and mouse reference. This page is the longer version.
 
 ## Files
-Only files you tick are downloaded; the rest stay listed as *New*. Files land in `<module>/<Category>/<file>` (Lectures, Workshops, Coursework, …; the
-keywords are configurable), in `Week NN/` sub-folders once three or more files of a week arrive. A folder already divided into weeks takes every new file
-straight into its week (a missing one is created, named like its siblings). A copy you already have in the module is not downloaded again; files you move
-are followed; updated files keep the old copy in `_old_versions/`.
+Only files you tick are downloaded; the rest stay listed as *New*. *Show* lists one state at a time (New, Updated, Ignored, Deleted here,
+Downloaded, Everything; New by default), and module headings count new, updated and deleted files, never ignored ones. Drag the line between the two
+panes to resize them (arrow keys too; double-click resets; remembered). *Settings › Organization* chooses the default layout. Automatic follows a course's existing
+week folders; otherwise it keeps category folders (week subfolders once `week_folders.threshold` files share a week) and shows a suggestion from the
+Moodle sections that you can accept for that course. *Keep existing structure* follows existing week folders and otherwise saves
+new files flat in the module. Choose Week only, Week then content type, Content type then week, Moodle structure, Flat or
+Keep existing structure; configure category names, keywords, readable matching rules, catch-all folder and week naming there. Unknown matches go to the
+catch-all rather than being guessed. A course can override the global layout and rules. Explicit per-file destinations take precedence. Changing a setting
+never moves existing files: review the course's old-to-new preview, resolve or skip collisions, then apply the tracked moves. Undo restores the previous
+paths. *Folder name style* and *File name style* (Title Case, snake_case, Snake_Title, kebab-case, PascalCase, camelCase…) apply to new downloads; an existing
+folder whose name differs only in style is reused. *Organize all modules* previews every course at once (folder renames, moves into the layout, file renames),
+then applies it in one step with one Undo. Organize also renames existing week folders (`week_3`, `Week 3`) to the *Week folder names*
+setting, except in *Keep existing structure*. Module folders, the notes folder and folders starting with `.` or `_` are never renamed. A copy already in the module is not downloaded again; files you move are followed; updated files keep the old copy in `_old_versions/`.
 
 **Which week?** A week in the file or activity name (`Week 3`, `w03Lab`) wins over Moodle's section, since lecturers often upload into the wrong one;
 then a leading lecture number (`03_…`), the section name, the section number. Once a file sits in a `Week N` folder, that folder decides, also for the
@@ -30,18 +39,37 @@ rename, `m` move, `n` new folder, `g` create notes, `r` mark reviewed. Study: `C
 
 ## Deadlines and the calendar
 A sync reads assignments (due, cut-off, your submission and grade status, extensions), quiz close times and calendar events, and logs moved dates. Tick or
-hide each deadline; your ticks survive syncs. The Calendar page has a feed link on the running app. Apple Calendar subscriptions kept in iCloud are fetched
-by Apple's servers, which cannot reach `localhost`: subscribe under *On My Mac*, or import `moodle-app ics --out deadlines.ics` (re-importing updates events).
+hide each deadline; your ticks survive syncs. Add daily or weekly events in the Calendar, choose an inclusive end date and the displayed IANA time zone.
+Occurrences keep their local wall time across daylight-saving changes; nonexistent spring-forward times move forward, and ambiguous fall-back times use
+the earlier offset. Edit or delete one occurrence or the whole series from its event panel. Expansion is capped at 512 events per series and the calendar
+view covers at most 400 days.
+
+Use *Import .ics* in Calendar to choose a local timetable file. Review new, changed and unchanged events before importing; matching UIDs update in place,
+and re-importing the same file does not duplicate entries. Supported recurrence is daily or weekly, with `COUNT` or `UNTIL`, weekly `BYDAY`, and
+`EXDATE`; unsupported rules are reported before anything is imported. Files are limited to 1 MB and 500 events. The Calendar page also has a feed link
+while the app runs. Apple Calendar subscriptions kept in iCloud are fetched by Apple's servers, which cannot reach `localhost`: subscribe under *On My
+Mac*, or export deadlines with `moodle-app ics --out deadlines.ics`.
 
 ## Study
 Pick a module. The work area has four sections (two rows of two), each a stack of tabs; empty sections take no room. Click opens a file in the current
 section; drag a file or tab onto another section (or Alt-click / ⧉ for one of its own). Drag the bars to resize (double-click resets). Markdown opens
 typeset, with *Edit* and *Both*. *New file* creates a note or text file in the module.
 
+In **Files**, use *Open with default program* from a file's preview or context menu to open it in the operating system's associated application. This is
+available for PDFs, common images, Office/iWork/OpenDocument files, text/Markdown/CSV/RTF, ePub, and MP3/MP4/MOV/WAV/M4A. Editable text and Markdown files
+open in Study by default; `.tex` files can be edited there.
+
+For a saved `.tex` file, *Compile PDF* uses a locally installed `pdflatex` when available. It disables shell escape, runs with temporary output and opens the
+result in a preview; it does not save generated files beside your course material. Save edits first. The compiler reports a clear error if it is not installed
+or the document fails to compile.
+
 The **quick menu** above the assistant fits what is open: *Notes for week 3*, *Lectures, all weeks*, *Study guide*, *Audio guide for this note* and *+ Module
 notes* (every note of the module as context, cut to fit). Each of the first four shows the plan, the model and where the text goes, then opens what it wrote.
+Use *Search note contents* in the file pane to search local notes across all courses or one selected course; results include a text snippet and open directly in
+Study. This search does not call a model or send files anywhere.
 The **assistant** answers only about what its context list shows: open files (with unsaved edits), files you add, a selection or pasted text. Answers can be
-copied, inserted, used to replace the text (not saved until you press Save) or saved as a note. Its header names the model and where the text goes.
+copied, inserted, saved as a note, or proposed as a replacement. Replacement shows a diff and requires confirmation; it is refused if the source changed on
+disk or in Study after the answer was generated. Applied changes are still unsaved until you press Save. Its header names the model and where the text goes.
 
 Editing is careful: a save is refused if the file changed on disk after you opened it; the previous version is copied to `<data dir>/backups/` (last 10 per
 file); writes are atomic; only UTF-8 text up to 2 MB opens; symbolic links are never followed. Notes you edited are left alone from then on.
@@ -53,7 +81,8 @@ Ask. PDFs are turned into text once per version, only when needed, and kept in `
 - **Create › Notes** (per module or all): always through an editable plan with a token estimate. *Per week*: one note per week for lectures and workshop
   summaries (`Notes/Lectures/Week 03.md`); *per category (whole term)*: one note per category (`Notes/Lectures/Lectures - all weeks.md`), from the weekly
   notes when they are up to date, else from the files in parts with a merge. Code stubs and coursework notes stay one per file; deadlines found in
-  coursework notes go to the Calendar once each. *Rewrite existing* writes a note again (the old text is kept as `.bak`).
+  coursework notes go to the Calendar once each. *Settings › AI and audio › Generated notes format* keeps Markdown by default or opts into standalone `.tex`
+  notes and study guides; code stubs and audio scripts retain their own formats. *Rewrite existing* writes a note again (the old text is kept as `.bak`).
 - **Slides without readable text** (*Settings › AI*, `notes.pages.mode`, off by default): with *Describe them from a page image*, pages that have no text,
   very little, or garbled text (diagrams, scans, broken fonts) are drawn to a picture and described by the **Slide images** model; the description is
   inserted at that page, so the notes cite it as (p.N). Needs `[pdf]` and a model that can see: an OpenAI-compatible vision model (LM Studio, Ollama,
@@ -65,7 +94,8 @@ Ask. PDFs are turned into text once per version, only when needed, and kept in `
   Long scripts are cut into pieces and cached, so a cancelled run resumes. The time shown beforehand is measured per engine (*Test voice* updates it).
   Voice: Kokoro (container, or in-process with `pip install ".[audio]"`); voice, speed, language and length are in *Settings › Voice*.
 - **Chat with the course**: the Study assistant on the AI page. **Library** lists what was generated, plays audio and removes calendar deadlines.
-  **Prompts** can be edited (kept in `<data dir>/prompts/`; *Reset* restores the built-in).
+  **Prompts** has selectable per-task generation templates that can be edited (kept in `<data dir>/prompts/`; *Reset* restores the built-in). The Study
+  assistant also offers *Tidy*, *Explain*, *Quiz me* and *Hints* prompt presets.
 - Usage: with the signed-in `claude` command, the 5-hour and 7-day windows are one chip in the AI header; runs stop at `llm.stop_at` (default 80%).
 
 ### Models: any provider, one per task
@@ -106,14 +136,24 @@ files and run commands* (no confirmation: use it on a folder you have a copy of)
 suggests Claude Code.
 
 ## Settings
-**Connections** shows each connector with its state and actions: Moodle, the study folder, the AI model (per-task table, API key, Claude token, *Test Claude
-Code*), the voice (*Test voice*) and the calendar feed. **Courses** lists every course Moodle has for you: a course is followed when a folder starts with its
+Settings is grouped by goal: Setup (connections and followed courses), Organization (layouts and per-course rules), Sync and files, AI and audio (models,
+notes, chat and voice), and App (theme, accent colour, text size, animations, menu, start page, startup options, version and data paths).
+Appearance choices apply at once and are kept in the browser. Each section shows its common settings in cards; rarer ones sit under *Advanced* in the same
+card. Search finds settings across sections, including per-task model options. Every change, including Organization categories, rules and course settings,
+waits in one bar at the bottom (*N unsaved changes*, Discard, Save changes); settings marked *restart* say when they take effect. **Presets** (Setup) change
+several settings at once (weekly lectures and workshops, content type first, keep my folders, consistent names, gentle on Moodle, fast downloads): they
+list each change before it joins the unsaved changes. A saved category list is used as it is, so renaming or removing a built-in category sticks.
+Guided setup opens the quick start. **Setup** shows each connection and its actions: Moodle, the study folder, the AI model (API key, Claude token,
+*Test Claude Code*), the voice (*Test voice*) and the calendar feed. Courses lists every course Moodle has for you: a course is followed when a folder starts with its
 module code; others (earlier years, no code) can be followed from the list, and a course you are not enrolled in can be added by its address
 (`…/course/view.php?id=123`) if Moodle lets you open it. Module folders may sit in year folders (`Y1`, `Year 2`); a followed course is offered a folder in its
 year (the level digit of its code, else its start date), and *Follow all* does this for every course. Moving the study folder up or down a level keeps records.
-The option sections (Launch, Folders, Sync, Files, AI, Voice) check values and keep other keys untouched; fields marked *restart* apply at the next start.
-*Browse…* lists folders to click through (in Docker: `/study` and `/projects`). Course keywords and rare model options (`env`, `timeout`, `key_env`)
-are edited in `config.json`.
+*Browse…* lists folders to click through (in Docker: `/study` and `/projects`). In *AI models*, a task using a server or command also has a time limit, and for
+servers *Thinking* and *Answer cap* (default, on, off). Per-task `key_file`, `key_env`, `executable` and `env` (environment for a
+model command) remain `config.json`-only.
+
+The Tracker also has per-course to-dos. Add a title, optional due date and optional web link; complete, edit or delete them independently of the manual
+*Reviewed* marks. Opening a file never marks it reviewed.
 
 ## Commands
 | Command | What it does |

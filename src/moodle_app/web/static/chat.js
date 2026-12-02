@@ -1,7 +1,7 @@
 'use strict';
-/* Chat: two engines. Claude Code works in a folder you pick, like the chat panel of an editor; Model chat answers from files you add
-   as context, with the model of the `chat` task. Projects (module folders, the study folder, folders you add) on the left with their
-   conversations; the conversation in the middle; the engine's options above the message box. Every call says it comes from this page (X-Page: chat); the server refuses /api/chat/* from anywhere else. */
+
+
+
 (function () {
   const chatApi = (op, body) => api('/api/chat/' + op, body || {}, { 'X-Page': 'chat' });
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('chat.' + k); localStorage.setItem('chat.' + k, v); } catch (e) {} return null; };
@@ -15,7 +15,7 @@
     stopPoll(); conv = id ? await chatApi('get', { id }) : null; shownV = -1; ls('last.' + project, id || '');
     drawSide(); drawMain(); if (conv && conv.running) poll();
   }
-  /** The engine a new conversation in this project starts with: your choice, else the setting; a folder you added needs Claude Code. */
+
   const engineNow = () => { const p = projOf(project), want = ls('engine') || st.engine; return p && p.kind === 'folder' && st.cli ? 'claude_code' : want === 'claude_code' && !st.cli ? 'model' : want; };
   const engineOf = () => (conv ? conv.engine : engineNow());
   async function newChat() {
@@ -29,14 +29,14 @@
     stopPoll();
     timer = setTimeout(async () => {
       if (!host || !conv) return;
-      try { const c = await chatApi('get', { id: conv.id }); if (!conv || c.id !== conv.id) return; conv = c; if (c.v !== shownV) drawThread(); if (!c.running) { drawAsk(); loadList(); return; } } catch (e) { /* keep trying */ }
+      try { const c = await chatApi('get', { id: conv.id }); if (!conv || c.id !== conv.id) return; conv = c; if (c.v !== shownV) drawThread(); if (!c.running) { drawAsk(); loadList(); return; } } catch (e) {                   }
       poll();
     }, 350);
   }
 
   const send = safe(async () => {
     const box = $('.ch-ask textarea', host); const text = box ? box.value.trim() : ''; if (!text) return;
-    if (engineOf() === 'model' && !(await confirmSend(st.target))) return;          // names the model and where the files and the question go
+    if (engineOf() === 'model' && !(await confirmSend(st.target))) return;
     if (!conv) await newChat();
     conv = await chatApi('send', { id: conv.id, text }); draft = '';
     const b = $('.ch-ask textarea', host); if (b) b.value = '';
@@ -44,9 +44,9 @@
   });
   const stop = safe(async () => { if (conv) { await chatApi('stop', { id: conv.id }); } });
 
-  /* ---------- left: projects and their conversations */
+
   async function addFolder() {
-    const path = await pickFolder({ title: 'Add a project folder', ok: 'Add this folder' });      // Claude reads it; edits or commands only if a conversation allows
+    const path = await pickFolder({ title: 'Add a project folder', ok: 'Add this folder' });
     if (!path) return;
     const r = { path };
     try {
@@ -89,7 +89,7 @@
       h('button', { class: 'primary', id: 'newchat', text: 'New chat', disabled: !project || (engineNow() === 'claude_code' && !st.cli), onclick: safe(newChat) }), list);
   }
 
-  /* ---------- middle: the conversation */
+
   function part(p) {
     if (p.type === 'text') { const d = h('div', { class: 'md' }); d.append(App.markdown ? App.markdown(p.text || '') : h('p', { text: p.text })); return d; }
     const det = h('details', { class: 'ch-tool' + (p.error ? ' bad' : '') }, h('summary', {}, h('span', { class: 'tn', text: p.name }), h('span', { class: 'ts', text: p.summary.replace(new RegExp('^' + p.name + ':? ?'), '') }), p.result === undefined ? h('span', { class: 'spin' }) : null));
@@ -160,7 +160,7 @@
     drawThread(true); drawAsk();
   }
 
-  /** Model chat: choose the files whose text is sent as context (up to 20). Lists a module's files; for the study folder, pick the module first. */
+
   async function pickContext(p, current) {
     if (!p || p.kind === 'folder') { toast('Model chat reads files of the study folder. Use Claude Code for a folder you added.', { err: true }); return null; }
     const chosen = new Set(current), mods = p.kind === 'module' ? [p.name] : (await api('/api/ai/state', {})).modules;
@@ -179,7 +179,7 @@
 
   App.pages.chat = { title: 'Chat', async mount(el, arg) {
     host = h('div', { class: 'chat' }, h('aside', { class: 'ch-side', 'aria-label': 'Projects and conversations' }), h('section', { class: 'ch-main' }));
-    el.append(host); el.style.overflow = 'hidden';
+    el.append(host);
     st = await chatApi('state');
     const want = arg ? decodeURIComponent(arg) : null;
     project = (projOf(ls('project')) || st.projects[0] || {}).id || '';
@@ -187,6 +187,6 @@
     await loadList();
     const last = want || ls('last.' + project);
     await openChat(chats.some((c) => c.id === last) ? last : null);
-    return () => { stopPoll(); host = null; el.style.overflow = ''; };
+    return () => { stopPoll(); host = null; };
   } };
 })();

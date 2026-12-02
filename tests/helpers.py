@@ -1,4 +1,4 @@
-"""Shared test setup: a temp data dir, a study folder, a database and a mock Moodle."""
+
 import json
 from pathlib import Path
 from types import SimpleNamespace

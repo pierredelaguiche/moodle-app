@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -51,14 +52,15 @@ def test_sync_pending_download_deadlines_ics_status(cenv, capsys, tmp_path):
     assert "downloaded" in capsys.readouterr().out
     run(cenv, "status")
     s = capsys.readouterr().out
-    assert "schema v3" in s and "4.5.15" in s
+    latest = max(int(p.name[:4]) for p in (Path(cli.__file__).parent / "db" / "migrations").glob("*.sql"))
+    assert f"schema v{latest}" in s and "4.5.15" in s
 
 
 def test_sync_if_due_skips_a_recent_run(cenv, capsys):
     run(cenv, "sync", "--only", "deadlines")
     capsys.readouterr()
     import time
-    # the run was recorded with the real clock in this process, so it is "recent"
+
     run(cenv, "sync", "--if-due")
     assert "skipping" in capsys.readouterr().out
 

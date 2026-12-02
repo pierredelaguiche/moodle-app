@@ -1,20 +1,12 @@
 #!/usr/bin/env python3
-"""
-Capability probe - find out what your Moodle token can do (read-only).
 
-Run:  moodle-app probe
-It calls a list of read-only web service functions, records which work, how many items they return and what FIELDS
-those items have (never the values), and writes probe_report.json into the data directory. The report holds no
-token, no names, no dates, no file contents: only function names, counts, error codes and field names, so it is safe
-to paste into a chat. Nothing is created, changed or submitted.
-"""
 import json
 import time
 from pathlib import Path
 
 
-# Functions the planned features would use. Only their presence in the site's function list is checked, never called
-# (they write data), so the report can say whether a feature such as "submit from the app" is even possible.
+
+
 WRITE_FUNCTIONS = [
     "mod_assign_save_submission", "mod_assign_submit_for_grading", "core_files_upload",
     "core_calendar_create_calendar_events", "core_calendar_get_calendar_export_token",
@@ -23,7 +15,7 @@ WRITE_FUNCTIONS = [
 
 
 def shape(v, depth=4):
-    """Field names and types only, never values."""
+
     if isinstance(v, dict):
         if depth == 0:
             return "object"
@@ -45,7 +37,7 @@ def count(v):
 
 
 def attempt(m, available, fn, **params):
-    """One probe: returns a result dict (never raises)."""
+
     res = {"function": fn}
     if available is not None and fn not in available:
         res.update(status="not_enabled", note="not in this token's function list")
@@ -53,7 +45,7 @@ def attempt(m, available, fn, **params):
     t0 = time.time()
     try:
         out = m.call(fn, **params)
-    except Exception as e:                                   # access denied, bad params, network ...
+    except Exception as e:
         msg = str(e)
         res.update(status="error", error=msg.split(" - ")[0].split(": ", 1)[-1][:60], detail=msg[:160])
         return res, None
@@ -107,7 +99,7 @@ def run(m, courses, report_path):
             if a1:
                 break
         report["assignments_total"] = sum(len(c.get("assignments", [])) for c in ass.get("courses", []))
-        report["assignment_fields"] = shape(a1, 1) if a1 else None     # the first course may have none, so shape() of the reply is empty
+        report["assignment_fields"] = shape(a1, 1) if a1 else None
     if a1:
         go("mod_assign_get_submission_status", assignid=a1["id"])
         go("mod_assign_list_participants", assignid=a1["id"], groupid=0, filter="")

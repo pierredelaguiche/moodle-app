@@ -1,4 +1,4 @@
-"""Import the first version (moodle-tool): its config, token and .moodle_sync_state.json (your Ignored/Missing decisions)."""
+
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ from ..db.repos import FileRec
 
 
 def import_legacy(ctx, legacy_dir):
-    """Returns a summary dict. Existing records in the new database are never overwritten."""
+
     legacy = Path(legacy_dir).expanduser()
     s, log = ctx.settings, ctx.log
     out = {"config": "kept", "token": "kept", "files": 0, "skipped_existing": 0, "outside_root": 0}
@@ -54,7 +54,7 @@ def import_legacy(ctx, legacy_dir):
                 continue
             if ctx.courses.get(cid) is None:
                 folder = rel.split("/")[0] if rel else None
-                ctx.courses.upsert({"id": cid}, folder, bool(folder), now)       # placeholder until the first sync fills it in
+                ctx.courses.upsert({"id": cid}, folder, bool(folder), now)
             sig = v.get("sig") or [0, 0]
             upd = v.get("update_sig")
             ctx.files.put(FileRec(

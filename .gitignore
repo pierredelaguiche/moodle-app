@@ -19,7 +19,6 @@ prompts/
 # python / tooling
 __pycache__/
 *.egg-info/
-.github/
 .pytest_cache/
 .venv/
 venv/

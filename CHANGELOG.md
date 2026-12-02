@@ -1,9 +1,78 @@
 # Changelog
 
 ## Unreleased
-Needs a Docker rebuild (`docker compose up -d --build`); pymupdf is already in the image.
+### Release and project
+- Release workflow: a `v*` tag builds the wheel and sdist, double-click app folders for macOS, Windows and Linux (PyInstaller), and a draft GitHub
+  release. Publishing to PyPI uses trusted publishing and stays off until the repository variable `PYPI_PUBLISH` is `true`.
+- `SECURITY.md` (private vulnerability reporting), `CONTRIBUTING.md`, `docs/DATA-FLOW.md` and `docs/ACCESSIBILITY.md`.
+
+### Settings and organization
+- Files: *To place* is gone (it overlapped *New* and included ignored files); *Show* filters no longer overlap and default to New. Module headings say
+  `3 new · 1 updated` instead of "to place". The divider between the Moodle and Your folders panes can be dragged, moved with arrow keys and reset by double-click.
+- Settings are grouped by user goal, searchable, and use save/discard drafts with restart indicators. Setup links to the guided quick start; model selection
+  now lives under AI and audio.
+- New downloads use an automatic per-course folder layout, with global defaults and course overrides for week/category/Moodle/flat organization. Automatic keeps the
+  category-folder default unless the course already has week folders; layouts inferred from Moodle sections are suggestions you accept per course. Explicit
+  file destinations win. Windows-reserved names (`CON`, `aux.pdf`, `COM1`…) are made safe for downloads and rejected for folder names you type. Existing files are not moved by settings changes; a reviewable preview, collision checks, tracked apply and Undo are available.
+
+- **Organize all modules**: one preview for every followed course (folder renames, moves into the layout, file renames), applied in one step with one Undo.
+- **Name styles** for folders and files (Title Case, lower case, snake_case, Snake_Title, kebab-case, PascalCase, camelCase). New downloads follow them; an existing
+  folder that differs only in style is reused; case-only renames work on macOS and Windows disks.
+- **One save bar for all of Settings**: every change, including Organization categories, rules and course settings, waits in a single *N unsaved
+  changes* bar (Discard, Save changes). Drafts in other sections are kept when you switch sections. Per-card and per-table save buttons are gone.
+- Settings sections show cards with the common options first and an *Advanced* part for rare ones. Options that were `config.json`-only are now in the
+  page: submission-status days, ignored course ids, week-folder categories, the notes input limit, the Claude command path, the API-key variable, the prompts
+  folder, voice server address, model and design options, and per-task time limit, *Thinking* and *Answer cap* for servers and commands.
+- **Presets** on Setup change several settings at once and list each change first. Search also finds per-task model options; *No setting matches* is a line
+  under the search, not an empty page.
+- Organize renames existing week folders (`week_3`, `Week 3`) to the *Week folder names* setting instead of creating a second folder, except in *Keep
+  existing structure*.
+- A saved Organization category list is used as it is: renaming or removing a built-in category no longer brings it back. A hand-written
+  `organization.categories` in `config.json` that lists only some categories now replaces the built-in list; `keywords` still adds to it.
+- **Settings › App** now holds appearance (theme, accent colour, text size, animations, menu, start page), startup options and About (version, copyable
+  paths, welcome guide). The separate Appearance and About sections are gone; old links open App.
+
+### Fixes and validation
+- **Docker and native at once**: on Colima (virtiofs), file locks do not reach across the VM boundary, and simultaneous native and container writers
+  corrupted the database in a test. The app now holds a writer lease in the data folder and refuses to start while the other side is running, with a
+  message saying where. Rebuild the image (`docker compose up -d --build`).
+- Validated for real: Claude Code (signed-in CLI) and the Kokoro voice, natively and from the container. Kokoro needs more than the 2 GB Colima gives by
+  default; give the VM at least 4 GB (`colima start --memory 4`).
+- Accessibility: the Deadlines filter and the selectable lists on Tracker and Announcements have names. A browser test audits every page.
+- Deadlines: a ticked deadline is no longer *Overdue*; the list, Dashboard and badge share one 14-day overdue window, so every counted item can be ticked.
+- *Keep existing structure* saves new files flat when there are no week folders (it behaved like Automatic).
+- Study's *Replace file* disables as soon as the source text changes.
+- Settings: help lines say only what each control does; one search field in the content column; labels, fields and help on one grid; *Voice engine* labelled.
+- Layout: no sideways jump when a page re-renders (stable scrollbar gutter); Files panes fit their content instead of filling the window; Study and Chat
+  reach the window edge; month labels in the calendar align with the day numbers; the AI chat box uses the normal font; empty states inside cards are compact.
+- Announcements no longer has an *Activity log* button (it stays under More, `g y` and the activity panel).
+- The organization preview shows full old and new paths; new paths are editable.
+- Tests: fixed the mock course ending in 1970 and assumptions about paths with spaces, schema version, settings groups and events near midnight.
+- CI builds the wheel and sdist, installs each in a clean environment and checks that migrations and web assets are packaged.
+
+### Tracker
+- Added course-specific to-dos with optional due dates and web links. They do not change the separate manual Reviewed signal.
+
+### Calendar
+- Added daily and weekly recurring events with explicit IANA time zones, DST-aware wall times, a 512-occurrence bound, and separate occurrence/series
+  editing and deletion.
+- Added local `.ics` import with a review and deduplication by UID, plus recurrence, exception-date and time-zone handling. The calendar export now keeps
+  recurring series and their edited or cancelled occurrences.
+- Windows installs include the IANA time-zone database needed by `zoneinfo`.
+
+### State and onboarding
+- Docker now requires an explicit `APP_DATA_DIR` mount so native and container modes share the canonical native app home instead of silently creating `./data/moodle_app.db`.
+- Cross-process advisory locks serialize migrations and file placement; downloads use temporary files and transactional SQLite records.
+- Moodle sign-in adds a visible GUI copy action and CLI `--copy`; the CLI rejects a pasted handshake that does not match the current attempt.
+- `moodle-tool` is terminal-only and no longer opens or requires a browser GUI or LLM features.
+- Rebuild Docker to use these changes: `docker compose up -d --build`.
 
 ### AI
+- Study now searches note contents locally across all courses or a selected course, with snippets and direct open-result navigation; it does not call a model.
+- Documented the existing *Open with default program* workflow and supported file families; verified supported and rejected extensions.
+- Study can compile a saved `.tex` file with local `pdflatex`, with shell escape disabled and all generated files kept in a temporary directory.
+- Assistant replacements now show a diff, require confirmation, and are rejected if the source changed on disk or in Study since generation.
+- Generated notes and study guides can opt into standalone `.tex` output in Settings; Markdown remains the default, and code stubs/audio scripts keep their formats.
 - **Slides without readable text.** With `notes.pages.mode` = `auto` (default `off`; *Settings › AI*), PDF pages with no text, little text or garbled
   text are drawn to a picture and described by a new **Slide images** task (`llm.tasks.vision`); the description is inserted at that page before the
   notes are written. OpenAI-compatible vision models and the Anthropic API can see; other providers refuse with a clear error. The confirm always names
@@ -52,7 +121,7 @@ Kokoro image is only needed for audio guides.
 - Less text: plan usage is one chip in the AI header; card intros are one line; a test keeps UI strings short.
 
 ### Docker and setup
-- `Dockerfile`, `compose.yaml`, `.env.example`: the app with PDF reading and Claude Code, the study folder mounted, data in `./data`, the port on 127.0.0.1
+- `Dockerfile`, `compose.yaml`, `.env.example`: the app with PDF reading and Claude Code, the study folder mounted, data in `APP_DATA_DIR`, the port on 127.0.0.1
   only, an optional Kokoro service (`--profile voice`).
 - **Folder picker** (*Browse…* in Settings and the quick start, *Add folder* in Chat): folder names only, inside your home folder (Docker: `/study`, `/projects`).
 

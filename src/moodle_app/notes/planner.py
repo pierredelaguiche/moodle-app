@@ -1,24 +1,4 @@
-"""`create notes`: manual, token-guarded generation of study material from a module's course files.
 
-Nothing here runs automatically. You call it for a module, it prints a plan (what will be sent, to which endpoint, with a
-token estimate), asks for confirmation when the job is big, and only then calls the LLM.
-
-Per module it can produce, under <module>/Notes/:
-    Lectures/Week NN.md                  lecture notes, one per week (every lecture file of that week)   (what: lectures)
-    Workshops/Week NN - summary.md       workshop summary, one per week                                  (what: summaries)
-    Workshops/<workshop>.py              fill-in file, questions as comments, one per workshop sheet     (what: code)
-    Coursework/<document>.md             coursework notes, one per document                              (what: coursework)
-    Study guide.md                       whole-course guide, built from the notes above                  (what: guide)
-With group "term" (per category) lectures and summaries are one note for the whole term instead of one per week:
-    Lectures/Lectures - all weeks.md     Workshops/Workshops - all weeks.md
-built from the weekly notes when every week has a current one (cheap), otherwise from the course files in batches
-with a merge step.
-A lecture or workshop file whose week cannot be told (no week folder, no week in its name, no Moodle section) gets a note
-of its own, named after the file, as before.
-
-Safety rules: a file you edited, or one the tool did not write, is never overwritten (unless --force, which keeps a .bak);
-an unchanged job is skipped for free; every write is atomic and recorded in the database (table notes_manifest).
-"""
 import hashlib
 import json
 import os
@@ -35,23 +15,24 @@ from .extract import SOURCE_SUFFIXES, extract, has_text, split_text
 from ..llm.providers import LLMError, LLMLimit, estimate_tokens
 
 WEEK_RE = re.compile(r"week[\s_\-]*0*(\d+)", re.I)
-PROMPT_OVERHEAD = 1200          # tokens reserved for system prompt + instructions around the course text
+PROMPT_OVERHEAD = 1200
 DEFAULTS = {
     "output_dir": "Notes",
     "lecture_dirs": ["Lectures"],
     "workshop_dirs": ["Workshops"],
     "coursework_dirs": ["Coursework"],
-    "confirm_tokens": 30000,      # ask before sending more than this many input tokens in one run (the guide always asks)
-    "max_input_tokens": 100000,   # one request never carries more than this; longer sources are split
+    "confirm_tokens": 30000,
+    "max_input_tokens": 100000,
     "prompts_dir": None,
-    "group": "week",              # week = one note per week; term = one note per category for the whole term
+    "group": "week",
+    "format": "markdown",
     "max_output": {"lecture_notes": 4000, "workshop_summary": 3000, "workshop_code": 4000, "coursework_notes": 3000, "study_guide": 8000,
                    "category_notes": 8000},
 }
-WEEKLY = {"lecture_notes": "Lectures", "workshop_summary": "Workshops"}     # kinds written as one note per week (or per term, see TERM)
+WEEKLY = {"lecture_notes": "Lectures", "workshop_summary": "Workshops"}
 GROUPS = ("week", "term")
-TERM = "category_notes"                                                     # the kind of a whole-term note; its Job.base says which category
-TERM_SUFFIX = " - all weeks.md"
+TERM = "category_notes"
+TERM_SUFFIX = " - all weeks"
 KIND_ORDER = ["lecture_notes", "workshop_summary", "workshop_code", "coursework_notes", TERM, "study_guide"]
 WHAT = {
     "lectures": {"lecture_notes"},
@@ -61,14 +42,24 @@ WHAT = {
     "coursework": {"coursework_notes"},
     "guide": {"study_guide"},
     "course": {"study_guide"},
-    "all": set(KIND_ORDER) - {TERM},                 # a whole-term note is a grouping of lectures/summaries, not a part to ask for
+    "all": set(KIND_ORDER) - {TERM},
 }
 
 
 def notes_config(cfg):
     out = {**DEFAULTS, **(cfg or {})}
     out["max_output"] = {**DEFAULTS["max_output"], **(cfg or {}).get("max_output", {})}
+    if out["format"] not in ("markdown", "latex"):
+        raise ValueError("notes.format must be markdown or latex")
     return out
+
+
+def _extension(nc):
+    return ".tex" if nc["format"] == "latex" else ".md"
+
+
+def _format_hash(nc):
+    return "\0latex" if nc["format"] == "latex" else ""
 
 
 def parse_what(text):
@@ -81,8 +72,7 @@ def parse_what(text):
 
 
 def week_of(path, module, hint=None, lead=False):
-    """The week of a course file: a week folder or 'week N' in its path, then a week token in its name (w02Lab), then a
-    leading lecture number (03_Runtime.pdf, only when `lead`), then `hint` (the week the app derived from Moodle's section)."""
+
     try:
         rel = "/".join(Path(path).relative_to(module).parts)
     except ValueError:
@@ -131,17 +121,17 @@ class Job:
     source: "Path | None"
     out: Path
     version: str = ""
-    status: str = "new"            # new | refresh | overwrite | fresh | kept
+    status: str = "new"
     texts: list = field(default_factory=list)
     in_tokens: int = 0
     out_tokens: int = 0
     note: str = ""
     input_hash: str = ""
-    sources: list = field(default_factory=list)     # every file the job reads (a weekly note reads several)
-    excluded: list = field(default_factory=list)    # files of the same group that were unticked (kept so the plan can show and re-tick them)
+    sources: list = field(default_factory=list)
+    excluded: list = field(default_factory=list)
     key: str = ""
-    base: str = ""                                  # a whole-term note: the weekly kind it gathers (lecture_notes | workshop_summary)
-    via: str = ""                                   # a whole-term note: "notes" (from the weekly notes) or "files" (from the course files)
+    base: str = ""
+    via: str = ""
 
     @property
     def runs(self):
@@ -155,8 +145,8 @@ class Plan:
     jobs: list
     cfg: dict
     manifest: dict
-    root: "Path | None" = None       # the study folder: manifest keys are relative to it (the module's parent when None)
-    pending_pages: dict = field(default_factory=dict)   # PDF -> pages to describe from an image (notes.pages.mode "auto"); empty = nothing to send
+    root: "Path | None" = None
+    pending_pages: dict = field(default_factory=dict)
 
     def runnable(self):
         return [j for j in self.jobs if j.runs]
@@ -175,10 +165,10 @@ class Plan:
 
     def needs_confirm(self):
         return (any(j.kind == "study_guide" for j in self.runnable()) or self.in_tokens > self.cfg["confirm_tokens"]
-                or bool(self.page_count))                       # pictures of slides leave the computer: always ask
+                or bool(self.page_count))
 
 
-# ---------- discovery ----------
+
 def find_sources(module, dir_names, out_name):
     wanted = {d.lower() for d in dir_names}
     found = []
@@ -204,7 +194,7 @@ def _decide(job, input_hash, manifest, rel, force):
     if not job.out.exists():
         return "new"
     e = manifest.get(rel)
-    if not e or e.get("content_hash") != file_hash(job.out):     # not written by the tool, or edited since
+    if not e or e.get("content_hash") != file_hash(job.out):
         return "overwrite" if force else "kept"
     if force or e.get("input_hash") != input_hash or e.get("version") != job.version:
         return "refresh"
@@ -224,12 +214,12 @@ def week_key(kind, week):
 
 
 def term_key(kind):
-    """The plan key of the whole-term note of a weekly kind: `lecture_notes|term`."""
+
     return f"{kind}|term"
 
 
 def joined(texts):
-    """One text from several files, each introduced by its name, so the model can tell them apart and cite them."""
+
     if len(texts) == 1:
         return texts[0][1]
     return "\n\n".join(f"=== File: {name} ===\n\n{t.strip()}" for name, t in texts)
@@ -237,10 +227,7 @@ def joined(texts):
 
 def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, only=None, select=None, week_hint=None, exclude=None, root=None,
                group=None):
-    """Work out what would be generated and how many tokens it would take. Calls no LLM.
-    `exclude`: files (as paths relative to the module) to leave out of the notes that would read them.
-    `group`: "week" (one note per week) or "term" (one note per category for the whole term, `week` is then ignored
-    for lectures and summaries); None = `notes.group` from config."""
+
     nc = notes_config(cfg)
     group = group or nc.get("group") or "week"
     if group not in GROUPS:
@@ -260,7 +247,7 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
     def text_of(src):
         if src not in text_cache:
             raw = extract(src)
-            if use_pages:                                 # weak slides: add descriptions made earlier, remember the rest
+            if use_pages:
                 todo = pages.pending(src, raw, nc)
                 if todo:
                     pending[src] = todo
@@ -269,7 +256,7 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
         return text_cache[src]
 
     sources = []
-    if only is not None:                       # exactly these files (picked in the app), wherever they sit in the module
+    if only is not None:
         wdirs = {d.lower() for d in nc["workshop_dirs"]}
         cdirs = {d.lower() for d in nc["coursework_dirs"]}
         for f in sorted(only, key=lambda f: str(f).lower()):
@@ -289,7 +276,7 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
     if only is None and what & {"workshop_summary", "workshop_code"}:
         ws = find_sources(module, nc["workshop_dirs"], nc["output_dir"])
         sources += [(k, f) for f in ws for k in ("workshop_summary", "workshop_code") if k in what]
-    # group: lecture notes and workshop summaries become one job per week; everything else stays one job per file
+
     groups = {}
     for kind, f in sources:
         wk = week_of(f, module, week_hint, lead=kind == "lecture_notes")
@@ -301,27 +288,28 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
             gk = job_key(kind, f.relative_to(module).as_posix())
         g = groups.setdefault(gk, (kind, wk, [], []))
         (g[3] if f.relative_to(module).as_posix() in skip else g[2]).append(f)
-    if term:                                       # the weekly groups of a category become the parts of its one whole-term job
+    if term:
         parts_of = {k: [(gk, g) for gk, g in groups.items() if g[0] == k] for k in WEEKLY}
         groups = {gk: g for gk, g in groups.items() if g[0] not in WEEKLY}
         for base, parts in parts_of.items():
             if parts and (select is None or term_key(base) in select):
                 jobs.append(_term_job(base, parts, module, out_root, nc, manifest, force, root, text_of, taken))
-    if select is not None:                         # an edited plan: exactly these jobs
+    if select is not None:
         groups = {k: v for k, v in groups.items() if k in select}
     for gk, (kind, wk, files, dropped) in sorted(groups.items(), key=lambda kv: (kv[1][1] or 0, kv[0].lower())):
         files.sort(key=lambda f: (f.name.lower()))
         f = (files or dropped)[0]
+        ext = _extension(nc)
         if kind in WEEKLY and wk:
             label = "lectures" if kind == "lecture_notes" else "workshops"
             title = f"Week {wk} {label}"
-            out = out_root / WEEKLY[kind] / (f"Week {wk:02d}.md" if kind == "lecture_notes" else f"Week {wk:02d} - summary.md")
+            out = out_root / WEEKLY[kind] / (f"Week {wk:02d}{ext}" if kind == "lecture_notes" else f"Week {wk:02d} - summary{ext}")
         elif kind == "lecture_notes":
-            title, out = f.stem, out_root / "Lectures" / f"{f.stem}.md"
+            title, out = f.stem, out_root / "Lectures" / f"{f.stem}{ext}"
         elif kind == "coursework_notes":
-            title, out = f.stem, out_root / "Coursework" / f"{f.stem}.md"
+            title, out = f.stem, out_root / "Coursework" / f"{f.stem}{ext}"
         elif kind == "workshop_summary":
-            title, out = f.stem, out_root / "Workshops" / f"{f.stem} - summary.md"
+            title, out = f.stem, out_root / "Workshops" / f"{f.stem} - summary{ext}"
         else:
             title, out = f.stem, out_root / "Workshops" / f"{slug(f.stem)}.py"
         out = _unique(out, taken)
@@ -341,7 +329,7 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
         text = joined(readable) if readable else ""
         job.texts = _split_for(text, nc["max_input_tokens"]) if text else []
         rel = out.relative_to(root).as_posix()
-        job.input_hash = sha(version + "\0" + text)
+        job.input_hash = sha(version + "\0" + text + ("" if kind == "workshop_code" else _format_hash(nc)))
         job.status = _decide(job, job.input_hash, manifest, rel, force)
         if job.status == "kept":
             job.note = "edited by you or not written by the tool (use --force to replace)"
@@ -363,34 +351,30 @@ def build_plan(module, what, week, cfg, manifest=None, force=False, log=print, o
         jobs.append(_guide_job(module, out_root, nc, manifest, jobs, force, root))
     jobs.sort(key=lambda j: (KIND_ORDER.index(j.kind), j.week or 0, j.title.lower()))
     plan = Plan(module, out_root, jobs, nc, manifest, root)
-    for j in plan.runnable():                             # only files a note will really read are described
+    for j in plan.runnable():
         for f in (j.sources or ([j.source] if j.source else [])):
             if f in pending:
                 plan.pending_pages[f] = pending[f]
     return plan
 
 
-# ---------- one note per category for the whole term ----------
-def _weekly_out(kind, wk, f, out_root):
-    """Where the note of one weekly group is (or would be) written: `Week NN.md`, or a note named after a file without a week."""
+
+def _weekly_out(kind, wk, f, out_root, ext):
+
     if wk:
-        return out_root / WEEKLY[kind] / (f"Week {wk:02d}.md" if kind == "lecture_notes" else f"Week {wk:02d} - summary.md")
-    return out_root / WEEKLY[kind] / (f"{f.stem}.md" if kind == "lecture_notes" else f"{f.stem} - summary.md")
+        return out_root / WEEKLY[kind] / (f"Week {wk:02d}{ext}" if kind == "lecture_notes" else f"Week {wk:02d} - summary{ext}")
+    return out_root / WEEKLY[kind] / (f"{f.stem}{ext}" if kind == "lecture_notes" else f"{f.stem} - summary{ext}")
 
 
 def _term_job(base, parts, module, out_root, nc, manifest, force, root, text_of, taken):
-    """The whole-term job of one category. `parts`: [(key, (kind, week, files, dropped))], the groups a per-week plan would write.
 
-    Source: the notes of those groups when every one exists and was written from the files as they are now (edited by
-    you counts: your version is the better source), otherwise the course files themselves. Both are cut into requests
-    like the study guide, with a merge when there is more than one. The hash is over the course text either way, so a
-    term note does not go out of date just because weekly notes appeared."""
     label = WEEKLY[base]
     version, _ = prompts.get(TERM, nc["prompts_dir"])
     parts = sorted(parts, key=lambda kv: (kv[1][1] or 999, kv[0].lower()))
     files = [f for _, g in parts for f in sorted(g[2], key=lambda f: f.name.lower())]
     dropped = [f for _, g in parts for f in g[3]]
-    out = _unique(out_root / label / f"{label}{TERM_SUFFIX}", taken)
+    ext = _extension(nc)
+    out = _unique(out_root / label / f"{label}{TERM_SUFFIX}{ext}", taken)
     job = Job(TERM, f"{label}, all weeks", None, (files or dropped)[0], out, version, sources=files, key=term_key(base), base=base,
               excluded=[x.relative_to(module).as_posix() for x in sorted(dropped)])
     if not files:
@@ -410,9 +394,9 @@ def _term_job(base, parts, module, out_root, nc, manifest, force, root, text_of,
             text = joined(readable)
             head = f"### Week {wk}" if wk else f"### {fs[0].stem}"
             raw.append(f"{head}\n\n{text.strip()}")
-            note = _weekly_out(kind, wk, fs[0], out_root)
+            note = _weekly_out(kind, wk, fs[0], out_root, ext)
             e = manifest.get(note.relative_to(root).as_posix())
-            if current and note.is_file() and e and e.get("input_hash") == sha(wversion + "\0" + text):
+            if current and note.is_file() and e and e.get("input_hash") == sha(wversion + "\0" + text + _format_hash(nc)):
                 notes_.append(f"{head}\n\n{strip_front_matter(note.read_text(encoding='utf-8', errors='replace')).strip()}")
             else:
                 current = False
@@ -424,7 +408,7 @@ def _term_job(base, parts, module, out_root, nc, manifest, force, root, text_of,
         return job
     job.via = "notes" if current else "files"
     job.texts = ["\n\n".join(b) for b in guide_batches(notes_ if current else raw, nc["max_input_tokens"])]
-    job.input_hash = sha(version + "\0" + "\n".join(raw))
+    job.input_hash = sha(version + "\0" + "\n".join(raw) + _format_hash(nc))
     job.status = _decide(job, job.input_hash, manifest, out.relative_to(root).as_posix(), force)
     if job.status == "kept":
         job.note = "edited by you or not written by the tool (use --force to replace)"
@@ -438,27 +422,37 @@ def _term_job(base, parts, module, out_root, nc, manifest, force, root, text_of,
     return job
 
 
-# ---------- study guide ----------
+
 def strip_front_matter(text):
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
         if end != -1:
             return text[end + 5:].lstrip("\n")
+    if text.startswith("% generated by moodle-app notes"):
+        end = text.find("\n\n")
+        if end != -1:
+            return text[end + 2:].lstrip("\n")
     return text
 
 
-def guide_inputs(module, out_root):
-    """(label, text) for every note and workshop summary on disk, in week order."""
+def guide_inputs(module, out_root, output_format="markdown"):
+
     items = []
-    for sub, pattern, rank in (("Lectures", "*.md", 0), ("Workshops", "* - summary.md", 1), ("Coursework", "*.md", 2)):
+    preferred = ".tex" if output_format == "latex" else ".md"
+    other = ".md" if preferred == ".tex" else ".tex"
+    for sub, pattern, rank in (("Lectures", "*{}", 0), ("Workshops", "* - summary{}", 1), ("Coursework", "*{}", 2)):
         d = out_root / sub
         if not d.is_dir():
             continue
-        for f in sorted(d.glob(pattern)):
-            if f.name.endswith(TERM_SUFFIX):                     # a whole-term note repeats the weekly ones
+        chosen = {}
+        for ext in (preferred, other):
+            for f in sorted(d.glob(pattern.format(ext))):
+                chosen.setdefault(f.stem, f)
+        for f in sorted(chosen.values()):
+            if f.stem.endswith(TERM_SUFFIX):
                 continue
             raw = f.read_text(encoding="utf-8", errors="replace")
-            m = re.search(r"(?m)^week:\s*(\d+)\s*$", raw) or re.search(r"(?m)^source:\s*(.+)$", raw)
+            m = re.search(r"(?m)^(?:%\s*)?week:\s*(\d+)\s*$", raw) or re.search(r"(?m)^(?:%\s*)?source:\s*(.+)$", raw)
             wk = (int(m.group(1)) if m.group(1).isdigit() else week_of(m.group(1), Path(""))) if m else None
             stem = f.stem.removesuffix(" - summary")
             label = (f"Week {wk} {('lectures', 'workshops', 'coursework')[rank]}" if re.fullmatch(r"Week \d+", stem)
@@ -484,17 +478,17 @@ def guide_batches(items, max_in):
 
 def _guide_job(module, out_root, nc, manifest, jobs, force, root):
     version, _ = prompts.get("study_guide", nc["prompts_dir"])
-    job = Job("study_guide", f"{module.name} study guide", None, None, out_root / "Study guide.md", version, key=job_key("study_guide", ""))
-    items = guide_inputs(module, out_root)
+    job = Job("study_guide", f"{module.name} study guide", None, None, out_root / f"Study guide{_extension(nc)}", version, key=job_key("study_guide", ""))
+    items = guide_inputs(module, out_root, nc["format"])
     pending = [j for j in jobs if j.runs and j.kind in ("lecture_notes", "workshop_summary", "coursework_notes")]
-    # tokens: what is on disk + what the pending jobs are expected to add (60% of their output budget)
+
     est_chars = sum(len(i) for i in items) + sum(int(nc["max_output"][j.kind] * 0.6 * 4) for j in pending if not j.out.exists())
     batches = max(1, -(-est_chars // max(1, (nc["max_input_tokens"] - PROMPT_OVERHEAD) * 4)))
     if not items and not pending:
         job.status, job.note = "kept", "no notes yet: generate lectures/summaries first"
         return job
     rel = job.out.relative_to(root).as_posix()
-    job.status = _decide(job, sha(version + "\0" + "\n".join(items)), manifest, rel, force)
+    job.status = _decide(job, sha(version + "\0" + "\n".join(items) + _format_hash(nc)), manifest, rel, force)
     if pending and job.status == "fresh":
         job.status = "refresh"
     if job.status == "kept":
@@ -510,15 +504,14 @@ def _guide_job(module, out_root, nc, manifest, jobs, force, root):
     return job
 
 
-# ---------- reporting ----------
+
 def task_of(kind):
-    """The model task a note kind runs as (`llm.tasks.<task>`): the study guide and slide images (kind "vision") have their own, everything else is 'notes'."""
+
     return "guide" if kind == "study_guide" else "vision" if kind == "vision" else "notes"
 
 
 def describe(plan, provider=None, root=None):
-    """The plan as text for the terminal and the job log. `provider` is one provider, or a function kind -> provider
-    when tasks use different models; each model in use is named with where the text goes."""
+
     rows = []
     base = plan.module
     for j in plan.jobs:
@@ -547,16 +540,45 @@ def describe(plan, provider=None, root=None):
     return "\n".join(lines)
 
 
-# ---------- generation ----------
-def front_matter(module, job, model, source_rel):
-    """The header of a generated note. `sources:` lists every course file it was made from (also for a whole-term note
-    made from weekly notes), which is what the Tracker's *Notes ✓* reads."""
+
+def front_matter(module, job, model, source_rel, output_format="markdown"):
+
     many = len(job.sources) > 1
     srcs = "".join(f"  - {f.relative_to(module).as_posix()}\n" for f in job.sources) if many else ""
+    if output_format == "latex":
+        lines = [f"generated by moodle-app notes ({job.version})", f"module: {module.name}"]
+        if job.week and job.kind in WEEKLY:
+            lines.append(f"week: {job.week}")
+        if many:
+            lines.append("sources:")
+            lines.extend(f"  - {f.relative_to(module).as_posix()}" for f in job.sources)
+        elif source_rel:
+            lines.append(f"source: {source_rel}")
+        lines.extend((f"model: {model}", f"generated: {time.strftime('%Y-%m-%d')}"))
+        return "".join(f"% {line}\n" for line in lines) + "\n"
     return ("---\n" f"module: {module.name}\n" + (f"week: {job.week}\n" if job.week and job.kind in WEEKLY else "")
             + (f"sources:\n{srcs}" if many else f"source: {source_rel}\n" if source_rel else "")
             + f"generated_by: moodle-app notes ({job.version})\nmodel: {model}\n"
             f"generated: {time.strftime('%Y-%m-%d')}\n" "---\n\n")
+
+
+def _output_system(nc, kind):
+    if nc["format"] != "latex" or kind == "workshop_code":
+        return prompts.SYSTEM
+    markdown_only = "Reply with the finished Markdown only: no reasoning, no drafts, no commentary about these instructions."
+    latex_only = "Reply with a LaTeX body fragment only: no reasoning, drafts, Markdown, fences, or commentary."
+    return prompts.SYSTEM.replace(markdown_only, latex_only) + (
+        " Use LaTeX section commands and standard environments such as itemize and enumerate. "
+        "Do not include a document class, preamble, begin/end document, or YAML front matter; the app adds the document wrapper. "
+        "For coursework, write the required machine-readable deadlines list on its own line as a LaTeX comment: % deadlines: [...]."
+    )
+
+
+def _output_template(tpl, nc, kind):
+    if nc["format"] != "latex" or kind == "workshop_code":
+        return tpl
+    tpl = tpl.replace("Format (Markdown, no preamble):", "Format (LaTeX body, no preamble):")
+    return re.sub(r"<!-- deadlines: (.*?) -->", r"% deadlines: \1", tpl)
 
 
 def strip_fences(code):
@@ -580,39 +602,41 @@ def _generate(job, plan, provider, totals, log):
     nc, module = plan.cfg, plan.module
     pname = job.kind
     _, tpl = prompts.get(pname, nc["prompts_dir"])
+    tpl = _output_template(tpl, nc, job.kind)
+    system = _output_system(nc, job.kind)
     max_out = nc["max_output"][pname]
     truncated = False
     if job.kind == "study_guide":
-        items = guide_inputs(module, plan.out_root)
+        items = guide_inputs(module, plan.out_root, nc["format"])
         if not items:
             return None
         batches = guide_batches(items, nc["max_input_tokens"])
         parts = []
         for i, b in enumerate(batches, 1):
             part = f"(part {i} of {len(batches)}: only these topics; the other parts are written separately)" if len(batches) > 1 else ""
-            r = _complete(provider, prompts.SYSTEM, prompts.render(tpl, module=module.name, part=part, text="\n\n".join(b)), max_out, totals)
+            r = _complete(provider, system, prompts.render(tpl, module=module.name, part=part, text="\n\n".join(b)), max_out, totals)
             truncated |= r.truncated
             parts.append(r.text.strip())
         if len(parts) > 1:
             _, mtpl = prompts.get("study_guide_merge", nc["prompts_dir"])
-            r = _complete(provider, prompts.SYSTEM,
+            r = _complete(provider, system,
                           prompts.render(mtpl, module=module.name, text="\n\n=====\n\n".join(parts)), max_out, totals)
             truncated |= r.truncated
             body = r.text.strip()
         else:
             body = parts[0]
-        input_hash = sha(job.version + "\0" + "\n".join(items))
+        input_hash = sha(job.version + "\0" + "\n".join(items) + _format_hash(nc))
         source_rel = None
     elif job.kind == TERM:
         n, parts = len(job.texts), []
         for i, t in enumerate(job.texts, 1):
             part = f"(part {i} of {n}: only these weeks; the other parts are written separately)" if n > 1 else ""
-            r = _complete(provider, prompts.SYSTEM, prompts.render(tpl, module=module.name, title=job.title, part=part, text=t), max_out, totals)
+            r = _complete(provider, system, prompts.render(tpl, module=module.name, title=job.title, part=part, text=t), max_out, totals)
             truncated |= r.truncated
             parts.append(r.text.strip())
         if n > 1:
             _, mtpl = prompts.get("category_notes_merge", nc["prompts_dir"])
-            r = _complete(provider, prompts.SYSTEM, prompts.render(mtpl, module=module.name, title=job.title, text="\n\n=====\n\n".join(parts)), max_out, totals)
+            r = _complete(provider, system, prompts.render(mtpl, module=module.name, title=job.title, text="\n\n=====\n\n".join(parts)), max_out, totals)
             truncated |= r.truncated
             body = r.text.strip()
         else:
@@ -628,9 +652,10 @@ def _generate(job, plan, provider, totals, log):
             elif job.kind == "workshop_code":
                 part = f"[Part {i} of {len(texts)}: continue the same file; do not repeat the docstring or the __main__ block unless this is the last part.]"
             else:
-                part = (f"[Part {i} of {len(texts)} of this document. Cover only this part; use '## Part {i}' as the top heading"
+                part_heading = rf"\section*{{Part {i}}}" if nc["format"] == "latex" else f"## Part {i}"
+                part = (f"[Part {i} of {len(texts)} of this document. Cover only this part; use '{part_heading}' as the top heading"
                         + (" and omit the overview" if i > 1 else "") + ".]")
-            r = _complete(provider, prompts.SYSTEM,
+            r = _complete(provider, system,
                           prompts.render(tpl, module=module.name, title=job.title, week=job.week if job.week else "n/a",
                                          source=", ".join(f.name for f in job.sources) or job.source.name, part=part, text=t), max_out, totals)
             truncated |= r.truncated
@@ -652,18 +677,21 @@ def _generate(job, plan, provider, totals, log):
             code += "\n# WARNING: the model hit its output limit; this file may be cut off.\n"
         text = head + code
     else:
-        text = front_matter(module, job, model, source_rel) + body + "\n"
-        if truncated:
-            text += "\n> **Warning:** the model hit its output limit; this file may be cut off. Raise `notes.max_output` and re-run with --force.\n"
+        if nc["format"] == "latex":
+            warning = "% WARNING: the model hit its output limit; this file may be cut off. Raise notes.max_output and re-run with --force.\n" if truncated else ""
+            text = (front_matter(module, job, model, source_rel, "latex") + "\\documentclass{article}\n"
+                    "\\usepackage{amsmath,amssymb}\n\\begin{document}\n\n" + body.strip() + "\n\n" + warning + "\\end{document}\n")
+        else:
+            text = front_matter(module, job, model, source_rel) + body + "\n"
+            if truncated:
+                text += "\n> **Warning:** the model hit its output limit; this file may be cut off. Raise `notes.max_output` and re-run with --force.\n"
     if truncated:
         log(f"  ! {job.out.name}: output hit the token limit and may be cut off")
     return text, input_hash
 
 
 def execute(plan, provider, store, log=print, force=False, check=None):
-    """Generate every runnable job. Returns totals. Manifest and files are written job by job, so an interrupted run keeps its work.
-    `provider` is one provider or a function kind -> provider (a model per task). `check()` is called before each job
-    and may raise to stop the run there."""
+
     totals = {"in": 0, "out": 0, "cached": 0, "written": 0, "failed": 0, "skipped": 0}
     manifest = store.all()
     ordered = sorted(plan.jobs, key=lambda j: KIND_ORDER.index(j.kind))
@@ -673,7 +701,7 @@ def execute(plan, provider, store, log=print, force=False, check=None):
         if check:
             check()
         rel = job.out.relative_to(plan.root or plan.module.parent).as_posix()
-        if job.kind == "study_guide":                            # now the real notes exist: decide again with the real input
+        if job.kind == "study_guide":
             items = guide_inputs(plan.module, plan.out_root)
             if not items:
                 log(f"  - {rel}: no notes to condense, skipped")
@@ -688,7 +716,7 @@ def execute(plan, provider, store, log=print, force=False, check=None):
         log(f"  > {rel}")
         try:
             out = _generate(job, plan, provider(job.kind) if callable(provider) else provider, totals, log)
-        except LLMLimit as e:                                       # the plan's limit: stop here, keep what is written
+        except LLMLimit as e:
             log(f"  ! {e}")
             totals["stopped"] = str(e)
             break
@@ -699,7 +727,7 @@ def execute(plan, provider, store, log=print, force=False, check=None):
         if out is None:
             continue
         text, input_hash = out
-        if job.out.exists() and (job.status == "overwrite" or force):          # a forced rewrite keeps the old text too, even an unedited one
+        if job.out.exists() and (job.status == "overwrite" or force):
             shutil.copy2(job.out, job.out.with_name(job.out.name + ".bak"))
             log(f"    previous file kept as {job.out.name}.bak")
         atomic_write(job.out, text)

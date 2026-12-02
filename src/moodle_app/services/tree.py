@@ -1,4 +1,4 @@
-"""The folder tree shown by the GUI: your real folders overlaid with what the database knows (new, ignored, missing, ...)."""
+
 from __future__ import annotations
 
 import os
@@ -9,7 +9,7 @@ _DIGITS = re.compile(r"(\d+)")
 
 
 def natural_key(name):
-    """Sort key for names as people read them: case-insensitive, numbers by value (Week 2 before Week 10)."""
+
     return [(0, int(t), t) if t.isdigit() else (1, 0, t.casefold()) for t in _DIGITS.split(name) if t]
 
 
@@ -62,7 +62,7 @@ def build_tree(ctx, scanned_at=None, scan_error=None):
             else:
                 n["status"] = "local"
             node["kids"][fn] = n
-    for r in recs:                                    # records for Moodle files that are not (yet) on disk
+    for r in recs:
         if r.status == "pending":
             status = "new"
         elif r.status == "ignored":

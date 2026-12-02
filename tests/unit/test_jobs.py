@@ -1,4 +1,4 @@
-"""The job manager and what it gives the app: queued instead of refused, parallel downloads, cancel, order, a clean quit."""
+
 import sys
 import threading
 import time
@@ -17,19 +17,19 @@ def wait(job, t=15):
     return job
 
 
-# ---------------------------------------------------------------- the manager on its own
+
 def test_jobs_queue_run_in_order_and_user_work_goes_before_waiting_background_checks():
     jobs, order, gate = J.Jobs(), [], threading.Event()
     first = jobs.submit("first", lambda: (gate.wait(5), order.append("first")))
     check = jobs.submit("refresh", lambda: order.append("refresh"), priority=J.BACKGROUND, coalesce=True)
     again = jobs.submit("refresh", lambda: order.append("refresh again"), priority=J.BACKGROUND, coalesce=True)
     mine = jobs.submit("download", lambda: order.append("download"))
-    assert again is check                                           # a second check joins the one that is waiting
+    assert again is check
     assert [j["state"] for j in jobs.list()] == ["running", "queued", "queued"] and jobs.busy() and jobs.busy("refresh")
     gate.set()
     for j in (first, check, mine):
         wait(j)
-    assert order == ["first", "download", "refresh"]                # what you started yourself overtakes the waiting check
+    assert order == ["first", "download", "refresh"]
     assert not jobs.busy() and [j["state"] for j in jobs.list()] == ["done"] * 3
 
 
@@ -40,7 +40,7 @@ def test_cancel_drops_a_waiting_job_and_stops_a_running_one_at_its_next_safe_poi
         for i in range(50):
             steps.append(i)
             gate.wait(0.05)
-            J.check()                                               # a safe point
+            J.check()
     running = jobs.submit("long", long)
     waiting = jobs.submit("later", lambda: steps.append("later"))
     assert jobs.cancel(waiting.id) and waiting.state == "cancelled" and waiting.wait(0)
@@ -48,7 +48,7 @@ def test_cancel_drops_a_waiting_job_and_stops_a_running_one_at_its_next_safe_poi
     assert jobs.cancel(running.id) and running.info()["cancelling"]
     wait(running)
     assert running.state == "cancelled" and running.log[-1] == "Cancelled." and 0 < len(steps) < 50 and "later" not in steps
-    assert not jobs.cancel(running.id) and not jobs.cancel("nope")  # nothing left to stop
+    assert not jobs.cancel(running.id) and not jobs.cancel("nope")
     failing = wait(jobs.submit("bad", lambda: 1 / 0))
     assert failing.state == "failed" and "division" in failing.error and wait(jobs.submit("after", lambda: None)).state == "done"
 
@@ -62,7 +62,7 @@ def test_output_goes_to_the_job_of_the_thread_that_prints_and_nowhere_else(capsy
         gate.wait(5)
     job = jobs.submit("noisy", noisy)
     assert go.wait(5)
-    print("from the main thread")                                   # a job is running: this must still reach the terminal
+    print("from the main thread")
     helper = threading.Thread(target=J.bound(lambda: print("from a helper of nobody")))
     helper.start()
     helper.join()
@@ -70,7 +70,7 @@ def test_output_goes_to_the_job_of_the_thread_that_prints_and_nowhere_else(capsy
     wait(job)
     out = capsys.readouterr().out
     assert job.log == ["from the job"] and "from the main thread" in out and "from the job" not in out
-    assert sys.stdout is not J._router                              # put back when the last job ended
+    assert sys.stdout is not J._router
 
 
 def test_shutdown_interrupts_everything_and_refuses_new_work():
@@ -88,13 +88,13 @@ def test_shutdown_interrupts_everything_and_refuses_new_work():
         jobs.submit("c", lambda: None)
     stuck = J.Jobs()
     block = threading.Event()
-    stuck.submit("deaf", lambda: block.wait(3))                     # never reaches a safe point in time
+    stuck.submit("deaf", lambda: block.wait(3))
     time.sleep(0.05)
     assert stuck.shutdown(0.2) is False
     block.set()
 
 
-# ---------------------------------------------------------------- through the app
+
 def slow_downloads(monkeypatch, seconds, log=None):
     real = Moodle.download
 
@@ -127,10 +127,10 @@ def test_downloads_are_fetched_in_parallel_and_the_page_answers_meanwhile(web, m
         if job.total and job.done == job.total:
             break
         time.sleep(0.05)
-    assert max(slow_reads) < 0.4, max(slow_reads)                   # the database is not held while files are in transit
+    assert max(slow_reads) < 0.4, max(slow_reads)
     wait(job)
     took = max(t for k, t in seen if k == "end") - min(t for k, t in seen if k == "start")
-    assert took < 8 * 0.5 * 0.6, took                               # 8 files of 0.5 s in well under 4 s: fetched together (4 at a time)
+    assert took < 8 * 0.5 * 0.6, took
     assert job.state == "done" and (job.done, job.total) == (8, 8)
     files = sorted(p.name for p in web.folder.rglob("*.pdf"))
     assert len(files) == 8 and not list(web.folder.rglob(".moodle_download*"))
@@ -141,7 +141,7 @@ def test_a_second_action_is_queued_not_refused_and_jobs_are_listed(web, monkeypa
     slow_downloads(monkeypatch, 0.4)
     keys = list(web.ctx.pending)
     s1, a = req(web, "/api/download", {"keys": keys[:1]})
-    s2, b = req(web, "/api/download", {"keys": keys[1:]})            # while the first is still running
+    s2, b = req(web, "/api/download", {"keys": keys[1:]})
     s3, c = req(web, "/api/refresh", {})
     s4, d = req(web, "/api/refresh", {})
     assert (s1, s2, s3, s4) == (200, 200, 200, 200) and a["job"] != b["job"] and c["job"] == d["job"]
@@ -172,10 +172,10 @@ def test_cancelling_a_download_keeps_what_is_in_place_and_leaves_no_partial_file
     recs = web.ctx.files.all()
     got = [f for f in recs if f.status == "downloaded"]
     assert job.state == "cancelled" and 2 <= len(got) < len(recs)
-    assert all((web.root / f.rel_path).is_file() for f in got)      # what the record says is here, is here
+    assert all((web.root / f.rel_path).is_file() for f in got)
     assert sorted(p.name for p in web.folder.rglob("*.pdf")) == sorted(f.rel_path.split("/")[-1] for f in got)
     assert not list(web.folder.rglob(".moodle_download*")) and not list(web.folder.rglob("*.part"))
-    s, r = req(web, "/api/download", {"keys": [f.key for f in recs if f.status != "downloaded"]})    # and the rest can still be fetched
+    s, r = req(web, "/api/download", {"keys": [f.key for f in recs if f.status != "downloaded"]})
     wait(web.app.jobs.get(r["job"]), 30)
     assert all(f.status == "downloaded" for f in web.ctx.files.all())
 

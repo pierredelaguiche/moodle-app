@@ -1,16 +1,4 @@
-"""Background work: every long action (checking Moodle, downloading, writing notes) is a Job, run by Jobs.
 
-What this gives the page:
-  * starting something never fails because something else is running: it is queued and the page stays usable;
-  * an order (the operation hierarchy): quitting interrupts everything; what you start yourself (downloads, notes) runs
-    before background checks that are still waiting; a second "check Moodle" joins the one already waiting or running;
-  * every job can be cancelled: a waiting one at once, a running one at its next safe point (between files, courses or
-    notes), so nothing is left half-written;
-  * a log and a progress count per job, kept for the last few jobs.
-
-Jobs run one at a time because they share one database connection; the slow part of a download (the network) runs in
-parallel inside its job (see services/files.py). Output printed while a job runs goes to that job's log, per thread, so
-a job never swallows what another thread prints (the address at start-up, for one)."""
 from __future__ import annotations
 
 import secrets
@@ -20,20 +8,20 @@ import time
 
 from ..services.context import Cancelled
 
-USER, BACKGROUND = 0, 1                  # lower runs first
-KEEP = 12                                # finished jobs remembered for the activity list
-LOG_CAP = 4000                           # lines kept per job
+USER, BACKGROUND = 0, 1
+KEEP = 12
+LOG_CAP = 4000
 
 _local = threading.local()
 
 
 def current():
-    """The job this thread is working for, or None."""
+
     return getattr(_local, "job", None)
 
 
 def check():
-    """Raise Cancelled when the current job was asked to stop. Safe to call anywhere (no job: nothing happens)."""
+
     j = current()
     if j is not None:
         j.check()
@@ -46,14 +34,14 @@ def progress(done, total):
 
 
 def detail(text):
-    """A short line shown next to the current job's progress (what has been made so far, the time left)."""
+
     j = current()
     if j is not None:
         j.detail = str(text)[:120]
 
 
 def bound(fn):
-    """`fn` wrapped so that it runs for the calling thread's job when another thread (a pool worker) executes it."""
+
     job = current()
 
     def run(*a, **kw):
@@ -66,8 +54,7 @@ def bound(fn):
 
 
 class _Router:
-    """Standard output while jobs run: a thread that works for a job writes to its log, every other thread to the real
-    stream. Installed when the first job starts and removed when the last one ends."""
+
 
     def __init__(self):
         self.real, self.n, self.lock = None, 0, threading.Lock()
@@ -97,7 +84,7 @@ class _Router:
         if r is not None:
             r.flush()
 
-    def __getattr__(self, name):         # isatty, encoding, ...
+    def __getattr__(self, name):
         return getattr(self.real or sys.__stdout__, name)
 
 
@@ -113,7 +100,7 @@ class Job:
         self._cancel, self._over = threading.Event(), threading.Event()
 
     @property
-    def running(self):                   # "not finished yet": waiting counts, the page shows it as work in hand
+    def running(self):
         return self.state in ("queued", "running")
 
     def write(self, text):
@@ -147,9 +134,9 @@ class Jobs:
         self.lock = threading.Lock()
         self.all, self.queue, self.active, self.closing, self._seq = [], [], None, False, 0
 
-    # ---------- starting
+
     def submit(self, name, fn, title="", priority=USER, coalesce=False):
-        """Queue `fn`. With `coalesce`, a job of the same name that is waiting or running is returned instead of a second one."""
+
         with self.lock:
             if self.closing:
                 raise RuntimeError("the app is stopping")
@@ -169,7 +156,7 @@ class Jobs:
             self._pump()
         return job
 
-    def _pump(self):                     # caller holds the lock
+    def _pump(self):
         if self.active is None and self.queue and not self.closing:
             job = self.active = self.queue.pop(0)
             job.state, job.started = "running", time.time()
@@ -185,7 +172,7 @@ class Jobs:
         except Cancelled:
             job.state = "cancelled"
             job.log.append("Cancelled.")
-        except Exception as e:           # a job never takes the app down
+        except Exception as e:
             job.state, job.error = "failed", str(e) or type(e).__name__
             job.log.append(f"! {job.error}")
         finally:
@@ -197,7 +184,7 @@ class Jobs:
                 self._pump()
             job._over.set()
 
-    # ---------- asking
+
     def get(self, job_id):
         with self.lock:
             return next((j for j in self.all if j.id == job_id), None)
@@ -214,9 +201,9 @@ class Jobs:
         with self.lock:
             return any(j.running and (name is None or j.name == name) for j in self.all)
 
-    # ---------- stopping
+
     def cancel(self, job_id):
-        """A waiting job is dropped at once; a running one stops at its next safe point. Returns False when there is nothing to stop."""
+
         with self.lock:
             job = next((j for j in self.all if j.id == job_id), None)
             if job is None or not job.running:
@@ -230,8 +217,7 @@ class Jobs:
         return True
 
     def shutdown(self, timeout=8.0):
-        """Quitting interrupts everything: nothing new starts, waiting jobs are dropped, the running one is asked to stop and
-        given `timeout` seconds to reach a safe point. Returns True when nothing is left running."""
+
         with self.lock:
             self.closing = True
             waiting, running = list(self.queue), self.active

@@ -1,9 +1,4 @@
-"""A stand-in for any command-line model (`opencode run`, `ollama run`, ...), for the generic `cli` provider.
 
-Reads the prompt from stdin when it is piped, takes its arguments as given, and prints an answer wrapped in a colour
-code (real tools colour their output; the provider must strip it). With $FAKE_CLI_LOG set it appends one JSON line per
-run: {"args", "stdin", "cwd"}. $FAKE_CLI_MODE: "ok" (default), "fail" (exit 3, message on stderr), "empty" (prints
-nothing). $FAKE_CLI_ANSWER replaces the answer text."""
 import json
 import os
 import sys

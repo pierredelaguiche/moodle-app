@@ -1,14 +1,13 @@
-"""RFC 5545 calendar feed from the deadlines table.
 
-UIDs are stable (<deadline id>@moodle-app) so re-importing or re-subscribing updates events in place; a moved due date bumps
-SEQUENCE; a deadline Moodle no longer lists is emitted as STATUS:CANCELLED. Times are UTC, so no VTIMEZONE is needed.
-"""
 from __future__ import annotations
 
+import json
 import time
+from datetime import date, datetime, time as daytime, timedelta
+from zoneinfo import ZoneInfo
 
 CRLF = "\r\n"
-DEFAULT_ALARMS = ("-P1D", "-PT1H")        # one day and one hour before
+DEFAULT_ALARMS = ("-P1D", "-PT1H")
 EVENT_MINUTES = 30
 
 
@@ -18,7 +17,7 @@ def _esc(text):
 
 
 def _fold(line):
-    """Content lines are limited to 75 octets; continuation lines start with one space."""
+
     raw = line.encode("utf-8")
     if len(raw) <= 75:
         return line
@@ -36,6 +35,53 @@ def _fold(line):
 
 def _utc(ts):
     return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(ts))
+
+
+def _event_datetime(ts, all_day, timezone):
+    local = datetime.fromtimestamp(ts, ZoneInfo(timezone))
+    return local.strftime("%Y%m%d" if all_day else "%Y%m%dT%H%M%S")
+
+
+def _event_end(ts, all_day, timezone):
+    local = datetime.fromtimestamp(ts, ZoneInfo(timezone))
+    if all_day:
+        return (local.date() + timedelta(days=1)).strftime("%Y%m%d")
+    return local.strftime("%Y%m%dT%H%M%S")
+
+
+def _rrule(recurrence, timezone, all_day):
+    values = [f"FREQ={recurrence['freq'].upper()}"]
+    if recurrence.get("interval", 1) != 1:
+        values.append(f"INTERVAL={recurrence['interval']}")
+    if recurrence.get("count") is not None:
+        values.append(f"COUNT={recurrence['count']}")
+    if recurrence.get("byday"):
+        values.append("BYDAY=" + ",".join(recurrence["byday"]))
+    if recurrence.get("until"):
+        if all_day:
+            values.append("UNTIL=" + date.fromisoformat(recurrence["until"]).strftime("%Y%m%d"))
+        else:
+            until = datetime.combine(date.fromisoformat(recurrence["until"]), daytime.max, ZoneInfo(timezone))
+            values.append("UNTIL=" + _utc(int(until.timestamp())))
+    return "RRULE:" + ";".join(values)
+
+
+def _append_event(lines, uid, created, title, note, start, end, all_day, timezone, recurrence=None, recurrence_id=None):
+    lines += ["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{_utc(created)}"]
+    if all_day:
+        lines += [f"DTSTART;VALUE=DATE:{_event_datetime(start, True, timezone)}",
+                  f"DTEND;VALUE=DATE:{_event_end(end if end is not None else start, True, timezone)}"]
+        if recurrence_id:
+            lines.insert(-2, f"RECURRENCE-ID;VALUE=DATE:{recurrence_id[:10].replace('-', '')}")
+    else:
+        lines += [f"DTSTART;TZID={timezone}:{_event_datetime(start, False, timezone)}",
+                  f"DTEND;TZID={timezone}:{_event_datetime(end if end is not None else start + 3600, False, timezone)}"]
+        if recurrence_id:
+            lines.insert(-2, f"RECURRENCE-ID;TZID={timezone}:{recurrence_id.replace('-', '').replace(':', '')}")
+    lines += [f"SUMMARY:{_esc(title)}", f"DESCRIPTION:{_esc(note)}"]
+    if recurrence:
+        lines.append(_rrule(recurrence, timezone, all_day))
+    lines.append("END:VEVENT")
 
 
 def build_ics(rows, name="Moodle deadlines", alarms=DEFAULT_ALARMS, events=()):
@@ -65,15 +111,22 @@ def build_ics(rows, name="Moodle deadlines", alarms=DEFAULT_ALARMS, events=()):
             for a in alarms:
                 lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_esc(title)}", f"TRIGGER:{a}", "END:VALARM"]
         lines.append("END:VEVENT")
-    for e in events:                                      # your own entries
+    for e in events:
         title = e["title"] + (f" [{e['course_short']}]" if e["course_short"] else "")
-        lines += ["BEGIN:VEVENT", f"UID:event-{e['id']}@moodle-app", f"DTSTAMP:{_utc(e['created'])}"]
-        if e["all_day"]:
-            d0 = time.strftime("%Y%m%d", time.gmtime(e["start_ts"]))
-            d1 = time.strftime("%Y%m%d", time.gmtime((e["end_ts"] or e["start_ts"]) + 86400))
-            lines += [f"DTSTART;VALUE=DATE:{d0}", f"DTEND;VALUE=DATE:{d1}"]
-        else:
-            lines += [f"DTSTART:{_utc(e['start_ts'])}", f"DTEND:{_utc(e['end_ts'] or e['start_ts'] + 3600)}"]
-        lines += [f"SUMMARY:{_esc(title)}", f"DESCRIPTION:{_esc(e['note'])}", "END:VEVENT"]
+        timezone = e["timezone"] or "UTC"
+        recurrence = json.loads(e["recurrence"]) if e["recurrence"] else None
+        overrides = e.get("overrides", {}) if isinstance(e, dict) else {}
+        _append_event(lines, f"event-{e['id']}@moodle-app", e["created"], title, e["note"], e["start_ts"],
+                      e["end_ts"], bool(e["all_day"]), timezone, recurrence)
+        if recurrence:
+            for key, override in overrides.items():
+                if override["cancelled"]:
+                    value = key.replace("-", "").replace(":", "")
+                    lines.append(f"EXDATE;VALUE=DATE:{value[:8]}" if e["all_day"] else f"EXDATE;TZID={timezone}:{value}")
+                    continue
+                _append_event(lines, f"event-{e['id']}@moodle-app", e["created"],
+                              override["title"] + (f" [{e['course_short']}]" if e["course_short"] else ""),
+                              override["note"], override["start_ts"], override["end_ts"], bool(override["all_day"]),
+                              timezone, recurrence_id=key)
     lines.append("END:VCALENDAR")
     return CRLF.join(_fold(ln) for ln in lines) + CRLF

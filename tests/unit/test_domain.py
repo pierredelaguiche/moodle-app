@@ -12,11 +12,11 @@ from moodle_app.domain.weeks import is_divided, week_dir, week_name, week_of_pat
     ("Workshop 3.pdf", "Resource", "Week 3", "Workshops"),
     ("00 intro.pdf", "x", "y", "Lectures"),
     ("notes.pdf", "Past Exam Papers", "Revision", "Exams"),
-    ("lecture 2 slides.pdf", "x", "Workshop section", "Lectures"),     # file name beats section name
+    ("lecture 2 slides.pdf", "x", "Workshop section", "Lectures"),
     ("misc.pdf", "Misc", "Misc", "Other"),
     ("Module Handbook.pdf", "x", "y", "."),
     ("labs.pdf", "x", "y", "Workshops"),
-    ("tabulation.pdf", "x", "y", "Other"),                             # 'lab' inside a word must not match
+    ("tabulation.pdf", "x", "y", "Other"),
 ])
 def test_classify(fname, mod, sec, expect):
     assert classify(DEFAULT_CATEGORIES, fname, mod, sec) == expect
@@ -40,15 +40,15 @@ def test_find_moved(tmp_path):
     a.parent.mkdir()
     a.write_bytes(b"x" * 20000)
     assert find_moved({20000: [a]}, set(), tmp_path / "old" / "Doc.pdf", 20000) == a
-    assert find_moved({20000: [a]}, set(), tmp_path / "old" / "Other.pdf", 20000) == a      # single big candidate
-    assert find_moved({100: [a]}, set(), tmp_path / "old" / "Other.pdf", 100) is None       # small + different name
+    assert find_moved({20000: [a]}, set(), tmp_path / "old" / "Other.pdf", 20000) == a
+    assert find_moved({100: [a]}, set(), tmp_path / "old" / "Other.pdf", 100) is None
 
 
 def test_week_dir_reuses_existing(tmp_path):
     (tmp_path / "Workshops" / "week_02").mkdir(parents=True)
     assert week_dir(tmp_path, "Workshops", 2).name == "week_02"
-    assert week_dir(tmp_path, "Workshops", 3).name == "week_03"            # a new week folder is named like its siblings
-    assert week_dir(tmp_path, "Lectures", 3).name == "Week 03"              # nothing to follow: the default name
+    assert week_dir(tmp_path, "Workshops", 3).name == "week_03"
+    assert week_dir(tmp_path, "Lectures", 3).name == "Week 03"
     assert week_of_path(("Lectures", "Week 04", "x.pdf")) == 4 and week_of_path(("a", "b")) is None
 
 
@@ -76,7 +76,7 @@ def test_week_name_follows_the_existing_style():
     assert week_name(["Week 1", "Week 2"], 10) == "Week 10" and week_name(["Week 1", "Week 2"], 3) == "Week 3"
     assert week_name(["week_01", "week_02"], 3) == "week_03"
     assert week_name(["WEEK-1"], 12) == "WEEK-12"
-    assert week_name(["Week 01", "week3"], 5) in ("Week 05", "week5")      # mixed: either sibling style is acceptable
+    assert week_name(["Week 01", "week3"], 5) in ("Week 05", "week5")
 
 
 def test_is_divided_needs_a_real_week_folder(tmp_path):
@@ -86,3 +86,17 @@ def test_is_divided_needs_a_real_week_folder(tmp_path):
     assert not is_divided(tmp_path / "Lectures") and not is_divided(tmp_path / "Missing")
     (tmp_path / "Lectures" / "Week 2").mkdir()
     assert is_divided(tmp_path / "Lectures")
+
+
+@pytest.mark.parametrize("raw, expected", [("CON", "CON_"), ("aux.pdf", "aux_.pdf"), ("Com1.tar.gz", "Com1_.tar.gz"), ("lpt9 ", "lpt9_"),
+                                           ("Console", "Console"), ("CONTENT.pdf", "CONTENT.pdf"), ("Week 03: Intro?", "Week 03_ Intro_")])
+def test_safe_name_avoids_windows_reserved_and_invalid_names(raw, expected):
+    from moodle_app.domain.util import safe_name
+    assert safe_name(raw) == expected
+
+
+@pytest.mark.parametrize("name", ["CON", "nul.txt", "Lpt1", "COM3.md"])
+def test_layout_rejects_windows_reserved_names(name):
+    from moodle_app.services.layout import LayoutError, clean_name
+    with pytest.raises(LayoutError):
+        clean_name(name)

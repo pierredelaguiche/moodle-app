@@ -1,4 +1,4 @@
-"""Tracker, digest, calendar (+ your own events) and the file editor."""
+
 import os
 import time
 
@@ -18,7 +18,7 @@ NOW, DAY = 1_800_000_000, 86400
 @pytest.fixture
 def env(tmp_path):
     e = make_env(tmp_path)
-    e.mock.courses[0].update(startdate=NOW - 10 * DAY, enddate=NOW + 80 * DAY)        # today is in week 2
+    e.mock.courses[0].update(startdate=NOW - 10 * DAY, enddate=NOW + 80 * DAY)
     for sec, n in ((1, 3), (2, 2), (3, 1)):
         for i in range(n):
             e.mock.add_file(7, sec, sec * 100 + i, f"W{sec} file {i}.pdf", PDF + bytes([sec, i]))
@@ -37,7 +37,7 @@ def download_week(env, section):
     return [p.item.key for p in pend]
 
 
-# ------------------------------------------------------------------ tracker
+
 def test_tracker_weeks_states_and_progress(env):
     keys1 = download_week(env, 1)
     download_week(env, 2)
@@ -46,9 +46,9 @@ def test_tracker_weeks_states_and_progress(env):
     c = t["courses"][0]
     assert (c["current_week"], c["phase"]) == (2, "running")
     w = {x["no"]: x for x in c["weeks"]}
-    assert (w[1]["total"], w[1]["reviewed"], w[1]["pct"], w[1]["state"]) == (3, 2, 67, "behind")       # earlier week, not finished
+    assert (w[1]["total"], w[1]["reviewed"], w[1]["pct"], w[1]["state"]) == (3, 2, 67, "behind")
     assert (w[2]["state"], w[2]["reviewed"]) == ("current", 0)
-    assert w[3]["state"] == "upcoming" and w[3]["downloaded"] == 0                                       # nothing downloaded yet
+    assert w[3]["state"] == "upcoming" and w[3]["downloaded"] == 0
     assert (c["reviewed"], c["total"], c["pct"], c["behind"]) == (2, 6, 33, 1)
     assert c["next_deadline"]["title"] == "Coursework 1"
 
@@ -64,7 +64,7 @@ def test_finishing_a_week_makes_it_done_and_unreview_works(env):
 
 def test_only_downloaded_files_can_be_reviewed_and_ignored_files_leave_the_total(env):
     pend = list(env.ctx.pending.values())
-    assert tracker.set_reviewed(env.ctx, [pend[0].item.key], True) == 0                  # still pending
+    assert tracker.set_reviewed(env.ctx, [pend[0].item.key], True) == 0
     FileService(env.ctx).ignore([p.item.key for p in pend if p.item.section_no == 1])
     c = tracker.build(env.ctx, NOW)["courses"][0]
     assert sum(w["total"] for w in c["weeks"]) == 3 and all(w["no"] != 1 for w in c["weeks"])
@@ -78,7 +78,7 @@ def test_week_keys_and_unknown_dates(env):
     assert tracker.term_week(NOW - 100 * DAY, NOW - 50 * DAY, NOW)[1] == "over"
 
 
-# ------------------------------------------------------------------ digest
+
 def test_digest_focus_and_counts(env):
     d = digest.build(env.ctx, now=NOW)
     assert [x["title"] for x in d["soon"]] == ["Coursework 1"] and not d["overdue"]
@@ -109,7 +109,7 @@ def test_digest_reports_a_moved_deadline(env):
     assert d["moved"][0]["title"] == "Coursework 1" and d["moved"][0]["to"] == NOW + 6 * DAY
 
 
-# ------------------------------------------------------------------ calendar
+
 def test_calendar_merges_deadlines_and_own_events_and_rejects_bad_ranges(env):
     eid = cal.add_event(env.ctx, "Study block", NOW + DAY, NOW + DAY + 7200, course_id=7, note="library")
     cal.add_event(env.ctx, "Reading day", NOW + 4 * DAY, all_day=True)
@@ -151,7 +151,7 @@ def test_own_events_appear_in_the_ics_feed(env):
     assert text.count("BEGIN:VEVENT") == 3 and "UID:event-1@moodle-app" in text
 
 
-# ------------------------------------------------------------------ editor
+
 @pytest.fixture
 def ed(tmp_path):
     root, home = tmp_path / "root", tmp_path / "home"
@@ -170,7 +170,7 @@ def test_read_save_roundtrip_with_backup_and_atomic_replace(ed):
     backups = list((home / "backups").rglob("*notes.md"))
     assert len(backups) == 1 and backups[0].read_text() == "# Hi\nline\n"
     assert not [p for p in (root / "Mod").iterdir() if p.name.endswith(".tmp")]
-    assert e.save("Mod/notes.md", "# Hi\nnew\n", out["sha"])["changed"] is False                  # no-op does not make a backup
+    assert e.save("Mod/notes.md", "# Hi\nnew\n", out["sha"])["changed"] is False
     assert len(list((home / "backups").rglob("*notes.md"))) == 1
 
 
@@ -208,7 +208,7 @@ def test_editor_refuses_escapes_symlinks_binaries_and_bad_encodings(ed, tmp_path
     with pytest.raises(EditorError):
         e.save("Mod/prog.bin", "x", "")
     with pytest.raises(EditorError):
-        e.raw("Mod/notes.md")                                       # only pdf/images are previewed raw
+        e.raw("Mod/notes.md")
     (root / "Mod" / "big.txt").write_bytes(b"x" * 2_000_001)
     assert e.read("Mod/big.txt")["kind"] == "toolarge"
 
@@ -241,9 +241,9 @@ def test_tracker_weeks_follow_the_study_folder_not_the_moodle_section(tmp_path):
     from moodle_app.services.layout import Layout
     e = make_env(tmp_path)
     e.mock.courses[0].update(startdate=NOW - 10 * DAY, enddate=NOW + 80 * DAY)
-    e.mock.add_file(7, 2, 201, "Week 3 slides.pdf", PDF + b"a")          # uploaded one section early: its name says week 3
-    e.mock.add_file(7, 1, 101, "Intro.pdf", PDF + b"b")                  # section 1, no week in the name
-    e.mock.add_file(7, 1, 102, "Handout.pdf", PDF + b"c")                # will be moved into Week 4 by hand
+    e.mock.add_file(7, 2, 201, "Week 3 slides.pdf", PDF + b"a")
+    e.mock.add_file(7, 1, 101, "Intro.pdf", PDF + b"b")
+    e.mock.add_file(7, 1, 102, "Handout.pdf", PDF + b"c")
     run_sync(e.ctx)
     try:
         FileService(e.ctx).download(list(e.ctx.pending.values()))
@@ -252,7 +252,7 @@ def test_tracker_weeks_follow_the_study_folder_not_the_moodle_section(tmp_path):
         Layout(e.ctx).move([rec["Handout.pdf"].rel_path], "CSCI.999 Test Module/Week 4")
         weeks = {w["no"]: sorted(f["name"] for f in w["files"]) for w in tracker.build(e.ctx, NOW)["courses"][0]["weeks"]}
         assert weeks == {1: ["Intro.pdf"], 3: ["Week 3 slides.pdf"], 4: ["Handout.pdf"]}
-        assert tracker.week_keys(e.ctx, 7, 4) == [rec["Handout.pdf"].key]                 # "Mark whole week" ticks the same files
+        assert tracker.week_keys(e.ctx, 7, 4) == [rec["Handout.pdf"].key]
         assert tracker.week_keys(e.ctx, 7, 2) == []
     finally:
         close_env(e)

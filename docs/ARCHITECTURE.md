@@ -4,22 +4,27 @@ Python standard library only in the core (heavy dependencies live in extras `[pd
 build step. Read this before changing a layer.
 
 ## Layers
-Each layer imports only from the ones below it, so pieces are testable alone and replaceable.
+Keep dependencies flowing from entry points through use cases to domain rules and infrastructure adapters. This keeps
+each part testable and replaceable.
 
-```
-cli.py            web/server.py (HTTP) -> web/app.py (backend)    entry points, no business logic
-                  web/jobs.py (queue)   web/static/ (front end)
-services/         sync, files, layout, notes, ai, audio, chat,    one use-case each, take a Ctx
-                  setup, tracker, digest, calendar, editor, ics
-notes/ llm/ tts/  planning + extraction + prompts; LLM providers; the ONLY code that talks to LLMs / TTS (llm/providers.py, tts/providers.py). `notes/pages.py` finds weak PDF pages and renders them; the picture goes out only through `Provider.describe_image`
-moodle/           client, auth, fetch, probe                       the ONLY code that talks to Moodle
-db/               connection, migrations, repos                    the ONLY code that writes SQL
-domain/           classify, duplicates, weeks, years, util         pure rules (folder reads only)
-config.py, host/  settings + data dir; OS actions (trash)          swappable per platform
-```
+- **Entry points:** `cli.py` handles commands. `web/server.py` handles HTTP and access control, then delegates to
+  `web/app.py`; `web/jobs.py` runs background work.
+- **Web UI:** `web/static/` is plain JavaScript that calls the JSON API.
+- **Use cases:** `services/` implements synchronization, file handling, notes, AI, audio, chat, setup, tracking,
+  calendar, editing, and related workflows. Services receive their dependencies through `services/context.py` (`Ctx`).
+- **Domain rules:** `domain/` contains classification, duplicate detection, week/year handling, and other rules. It
+  reads study-folder data but does not own application state.
+- **Moodle integration:** `moodle/` owns Moodle network access: the client, authentication, fetching, and probing.
+- **AI and audio:** `notes/` plans and prepares study material; `llm/` and `tts/` provide model and voice integrations.
+  Their provider modules are the only code that sends content to those services. `notes/pages.py` identifies weak PDF
+  pages; images are sent only through `Provider.describe_image`.
+- **Persistence:** `db/` owns SQLite connections, migrations, and repositories; it is the only layer that issues SQL.
+- **Platform and configuration:** `config.py` owns settings and app-data paths. `host/` wraps OS-specific behavior such
+  as moving files to the trash. `process_lock.py` coordinates stateful operations across app processes.
+
 `services/context.py` (`Ctx`) carries settings, the connection, the Moodle client, a logger, a clock, and the job hooks `check`, `progress`, `detail`, so tests
-inject fakes. Conventions: a docstring per module and public function; new behaviour gets a config key with a default; secrets never go in `config.json`,
-the image or the repo (key files mode 0600, the environment, or a git-ignored `.env`).
+can inject fakes. Source files stay free of explanatory comments and docstrings; this document is the maintained record of the system design. New behaviour
+gets a config key with a default. Secrets never go in `config.json`, the image or the repo (key files mode 0600, the environment, or a git-ignored `.env`).
 
 ## Sync and data
 `moodle.fetch` (network, defensive) → plain records → `services/sync.py` (a transaction per course) → `db/repos.py`. Fetchers return `None` when a function
@@ -76,6 +81,22 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
 - **Layout** (`services/layout.py`): mkdir, rename, rmdir, move, undo, subdivide (plan then execute), the allocation view. Moves rewrite `files.rel_path`,
   `notes_manifest.rel`, `file_targets.folder_rel` and pending destinations, so sync sees no missing file. Module folders are protected. Previews are fetched
   into `<home>/tmp/preview/`, returned, and deleted in `finally`.
+- **Organization** (`services/organization.py`, `domain/organization.py`): precedence is explicit per-file destination (`file_destinations`) > course
+  override (`course_organization`) > global `organization.*` > built-in default. `auto`/`existing` resolve only from the course's existing week folders
+  (`existing_layout`); otherwise `existing` is `flat` and `auto` uses the built-in `category` layout (category folders, then `week_folders` threshold/divided-folder week subfolders in
+  `files.reconcile`). `infer_layout` also reads Moodle section names, but that result is a per-course suggestion the user accepts, never applied silently.
+  `preview`/`apply` reorganize existing files through `Layout.move_plan`, which validates every move first and rolls back on failure; Undo restores paths and
+  explicit destinations. `domain.util.safe_name` suffixes Windows-reserved device names; `layout.clean_name` rejects them.
+  Name styles (`organization.folder_style`, `organization.file_style`; `domain/naming.py`) shape the folder parts `destination` builds and the downloaded file
+  name; `_existing` reuses a folder whose `name_key` matches, so a style never creates a near-duplicate. `preview` plans folder renames bottom-up
+  (`_folder_renames`), then file moves expressed in post-rename paths; `apply` recomputes the folder renames and refuses a stale preview, runs them through
+  `Layout.rename_dirs`, then the file moves. `preview_all`/`apply_all` do this for every followed course and undo everything if one course fails.
+  Case-only renames go through a temporary name (`Layout._move_exact`) so they work on case-insensitive disks.
+  `_folder_renames` also maps folders matching `WEEK_DIR` to `week_label(n, week_naming)` (skipped for `existing`), so `week_3` and `Week 03` never
+  coexist. Global categories: once `organization.categories` is saved, `Settings.categories` returns it as is (`own_categories`); otherwise built-ins
+  plus `keywords`.
+- **Display preferences** (`core.js` `pref`/`setPref`): theme, accent, text size, motion and start page live in `localStorage` and are applied as
+  `data-*` attributes on `<html>` that override the design tokens; they are per browser by design and never reach the server.
 - **Courses/years**: a course is tracked when a top-level folder starts with its module code, or via the `course_folders` setting (`App.add_course`).
   `domain/years.py` lists module folders directly in the study folder and in year folders; `courses.folder_rel` may be `Y1/Name`. `sync.follow_root` rewrites
   every stored path when the study folder moves a level.
@@ -83,6 +104,8 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
 - **Front end**: `Selectable` (core.js) is the only selection code (`data-sel` rows, `data-group` headings). `files.js` holds the shared actions (one list feeds the
   bar, the menu and the keys); `organise.js` is the Files view and draws the arrows into one SVG from `/api/alloc` data (`drawArrows`), redrawn on a
   `requestAnimationFrame` after anything that moves rows. `style.css` starts with tokens (colours, corners, type scale); nothing below uses a literal.
+  `#main` scrolls with a stable scrollbar gutter so re-renders never shift the page; full-window pages (Study, Chat, Files on wide screens) are made
+  non-scrolling in CSS (`#main:has(...)`), never by page code setting styles. Files panes fit their content up to the window height. The pane divider sets `--l`/`--r` on `.org` (ratio in `localStorage.fsplit`, each pane at least 380 px).
 
 ## Read-models
 Tracker (`services/tracker.py`: weeks by `week_of`; numerator = `reviewed`; Audio files are not notes), Digest (since the last "Mark as seen"), Calendar
@@ -98,15 +121,17 @@ during a model call.
   `where`; `AI.describe` is the `target` that plans and answers carry (`/api/ai/target` reads config and calls nothing).
 - **The confirm**: nothing is sent before one that names the model and says where the text goes: the Create dialog lists the plan's targets; chat-style sends
   go through `confirmSend` (core.js), once per model and destination per tab; `modelLine` is the one formatter.
-- **The model table**: `config.model_scopes()` yields the default and the tasks; each has five `FIELDS` marked `table`, validated by `config.update`, shown by
+- **The model table**: `config.model_scopes()` yields the default and the tasks; each has eight `FIELDS` marked `table` (provider, model, server address, command, local, timeout, thinking, cap_output), validated by `config.update`, shown by
   `modelTable` (settings.js) from `App.model_rows`.
 - **Usage** is data (`services/usage.summary`), shown only by `usageChip` (ai.js).
 - **Plans**: `AI.plan` returns editable jobs keyed `kind|source_rel`; `notes_job(select=…)` runs only those. Coursework notes end with a
   `<!-- deadlines: [...] -->` line that `AI.save_deadlines` turns into calendar events.
 - **Notes per week**: `planner.build_plan` groups lecture and workshop-summary sources by week (path, file name, lecture number, `week_hint` from Moodle's
-  section); one job per (kind, week), key `kind|week:N`, output `Notes/Lectures/Week NN.md`, front matter `week:` and `sources:`. Files without a week, code
-  stubs and coursework stay one per file. **Per category** (`group="term"`): one `category_notes` job per category (`Notes/Lectures/Lectures - all weeks.md`),
-  from the weekly notes when each is up to date (by `input_hash`), else from the files in parts with `category_notes_merge`.
+  section); one job per (kind, week), key `kind|week:N`, output `Notes/Lectures/Week NN.md` by default, with front matter `week:` and `sources:`. The
+  `notes.format` setting can opt into standalone `.tex` notes with equivalent comment metadata. Files without a week, code stubs and coursework stay one per
+  file. **Per category** (`group="term"`): one `category_notes` job per category, from weekly notes in the selected format when each is up to date (by
+  `input_hash`), else from the files in parts with `category_notes_merge`. Study guides consume the selected note format; code stubs and audio scripts keep
+  their own formats.
 - **Text extraction**: `notes.extract.extract_info` is the only PDF reader and is an internal step, cached in `<home>/cache/text/` by (path, size, mtime) and
   pruned after 120 days, so notes, questions and the assistant share one extraction.
 - **Audio** (`services/audio.py`, `tts/providers.py`): `make_engine` gives a `ContainerEngine` (OpenAI-style `/audio/speech` at `tts.base_url` or
@@ -144,13 +169,153 @@ Conversations are JSON under `<home>/chat/sessions/`, extra project folders in `
 Tests use `tests/fake_claude.py`, `tests/fake_cli.py` and `tests/mock_tts.py`. Quitting stops running answers.
 
 ## Container (`Dockerfile`, `compose.yaml`)
-The image installs the package with `[pdf]` and, unless `INSTALL_CLAUDE=0`, Claude Code for the user `app`. Three variables are the app's only container hooks:
-`MOODLE_APP_BIND`, `MOODLE_APP_STUDY` (the default `dest_root`) and `MOODLE_APP_CONTAINER` (trash into the data folder). compose publishes the port as
-`127.0.0.1:PORT:PORT`, mounts the study folder, `data/` (`MOODLE_APP_HOME=/data`), `~/.claude` and a projects folder, drops all capabilities, sets
-`TTS_BASE_URL=http://kokoro:8880/v1` and reads secrets from `.env` at run time. `kokoro` (profile `voice`) publishes no port. `tests/unit/test_container.py`
-checks these properties.
+Compose requires `APP_DATA_DIR` and mounts that host directory at `/data`, the same app home used by native and `serve` modes. The database, WAL files,
+settings and private credentials remain together; no database copy or project-local fallback is used. Set `STUDY_DIR` to the same host study folder used by
+native mode; the container sees it at `/study`, while stored paths remain relative to that folder. Compose publishes the app only on `127.0.0.1`, drops
+container capabilities, reads optional secrets from `.env`, and can start the optional Kokoro service with the `voice` profile. The app's process lock
+coordinates migrations and file placement within one side. Across the VM boundary file locks do not hold: on Colima (virtiofs) `flock`/`lockf` taken
+natively are invisible in the container, and simultaneous WAL writers corrupted the database in a test. So `process_lock.hold_writer` keeps a lease file
+(`moodle-app.writer`: realm, pid, heartbeat every 5 s) in the app home; a process whose realm (`container`, or `native:<host>`) differs from a lease beaten
+in the last 20 s refuses to start (`WriterBusy`). Same-realm processes share the lease and rely on the lock and SQLite. The lease is removed at exit.
+`tests/unit/test_container.py` checks compose settings.
+
+## Settings page (`web/static/settings.js`)
+`config.FIELDS` rows are `(key, label, kind, group, help, extra)`; `extra` may set `card` (the card inside the group), `advanced` (inside that card's
+*Advanced* part), `optional` (empty unsets), `restart`, `table`, `options`, `min`/`max`. Kinds: bool, int, float, choice, list, args, text, path, and
+tribool (default/on/off, stored as absent/true/false). `config.PRESETS` are named sets of field changes, shown on Setup and applied as drafts.
+The page keeps all changes as drafts: `edits` (fields), `medits` (model table) and `App.drafts` sources registered by other editors (organization.js
+registers the global categories and rules and the open course; each has `count`, `save`, `discard`). One bar shows the count; *Save changes* posts
+fields and model rows to `/api/settings`, then saves each source. Buttons that would redraw the organization editor are disabled while it has drafts.
 
 ## UI text and seams
 `tests/unit/test_ui_text.py` fails on a string literal over 140 characters in a page script and on an intro paragraph over 110; longer explanations go into a
 `title` tooltip or Help. Seams for later (conventions, not yet interfaces): `moodle/fetch.py` (another LMS as a sibling module), `services/ics.py` (a CalDAV sink),
 `host/bridge.py` (Finder/Explorer/container differences), `llm/providers.py` and `tts/providers.py` (a provider is a class plus a branch in its factory).
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"curve": "linear"}}}%%
+flowchart TD
+
+subgraph group_entry["User entry points"]
+  node_webui["Web interface"]
+  node_http["Local HTTP server<br/>[server.py]"]
+  node_backend["Web backend<br/>[app.py]"]
+  node_cli["CLI commands<br/>[cli.py]"]
+end
+
+subgraph group_moodle["Moodle access"]
+  node_moodle["Moodle service<br/>[client.py]"]
+  node_fetch["Course data fetch<br/>[fetch.py]"]
+end
+
+subgraph group_organize["Course organization"]
+  node_sync["Course synchronization<br/>[sync.py]"]
+  node_fileops["File selection and download<br/>[files.py]"]
+  node_layout["Study-folder layout<br/>[layout.py]"]
+  node_tracker["Progress tracker<br/>[tracker.py]"]
+  node_digest["Deadlines and announcements<br/>[digest.py]"]
+  node_calendar["Calendar views<br/>[calendar.py]"]
+  node_studyfiles[("Study-folder content")]
+end
+
+subgraph group_study["Study features"]
+  node_notes["Notes generation<br/>[notes.py]"]
+  node_planner["Generation planner<br/>[planner.py]"]
+  node_extract["Course text extraction<br/>[extract.py]"]
+  node_pages["Slide page reading<br/>[pages.py]"]
+  node_prompts["Prompt templates<br/>[prompts.py]"]
+  node_ai["AI features<br/>[ai.py]"]
+  node_chat["Course chat<br/>[chat.py]"]
+  node_audio["Audio guides<br/>[audio.py]"]
+  node_llm["Model providers<br/>[providers.py]"]
+  node_tts["Voice providers<br/>[providers.py]"]
+end
+
+subgraph group_platform["Local platform"]
+  node_settings["Configuration<br/>[config.py]"]
+  node_jobs["Background jobs<br/>[jobs.py]"]
+  node_context["Service context<br/>[context.py]"]
+  node_database[("SQLite records<br/>[repos.py]")]
+end
+
+node_user(("Student"))
+node_model{{"Chosen model service"}}
+node_voice{{"Chosen voice engine"}}
+
+node_user -->|"uses"| node_webui
+node_webui -->|"calls API"| node_http
+node_http -->|"routes requests"| node_backend
+node_user -->|"runs commands"| node_cli
+node_cli -->|"loads settings"| node_settings
+node_backend -->|"starts jobs"| node_jobs
+node_jobs -->|"uses context"| node_context
+node_context -->|"creates repositories"| node_database
+node_settings -->|"stores app data"| node_database
+node_backend -->|"refreshes courses"| node_sync
+node_sync -->|"fetches course data"| node_fetch
+node_fetch -->|"requests Moodle data"| node_moodle
+node_sync -->|"coordinates files"| node_fileops
+node_fileops -->|"downloads selected files"| node_moodle
+node_fileops -->|"writes files"| node_studyfiles
+node_backend -->|"serves progress"| node_tracker
+node_backend -->|"serves summaries"| node_digest
+node_backend -->|"serves calendar"| node_calendar
+node_calendar -->|"reads progress"| node_tracker
+node_backend -->|"routes AI actions"| node_ai
+node_backend -->|"routes chat"| node_chat
+node_ai -->|"creates notes"| node_notes
+node_notes -->|"plans generation"| node_planner
+node_planner -->|"extracts source text"| node_extract
+node_planner -->|"reads slide pages"| node_pages
+node_planner -->|"loads prompts"| node_prompts
+node_ai -->|"requests completions"| node_llm
+node_notes -->|"requests completions"| node_llm
+node_chat -->|"requests completions"| node_llm
+node_audio -->|"generates guide text"| node_llm
+node_audio -->|"synthesizes speech"| node_tts
+node_llm -.->|"sends prompts"| node_model
+node_tts -.->|"sends audio text"| node_voice
+node_backend -->|"organizes folders"| node_layout
+node_layout -.->|"organizes content"| node_studyfiles
+
+click node_webui "https://github.com/pierredelaguiche/moodle-app/tree/main/src/moodle_app/web/static"
+click node_http "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/web/server.py"
+click node_backend "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/web/app.py"
+click node_cli "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/cli.py"
+click node_settings "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/config.py"
+click node_jobs "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/web/jobs.py"
+click node_context "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/context.py"
+click node_database "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/db/repos.py"
+click node_moodle "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/moodle/client.py"
+click node_fetch "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/moodle/fetch.py"
+click node_sync "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/sync.py"
+click node_fileops "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/files.py"
+click node_layout "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/layout.py"
+click node_tracker "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/tracker.py"
+click node_digest "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/digest.py"
+click node_calendar "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/calendar.py"
+click node_notes "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/notes.py"
+click node_planner "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/planner.py"
+click node_extract "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/extract.py"
+click node_pages "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/pages.py"
+click node_prompts "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/prompts.py"
+click node_ai "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/ai.py"
+click node_chat "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/chat.py"
+click node_audio "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/audio.py"
+click node_llm "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/llm/providers.py"
+click node_tts "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/tts/providers.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:2.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:2.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:2.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:2.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:2.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:2.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:2.5px,color:#134e4a
+class node_webui,node_http,node_backend,node_cli toneBlue
+class node_moodle,node_fetch toneAmber
+class node_sync,node_fileops,node_layout,node_tracker,node_digest,node_calendar,node_studyfiles toneMint
+class node_notes,node_planner,node_extract,node_pages,node_prompts,node_ai,node_chat,node_audio,node_llm,node_tts toneRose
+class node_settings,node_jobs,node_context,node_database,node_user,node_model,node_voice toneIndigo
+linkStyle default stroke:#475569,stroke-width:2px
+```

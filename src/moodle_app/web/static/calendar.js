@@ -1,5 +1,5 @@
 'use strict';
-/* Calendar: month / week / agenda over deadlines and your own events. Click a day for details, drag your own events to move them. */
+
 (function () {
   let host = null, mode = 'month', cursor = startOfDay(new Date()), picked = null, data = null, showHidden = false, panel = null, cleanupKeys = null;
   const HR0 = 6, HR1 = 23, HH = 44;
@@ -18,22 +18,31 @@
 
   function chip(i) {
     const b = h('button', { class: cls(i), title: `${i.title}${i.course ? ' · ' + i.course : ''}`, draggable: i.type === 'event' ? 'true' : null, onclick: (e) => { e.stopPropagation(); picked = new Date(i.start * 1000); openPanel(startOfDay(picked), i.id); } }, label(i));
-    if (i.type === 'event') b.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', String(i.event_id)); e.dataTransfer.effectAllowed = 'move'; });
+    if (i.type === 'event') b.addEventListener('dragstart', (e) => dragEvent(e, i));
     return b;
   }
-  const moveEvent = safe(async (id, day) => {
-    const ev = data.items.find((i) => i.event_id === id); if (!ev) return;
+  const moveEvent = safe(async (id, day, occurrenceKey) => {
+    const ev = data.items.find((i) => i.event_id === id && i.occurrence_key === occurrenceKey); if (!ev) return;
     const shift = secs(day) - secs(startOfDay(new Date(ev.start * 1000)));
     if (!shift) return;
-    await api('/api/events/update', { id, start: ev.start + shift, end: ev.end ? ev.end + shift : null });
-    toast('Moved “' + ev.title + '”', { undo: safe(async () => { await api('/api/events/update', { id, start: ev.start, end: ev.end }); await load(); }) }); await load();
+    const base = { id, scope: occurrenceKey ? 'occurrence' : 'series', occurrence_key: occurrenceKey };
+    await api('/api/events/update', { ...base, start: ev.start + shift, end: ev.end ? ev.end + shift : null });
+    toast('Moved “' + ev.title + '”', { undo: safe(async () => { await api('/api/events/update', { ...base, start: ev.start, end: ev.end }); await load(); }) }); await load();
   });
+  const dragEvent = (e, item) => {
+    e.dataTransfer.setData('text/plain', JSON.stringify({ id: item.event_id, occurrence_key: item.occurrence_key }));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+  const dropEvent = (e, day) => {
+    try { const item = JSON.parse(e.dataTransfer.getData('text/plain')); moveEvent(Number(item.id), day, item.occurrence_key || null); }
+    catch { toast('Could not read the dragged calendar event.', { err: true }); }
+  };
   function dayCell(day, monthRef) {
     const its = itemsOn(day), isToday = sameDay(day, new Date());
     const c = h('div', { class: 'day' + (isToday ? ' today' : '') + (monthRef !== null && day.getMonth() !== monthRef ? ' out' : '') + (picked && sameDay(picked, day) ? ' sel' : ''), role: 'gridcell', tabindex: '-1', 'aria-label': day.toDateString() + ', ' + its.length + ' items', onclick: () => { picked = day; openPanel(day); }, ondblclick: () => editEvent(null, day) },
-      h('span', { class: 'dn', text: day.getDate() === 1 ? day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : day.getDate(), style: day.getDate() === 1 ? { width: 'auto', padding: '0 6px', 'border-radius': '11px' } : {} }), its.slice(0, 3).map(chip), its.length > 3 ? h('button', { class: 'more', text: `+${its.length - 3} more`, onclick: (e) => { e.stopPropagation(); picked = day; openPanel(day); } }) : null);
+      h('span', { class: 'dn' + (day.getDate() === 1 ? ' long' : ''), text: day.getDate() === 1 ? day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : day.getDate() }), its.slice(0, 3).map(chip), its.length > 3 ? h('button', { class: 'more', text: `+${its.length - 3} more`, onclick: (e) => { e.stopPropagation(); picked = day; openPanel(day); } }) : null);
     c.addEventListener('dragover', (e) => { e.preventDefault(); c.classList.add('dropok'); }); c.addEventListener('dragleave', () => c.classList.remove('dropok'));
-    c.addEventListener('drop', (e) => { e.preventDefault(); c.classList.remove('dropok'); moveEvent(Number(e.dataTransfer.getData('text/plain')), day); });
+    c.addEventListener('drop', (e) => { e.preventDefault(); c.classList.remove('dropok'); dropEvent(e, day); });
     return c;
   }
   function monthView() {
@@ -52,8 +61,8 @@
       const its = itemsOn(d).filter((i) => !i.all_day).sort((a, b) => a.start - b.start), lanes = [];
       its.forEach((i) => { const end = Math.max(i.end || 0, i.start + 1800); let l = lanes.findIndex((e) => e <= i.start); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = end; i._l = l; i._e = end; });
       its.forEach((i) => { const a = new Date(i.start * 1000), top = Math.max(0, ((a.getHours() + a.getMinutes() / 60) - HR0) * HH), hgt = Math.max(20, (i._e - i.start) / 3600 * HH); const n = Math.max(1, lanes.length);
-        const b = h('div', { class: cls(i).replace('ev ', 'tev '), style: { top: Math.min(top, (HR1 - HR0) * HH - 20) + 'px', height: hgt + 'px', left: (i._l / n * 100) + '%', width: (100 / n) + '%' }, title: i.title + (i.course ? ' · ' + i.course : ''), onclick: (e) => { e.stopPropagation(); openPanel(d, i.id); } }, fmtTime(i.start) + ' ' + i.title); if (i.type === 'event') { b.draggable = true; b.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', String(i.event_id)); }); } col.append(b); });
-      col.addEventListener('dragover', (e) => e.preventDefault()); col.addEventListener('drop', (e) => { e.preventDefault(); moveEvent(Number(e.dataTransfer.getData('text/plain')), d); });
+        const b = h('div', { class: cls(i).replace('ev ', 'tev '), style: { top: Math.min(top, (HR1 - HR0) * HH - 20) + 'px', height: hgt + 'px', left: (i._l / n * 100) + '%', width: (100 / n) + '%' }, title: i.title + (i.course ? ' · ' + i.course : ''), onclick: (e) => { e.stopPropagation(); openPanel(d, i.id); } }, fmtTime(i.start) + ' ' + i.title); if (i.type === 'event') { b.draggable = true; b.addEventListener('dragstart', (e) => dragEvent(e, i)); } col.append(b); });
+      col.addEventListener('dragover', (e) => e.preventDefault()); col.addEventListener('drop', (e) => { e.preventDefault(); dropEvent(e, d); });
       if (sameDay(d, new Date())) { const n = new Date(); const y = ((n.getHours() + n.getMinutes() / 60) - HR0) * HH; if (y >= 0 && y <= (HR1 - HR0) * HH) col.append(h('div', { class: 'nowline', style: { top: y + 'px' } })); }
       grid.append(col);
     });
@@ -69,7 +78,11 @@
   function draw() {
     const keep = $('#main').scrollTop;
     const view = mode === 'month' ? monthView() : mode === 'week' ? weekView() : agendaView();
-    clear(host).append(h('div', { class: 'phead' }, h('h1', { text: 'Calendar' }), h('span', { class: 'sub', text: title() }), h('span', { class: 'sp' }), h('button', { class: 'primary', text: 'Add event', onclick: () => editEvent(null, picked || new Date()) })),
+    const importInput = h('input', { type: 'file', accept: '.ics,text/calendar', hidden: true, 'aria-label': 'Choose an iCalendar file',
+      onchange: safe(async (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) await importIcs(await file.text()); }) });
+    clear(host).append(h('div', { class: 'phead' }, h('h1', { text: 'Calendar' }), h('span', { class: 'sub', text: title() }), h('span', { class: 'sp' }),
+      h('button', { text: 'Import .ics', onclick: () => importInput.click() }), importInput,
+      h('button', { class: 'primary', text: 'Add event', onclick: () => editEvent(null, picked || new Date()) })),
       h('div', { class: 'bar' }, h('button', { class: 'icon', 'aria-label': 'Previous', onclick: () => step(-1) }, icon('left')), h('button', { text: 'Today', onclick: () => { cursor = startOfDay(new Date()); picked = cursor; load(); } }), h('button', { class: 'icon', 'aria-label': 'Next', onclick: () => step(1) }, icon('right')),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'View' }, [['month', 'Month'], ['week', 'Week'], ['agenda', 'Agenda']].map(([k, l]) => h('button', { 'aria-pressed': String(mode === k), text: l, onclick: () => { mode = k; draw.scrolled = false; load(); } }))), h('span', { class: 'sp' }),
         h('label', { class: 'row muted' }, h('input', { type: 'checkbox', checked: showHidden, onchange: (e) => { showHidden = e.target.checked; load(); } }), 'Show hidden'), h('span', { class: 'muted', text: '← → to move, t for today' })), view);
@@ -85,32 +98,91 @@
       its.length ? its.map((i) => h('div', { class: 'card', style: { margin: '8px 0', 'border-color': focusId === i.id ? 'var(--accent)' : '' } },
         h('div', { class: 'row' }, h('b', { text: i.title }), h('span', { class: 'sp' }), h('span', { class: 'badge ' + (i.type === 'event' ? 'b-new' : i.overdue ? 'b-overdue' : 'b-warn'), text: i.type === 'event' ? 'Yours' : i.done ? 'Done' : i.overdue ? 'Overdue' : 'Deadline' })),
         h('div', { class: 'meta muted', text: (i.all_day ? 'All day' : fmtTime(i.start) + (i.end ? ' – ' + fmtTime(i.end) : '')) + (i.course ? ' · ' + i.course : '') }), i.note ? h('div', { text: i.note, style: { 'margin-top': '4px' } }) : null,
-        h('div', { class: 'row', style: { 'margin-top': '8px' } }, i.type === 'event' ? [h('button', { text: 'Edit', onclick: () => editEvent(i) }), h('button', { class: 'danger', text: 'Delete', onclick: () => delEvent(i) })]
+        h('div', { class: 'row', style: { 'margin-top': '8px' } }, i.type === 'event' ? (i.series
+          ? [h('button', { text: 'Edit occurrence', onclick: () => editEvent(i, null, 'occurrence') }),
+            h('button', { text: 'Edit series', onclick: () => editEvent(i, null, 'series') }),
+            h('button', { class: 'danger', text: 'Delete occurrence', onclick: () => delEvent(i, 'occurrence') }),
+            h('button', { class: 'danger', text: 'Delete series', onclick: () => delEvent(i, 'series') })]
+          : [h('button', { text: 'Edit', onclick: () => editEvent(i) }), h('button', { class: 'danger', text: 'Delete', onclick: () => delEvent(i) })])
           : [i.url ? h('a', { href: i.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open in Moodle' }) : null, i.status === 'open' ? h('button', { text: i.done ? 'Mark not done' : 'Mark done', onclick: safe(async () => { await api('/api/deadline', { id: i.id, done: !i.done }); await Promise.all([load(), refreshBadges()]); }) }) : null,
             h('button', { text: i.hidden ? 'Unhide' : 'Hide', onclick: safe(async () => { await api('/api/deadline', { id: i.id, hidden: !i.hidden }); await Promise.all([load(), refreshBadges()]); }) })]))) : h('div', { class: 'empty', text: 'Nothing on this day.' }));
     document.body.append(el);
   }
   function closePanel() { $$('.side').forEach((e) => e.remove()); if (host) host.classList.remove('hasside'); }
-  const delEvent = safe(async (i) => { if (!await dialog({ title: 'Delete event?', text: i.title, ok: 'Delete', danger: true })) return; await api('/api/events/delete', { id: i.event_id }); toast('Event deleted'); await load(); });
 
-  const editEvent = safe(async (ev, day) => {
-    const courses = data.courses || [], allDay0 = ev ? ev.all_day : false;
-    const start0 = ev ? ev.start : (() => { const d = new Date(day); if (d.getHours() === 0 && d.getMinutes() === 0) d.setHours(9, 0, 0, 0); return secs(d); })();
-    const end0 = ev ? ev.end : start0 + 3600;
+  async function importIcs(text) {
+    const preview = await api('/api/calendar/import/preview', { text });
+    const selected = new Set(preview.events.filter((item) => item.action !== 'unchanged').map((item) => item.uid));
+    const count = h('span', { class: 'muted' });
+    const apply = h('button', { class: 'primary', text: 'Import selected' });
+    const updateCount = () => {
+      count.textContent = `${selected.size} selected · ${preview.new} new · ${preview.update} changed · ${preview.unchanged} unchanged`;
+      apply.disabled = selected.size === 0;
+    };
+    const rows = preview.events.map((item) => {
+      const checkbox = h('input', { type: 'checkbox', checked: item.action !== 'unchanged', disabled: item.action === 'unchanged',
+        'aria-label': `${item.action}: ${item.title}` });
+      checkbox.addEventListener('change', () => { if (checkbox.checked) selected.add(item.uid); else selected.delete(item.uid); updateCount(); });
+      const repeat = item.recurrence ? ` · ${item.recurrence.freq}${item.recurrence.byday ? ' ' + item.recurrence.byday.join(', ') : ''}` : '';
+      return h('label', { class: 'ics-row' }, checkbox,
+        h('span', { class: 'grow' }, h('b', { text: item.title }), h('span', { class: 'meta', text: `${fmtDT(item.start)} · ${item.timezone}${repeat}` })),
+        h('span', { class: 'badge', text: item.action }));
+    });
+    const dlg = h('dialog', { class: 'ics-dialog' }, h('h3', { text: 'Import calendar events?' }),
+      h('p', { class: 'muted', text: 'Review events before adding them. Matching UIDs update the imported event instead of creating duplicates.' }),
+      count, h('div', { class: 'ics-list' }, rows),
+      h('div', { class: 'btns' }, h('button', { text: 'Cancel', onclick: () => dlg.close('no') }), apply));
+    const chosen = await new Promise((resolve) => {
+      dlg.addEventListener('close', () => { dlg.remove(); resolve(dlg.returnValue === 'yes' ? [...selected] : null); });
+      apply.addEventListener('click', () => dlg.close('yes'));
+      document.body.append(dlg); dlg.showModal(); updateCount();
+    });
+    if (!chosen) return;
+    const result = await api('/api/calendar/import/apply', { text, selected: chosen });
+    toast(`Imported ${result.created}, updated ${result.updated}, unchanged ${result.unchanged}`);
+    await load();
+  }
+
+  const delEvent = safe(async (i, scope = 'series') => {
+    const target = scope === 'occurrence' ? 'this occurrence' : i.series ? 'the whole series' : 'this event';
+    if (!await dialog({ title: 'Delete ' + target + '?', text: i.title, ok: 'Delete', danger: true })) return;
+    await api('/api/events/delete', { id: i.event_id, scope, occurrence_key: i.occurrence_key });
+    toast(scope === 'occurrence' ? 'Occurrence deleted' : 'Event deleted'); await load();
+  });
+
+  const editEvent = safe(async (ev, day, scope = 'series') => {
+    const courses = data.courses || [], allDay0 = ev ? ev.all_day : false, seriesEdit = !!ev?.series && scope === 'series';
+    const start0 = ev ? (seriesEdit ? ev.master_start : ev.start) : (() => { const d = new Date(day); if (d.getHours() === 0 && d.getMinutes() === 0) d.setHours(9, 0, 0, 0); return secs(d); })();
+    const end0 = ev ? (seriesEdit ? ev.master_end : ev.end) : start0 + 3600;
+    const zone = ev ? ev.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const until = ev?.recurrence?.until || toLocalInput(secs(addDays(new Date(start0 * 1000), 90)), true);
     const f = {
       title: h('input', { type: 'text', value: ev ? ev.title : '', placeholder: 'e.g. Study CSCI.323 week 3', 'aria-label': 'Title' }),
       allday: h('input', { type: 'checkbox', checked: allDay0 }), start: h('input', { type: allDay0 ? 'date' : 'datetime-local', value: toLocalInput(start0, allDay0) }), end: h('input', { type: allDay0 ? 'date' : 'datetime-local', value: end0 ? toLocalInput(end0, allDay0) : '' }),
       course: h('select', {}, h('option', { value: '', text: 'No course' }), courses.map((c) => h('option', { value: c.id, text: c.short, selected: ev && ev.course_id === c.id }))), note: h('textarea', { rows: 3 }),
     };
     f.note.value = ev ? ev.note : '';
+    if (scope !== 'occurrence') {
+      f.repeat = h('select', {}, [['', 'Does not repeat'], ['daily', 'Daily'], ['weekly', 'Weekly']].map(([value, text]) => h('option', { value, text, selected: value === (ev?.recurrence?.freq || '') })));
+      f.until = h('input', { type: 'date', value: until });
+      f.timezone = h('input', { type: 'text', value: zone, readonly: true, 'aria-label': 'Time zone (IANA)' });
+    }
     f.allday.addEventListener('change', () => { const on = f.allday.checked; const s = fromLocalInput(f.start.value), e = fromLocalInput(f.end.value); f.start.type = on ? 'date' : 'datetime-local'; f.end.type = on ? 'date' : 'datetime-local'; f.start.value = s ? toLocalInput(s, on) : ''; f.end.value = e ? toLocalInput(e, on) : ''; });
     let nid = 0; const lab = (t, inp) => { inp.id = 'ev' + (++nid); return [h('label', { text: t, for: inp.id }), inp]; };
-    const dlg = h('dialog', {}, h('h3', { text: ev ? 'Edit event' : 'Add event' }), lab('Title', f.title), h('label', { class: 'row' }, f.allday, 'All day'), lab('Starts', f.start), lab('Ends (optional)', f.end), lab('Course (optional)', f.course), lab('Note', f.note),
+    const dlg = h('dialog', {}, h('h3', { text: ev ? (seriesEdit ? 'Edit recurring series' : 'Edit event occurrence') : 'Add event' }),
+      lab('Title', f.title), h('label', { class: 'row' }, f.allday, 'All day'), lab('Starts', f.start), lab('Ends (optional)', f.end),
+      lab('Course (optional)', f.course), lab('Note', f.note),
+      f.repeat ? [lab('Repeat', f.repeat), lab('Repeat until (inclusive)', f.until), lab('Time zone', f.timezone)] : null,
       h('div', { class: 'btns' }, h('button', { text: 'Cancel', onclick: () => dlg.close('no') }), h('button', { class: 'primary', text: ev ? 'Save' : 'Add', onclick: () => dlg.close('yes') })));
     const ok = await new Promise((res) => { dlg.addEventListener('close', () => { res(dlg.returnValue === 'yes'); dlg.remove(); }); document.body.append(dlg); dlg.showModal(); f.title.focus(); });
     if (!ok) return;
     const body = { title: f.title.value, start: fromLocalInput(f.start.value), end: fromLocalInput(f.end.value), all_day: f.allday.checked, course_id: f.course.value ? Number(f.course.value) : null, note: f.note.value };
-    if (ev) await api('/api/events/update', { id: ev.event_id, ...body }); else await api('/api/events', body);
+    if (f.repeat) {
+      body.timezone = f.timezone.value;
+      body.recurrence = f.repeat.value ? { freq: f.repeat.value, until: f.until.value } : null;
+    }
+    if (ev) await api('/api/events/update', { id: ev.event_id, scope, occurrence_key: ev.occurrence_key, ...body });
+    else await api('/api/events', body);
     toast(ev ? 'Event saved' : 'Event added'); await load();
   });
 
