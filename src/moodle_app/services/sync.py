@@ -188,12 +188,24 @@ def run_sync(ctx, m=None, what=None, only_course=None):
         raise
 
 
+def _access(ctx, d, old):
+    status = d.get("status") or (old["status"] if old else "open")
+    if status not in ("open", "unavailable") or not d.get("cmid"):
+        return
+    available = ctx.structure.available(d["cmid"])
+    if available is not None:
+        d["status"] = "open" if available else "unavailable"
+
+
 def sync_deadlines(ctx, m, course_ids, warn):
     caps, site_url, now = getattr(ctx, "caps", fetch.Capabilities()), ctx.site_url, ctx.ts()
     got = {"assign": fetch.fetch_assignments(m, caps, course_ids, site_url, warn),
            "quiz": fetch.fetch_quizzes(m, caps, course_ids, site_url, warn),
            "calendar": fetch.fetch_events(m, caps, set(course_ids), now, warn)}
     days = ctx.settings.sync.get("submission_status_days", 30)
+    attempts = caps.has("mod_quiz_get_user_attempts")
+    if not attempts and got["quiz"]:
+        warn("mod_quiz_get_user_attempts is not enabled on this token; finished quizzes are not detected")
     stats = {"new": 0, "moved": 0, "status": 0, "gone": 0}
     present = set()
     with ctx.conn:
@@ -203,12 +215,17 @@ def sync_deadlines(ctx, m, course_ids, warn):
             for d in items:
                 present.add(d["id"])
                 old = ctx.deadlines.get(d["id"])
-                if source == "assign" and d.get("assignid") and d["due_ts"] >= now - days * 86400 and not (old and old["status"] == "graded"):
+                recent = d["due_ts"] >= now - days * 86400
+                if source == "quiz" and d.get("quizid") and recent and not (old and old["status"] in ("submitted", "graded")) and attempts:
+                    if fetch.fetch_quiz_finished(m, caps, d["quizid"], warn):
+                        d["status"] = "submitted"
+                if source == "assign" and d.get("assignid") and recent and not (old and old["status"] == "graded"):
                     st = fetch.fetch_submission_status(m, caps, d["assignid"], warn)
                     if st:
                         d["status"], d["grade_text"] = st[0], st[1]
                         if st[2] and st[2] > d["due_ts"]:
                             d["due_ts"] = st[2]
+                _access(ctx, d, old)
                 result, was = ctx.deadlines.put(d, now)
                 if result == "new":
                     stats["new"] += 1

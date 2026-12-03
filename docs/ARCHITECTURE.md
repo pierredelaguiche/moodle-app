@@ -39,11 +39,18 @@ the study folder or switching OS does not break records; foreign keys are on.
 | `settings` | JSON key/value (site release, ICS key, voice speed factors, …) |
 | `courses`, `sections`, `activities` | what Moodle says exists; `courses.tracked` = matched to a local folder |
 | `files` | every Moodle file and what happened to it (`pending/downloaded/ignored`, `adopted`, `rel_path`, version signature) |
-| `deadlines` | stable id `course:cmid:kind`; your `hidden/done/note` survive syncs; `seq` bumps on a moved date |
+| `deadlines` | stable id `course:cmid:kind`; your `hidden/done/note` survive syncs; `seq` bumps on a moved date; `status` open, submitted, graded or unavailable |
 | `announcements` | news-forum posts (HTML stored, shown as text), `read` flag |
 | `runs`, `changes` | history |
 | `notes_manifest` | generated files the tool owns, with hashes that protect your edits |
 | `reviewed`, `events`, `file_targets`, `todos` | studied files; your calendar entries; where you want a pending file; (`todos`: schema only) |
+
+**Deadline state** has one definition, `domain/deadlines.py`: `finished` (ticked, submitted or graded) and `overdue` (not done, status `open`,
+not gone, not hidden, due in the last `OVERDUE_WINDOW`), with `OVERDUE_SQL` for the badge count. The deadline list, badge, digest, calendar and
+CLI use it. Sync sets `status`: assignments from `mod_assign_get_submission_status`; recent quizzes become `submitted` when
+`mod_quiz_get_user_attempts` returns a finished attempt; an assignment, quiz or event whose activity Moodle marks `uservisible: false`
+(`activities.available`, schema v6) becomes `unavailable`, and `open` again once Moodle opens it. Twins (same course, kind, title and due time,
+different cmid) share `done` and `hidden`: `App.set_deadline` writes all of them and a new twin inherits them in `Deadlines.put`.
 
 **Behaviour that must not change** (tests in `tests/unit/test_files.py`): only ticked files download and ignored ones stay ignored; every file has a stable
 key (`course:cmid:filepath+filename`); a copy anywhere in the module is matched before a file counts as new; a tracked file you moved is followed; layout
@@ -105,7 +112,9 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
   bar, the menu and the keys); `organise.js` is the Files view and draws the arrows into one SVG from `/api/alloc` data (`drawArrows`), redrawn on a
   `requestAnimationFrame` after anything that moves rows. `style.css` starts with tokens (colours, corners, type scale); nothing below uses a literal.
   `#main` scrolls with a stable scrollbar gutter so re-renders never shift the page; full-window pages (Study, Chat, Files on wide screens) are made
-  non-scrolling in CSS (`#main:has(...)`), never by page code setting styles. Files panes fit their content up to the window height. The pane divider sets `--l`/`--r` on `.org` (ratio in `localStorage.fsplit`, each pane at least 380 px).
+  non-scrolling in CSS (`#main:has(...)`), never by page code setting styles. Files panes fit their content up to the window height. The Moodle pane
+  groups each course by section number either way; `files.group_by` (sent as `group_by` in `/api/alloc`) only picks the heading (`section`: the
+  section's name; `week`: `Week N` with the name beside it), so group ids (`w:<course>:<section>`), open state, counts and arrows do not depend on it. The pane divider sets `--l`/`--r` on `.org` (ratio in `localStorage.fsplit`, each pane at least 380 px).
 
 ## Read-models
 Tracker (`services/tracker.py`: weeks by `week_of`; numerator = `reviewed`; Audio files are not notes), Digest (since the last "Mark as seen"), Calendar
@@ -169,6 +178,8 @@ Conversations are JSON under `<home>/chat/sessions/`, extra project folders in `
 Tests use `tests/fake_claude.py`, `tests/fake_cli.py` and `tests/mock_tts.py`. Quitting stops running answers.
 
 ## Container (`Dockerfile`, `compose.yaml`)
+`dest_root` is stored as a host path. In a container, `config.to_container` maps it through the mounts in `config.MOUNTS` (`/study` ← `MOODLE_APP_STUDY_HOST`,
+`/host` ← `MOODLE_APP_HOME_HOST` when `compose.override.yaml` mounts `$HOME`), and `to_host` maps picked folders back before saving.
 Compose requires `APP_DATA_DIR` and mounts that host directory at `/data`, the same app home used by native and `serve` modes. The database, WAL files,
 settings and private credentials remain together; no database copy or project-local fallback is used. Set `STUDY_DIR` to the same host study folder used by
 native mode; the container sees it at `/study`, while stored paths remain relative to that folder. Compose publishes the app only on `127.0.0.1`, drops

@@ -196,7 +196,7 @@ async function audioGuide(rel, o) {
 function pickFolder(o = {}) {
   return new Promise((resolve) => {
     let cur = null, seq = 0, typed = false;
-    const where = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'Folder path', placeholder: 'Type a path and press Enter' });
+    const where = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'Folder path', placeholder: 'Type a path: Tab completes, Enter opens' });
     const list = h('div', { class: 'pick-list', role: 'listbox', 'aria-label': 'Folders' }), msg = h('div', { class: 'pick-msg muted' }), onHost = h('div', { class: 'pick-msg muted' });
     const choose = h('button', { class: 'primary', text: o.ok || 'Choose this folder', disabled: true });
     const up = h('button', { class: 'ghost', text: '↑ Up', disabled: true });
@@ -214,7 +214,25 @@ function pickFolder(o = {}) {
       } catch (e) { if (n === seq) msg.textContent = e.message; }
     }
     where.addEventListener('input', () => { typed = true; });
-    where.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(where.value.trim()); } });
+    async function complete() {
+      const v = where.value, cut = v.lastIndexOf('/');
+      if (cut < 0) return;
+      const dir = v.slice(0, cut) || '/', pre = v.slice(cut + 1).toLowerCase();
+      let dirs;
+      try { dirs = (await api('/api/fs/dirs?path=' + encodeURIComponent(dir))).dirs; } catch (e) { msg.textContent = e.message; return; }
+      const hits = dirs.filter((d) => d.name.toLowerCase().startsWith(pre));
+      if (!hits.length) { msg.textContent = 'No folder starts with that.'; return; }
+      if (hits.length === 1) { const to = hits[0].path; where.value = to + '/'; await go(to); if (cur === to) where.value = to + '/'; return; }
+      const names = hits.map((d) => d.name); let n = 0;
+      while (names.every((x) => x[n] && x[n].toLowerCase() === names[0][n].toLowerCase())) n++;
+      where.value = (dir === '/' ? '' : dir) + '/' + names[0].slice(0, Math.max(n, pre.length)); typed = true;
+      clear(list).append(...hits.map((d) => h('button', { class: 'pick-dir', role: 'option', title: d.path, onclick: () => go(d.path) }, icon('folder'), h('span', { text: d.name }))));
+      msg.textContent = hits.length + ' folders match. Type more, or pick one.';
+    }
+    where.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(where.value.trim().replace(/(.)\/$/, '$1')); }
+      else if (e.key === 'Tab' && !e.shiftKey && where.value.includes('/')) { e.preventDefault(); complete(); }
+    });
     const dlg = h('dialog', { class: 'picker' }, h('h3', { text: o.title || 'Choose a folder' }), h('div', { class: 'row' }, up, where), onHost, list, msg,
       h('div', { class: 'btns' }, h('button', { text: 'Cancel', onclick: () => dlg.close('no') }), choose));
     choose.onclick = () => dlg.close('yes');
@@ -501,8 +519,8 @@ const Jobs = {
 async function refreshBadges() {
   try { App.S.badges = await api('/api/badges'); } catch (e) { return; }
   const b = App.S.badges;
-  const set = (id, n, cls) => { const el = $('#pill-' + id); if (!el) return; el.textContent = n; el.hidden = !n; el.className = 'pill ' + (cls || ''); };
-  set('files', b.new_files + b.updates, 'info'); set('deadlines', b.overdue || b.due_soon, b.overdue ? 'hot' : 'info'); set('announcements', b.unread, 'info');
+  const set = (id, n, cls, title) => { const el = $('#pill-' + id); if (!el) return; el.textContent = n; el.hidden = !n; el.className = 'pill ' + (cls || ''); el.title = title || ''; };
+  set('files', b.new_files + b.updates, 'info'); set('deadlines', b.overdue || b.due_soon, b.overdue ? 'hot' : 'info', b.overdue ? `${b.overdue} overdue` : `${b.due_soon} due in the next 3 days`); set('announcements', b.unread, 'info');
   const sy = $('#sync').parentElement; sy.classList.toggle('busy', !!b.syncing);
   if (b.running && !Jobs.timer) Jobs.poll();
   const w = $('#syncwhen'); w.textContent = b.syncing ? 'Checking Moodle…' : b.scan_error ? 'Last check failed: ' + b.scan_error : (b.scanned_at ? 'Checked ' + ago(b.scanned_at) : 'Not checked yet'); w.parentElement.classList.toggle('err', !!b.scan_error);

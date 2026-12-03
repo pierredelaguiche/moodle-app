@@ -55,7 +55,7 @@ def test_a_host_path_typed_into_the_docker_version_says_what_to_do(tmp_path, mon
     home.mkdir()
     s = config.load(home)
     monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
-    with pytest.raises(ValueError, match="sees your study folder as /study.*STUDY_DIR in .env"):
+    with pytest.raises(ValueError, match="Docker cannot see that folder.*STUDY_DIR in .env"):
         config.update(s, {"dest_root": "/Users/pierre/Desktop/Work/Uni Lancaster Leipzig"})
     monkeypatch.delenv("MOODLE_APP_CONTAINER")
     with pytest.raises(ValueError, match="that folder does not exist"):

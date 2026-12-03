@@ -29,6 +29,9 @@ Needs Docker Compose 2.24 or newer.
 - State lives in the exact host directory set by `APP_DATA_DIR`, mounted at `/data`. Set it to the native canonical app home
   (`~/Library/Application Support/moodle-app` on macOS) to share the database, settings and Moodle token with native/serve mode.
   Docker refuses to start if `APP_DATA_DIR` is missing. This is deliberately not `./data`.
+- The study folder stays a Mac/host path in settings. Inside Docker it is found under the `STUDY_DIR` mount, so native and Docker share it.
+  If it is outside `STUDY_DIR`, *Settings › Connections* offers *Let Docker see your home folder*: a command that writes `compose.override.yaml`
+  (mounts `$HOME` at `/host`, git-ignored). Opt-in: the container can then reach your whole home folder.
 - **Claude Code** has no browser to sign in inside the container: run `claude setup-token` on your computer and put the token in `.env`
   (`CLAUDE_CODE_OAUTH_TOKEN`) or paste it in *Settings › Connections › AI model › Claude token…*; *Test Claude Code* shows the real error if it fails.
   `ANTHROPIC_API_KEY` works too. `INSTALL_CLAUDE=0` builds without Claude Code.
@@ -49,7 +52,7 @@ override with `MOODLE_APP_HOME` or `--home`. Keep it out of git and treat it lik
 | Page | |
 |---|---|
 | Dashboard | counts, the next 7 days, deadlines, term progress, announcements |
-| Files | Moodle beside your folders, an arrow from each new file to the folder it will go to; only files you tick are downloaded |
+| Files | Moodle beside your folders (grouped by Moodle section, or by week), an arrow from each new file to the folder it will go to; only files you tick are downloaded |
 | AI | make notes (per week or whole term; slides without text can be read from a page image by a vision model), study guides and audio guides; chat with the course; library; prompts |
 | Study | notes, PDFs and text in up to four tiles; Markdown with maths; an assistant that reads only what its context list shows |
 | Chat | Claude Code in a folder you pick, or a plain model chat over files you add |

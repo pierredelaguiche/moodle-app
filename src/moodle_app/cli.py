@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__, config, db
 from .config import ConfigError
+from .domain import deadlines as deadline_rules
 from .moodle import auth
 from .moodle.client import Moodle, MoodleError, NetworkError
 from .process_lock import WriterBusy, hold_writer
@@ -164,7 +165,7 @@ def cmd_deadlines(args):
     for r in rows:
         if not args.all and (r["done"] or r["status"] != "open"):
             continue
-        flag = "OVERDUE " if r["status"] == "open" and r["due_ts"] < now else ""
+        flag = "OVERDUE " if deadline_rules.overdue(r, now) else ""
         print(f"{fmt_ts(r['due_ts']):<17} [{r['course_short']}] {r['title']}  {flag}{r['status'] if r['status'] != 'open' else ''}")
         n += 1
     if not n:

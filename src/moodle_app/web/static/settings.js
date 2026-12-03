@@ -45,12 +45,19 @@
         : (f.kind === 'int' || f.kind === 'float') && inp.value !== '' && !isNaN(+inp.value) ? +inp.value : inp.value;
       const reloadConn = async () => { conn = await api('/api/connections'); draw(); };
       const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied', { ms: 1500 }); } catch (e) { toast('Could not copy: select the address and copy it by hand', { err: true }); } };
+      const HOME_MOUNT = "printf 'services:\\n  app:\\n    volumes:\\n      - ${HOME}:/host\\n' > compose.override.yaml && docker compose up -d";
       function actions(c) {
         if (c.id === 'moodle') return [
           h('button', { class: c.state === 'todo' ? 'primary' : '', text: c.state === 'todo' ? 'Set up Moodle…' : 'Sign in again…', title: 'Opens the quick start: address, sign-in, token', onclick: () => go('help', 'start') }),
           h('button', { text: 'Check Moodle now', disabled: c.state === 'todo', onclick: async () => { await checkMoodle(); reloadConn(); } }),
           h('button', { text: 'Courses…', disabled: c.state === 'todo', title: 'Which courses are followed; add more', onclick: () => pick('Setup') })];
-        if (c.id === 'folder') return [h('button', { class: c.state === 'todo' ? 'primary' : '', text: c.state === 'todo' ? 'Choose the folder…' : 'Change…', onclick: () => pick('Setup') })];
+        if (c.id === 'folder') {
+          const homeBtn = c.docker && !c.home ? h('button', { class: c.state === 'todo' ? 'primary' : '', text: 'Let Docker see your home folder…', title: 'Docker only sees the folder set by STUDY_DIR in .env', onclick: safe(async () => {
+            if (await dialog({ title: 'Let Docker see your home folder', text: 'Run this in the moodle-app folder on your computer, then reload this page. The app still only writes inside the study folder you choose.', path: HOME_MOUNT, ok: 'Copy command' })) copy(HOME_MOUNT);
+          }) }) : null;
+          if (c.docker && !c.home) return [homeBtn];
+          return [h('button', { class: c.state === 'todo' ? 'primary' : '', text: c.state === 'todo' ? 'Choose the folder…' : 'Change…', onclick: () => pick('Setup') })];
+        }
         if (c.id === 'model') {
           const key = c.api_key
             ? h('button', { class: 'danger', text: 'Remove API key', onclick: safe(async () => { if (await dialog({ title: 'Remove the API key?', text: 'The key file is deleted from the data folder. The signed-in claude command is used instead, if there is one.', ok: 'Remove', danger: true })) { await api('/api/setup/key', { key: '' }); toast('Key removed'); reloadConn(); } }) })

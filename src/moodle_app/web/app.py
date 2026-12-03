@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import shutil
 import threading
 import time
 from pathlib import Path
 
+from ..domain import deadlines as deadline_rules
 from ..domain import years
 from ..domain.text import html_to_text
+from ..config import mounts, to_host
 from ..host import get_bridge
 from ..services import calendar as calendar_service
 from ..services import digest as digest_service
@@ -259,14 +262,21 @@ class App:
         return {"now": now, "items": [{
             "id": r["id"], "course": r["course_short"], "title": r["title"], "due_ts": r["due_ts"], "kind": r["kind"],
             "status": r["status"], "grade": r["grade_text"], "url": r["url"], "done": bool(r["done"]), "hidden": bool(r["hidden"]),
-            "overdue": not r["done"] and r["status"] == "open" and r["due_ts"] < now, "cutoff_ts": r["cutoff_ts"], "gone": bool(r["gone"]),
+            "overdue": deadline_rules.overdue(r, now), "cutoff_ts": r["cutoff_ts"], "gone": bool(r["gone"]),
             "note": r["note"]} for r in rows]}
 
     def set_deadline(self, id_, **flags):
         with self.lock, self.x.conn:
             if not self.x.deadlines.get(id_):
                 raise ValueError("unknown deadline")
-            self.x.deadlines.set_flag(id_, **{k: int(v) if k != "note" else str(v)[:500] for k, v in flags.items()})
+            clean = {k: int(v) if k != "note" else str(v)[:500] for k, v in flags.items()}
+            note = {k: v for k, v in clean.items() if k == "note"}
+            if note:
+                self.x.deadlines.set_flag(id_, **note)
+            shared = {k: v for k, v in clean.items() if k != "note"}
+            if shared:
+                for twin in self.x.deadlines.twins(id_):
+                    self.x.deadlines.set_flag(twin, **shared)
 
     def announcements(self):
         with self.lock:
@@ -301,8 +311,8 @@ class App:
             return {"new_files": c.execute("SELECT COUNT(*) FROM files WHERE status='pending'").fetchone()[0],
                     "updates": c.execute("SELECT COUNT(*) FROM files WHERE status='downloaded' AND upd_modified IS NOT NULL").fetchone()[0],
                     "unread": c.execute("SELECT COUNT(*) FROM announcements a JOIN courses c ON c.id=a.course_id WHERE a.read=0").fetchone()[0],
-                    "overdue": c.execute("SELECT COUNT(*) FROM deadlines WHERE gone=0 AND hidden=0 AND done=0 AND status='open' AND due_ts<? "
-                                         "AND due_ts>=?", (now, now - digest_service.OVERDUE_WINDOW)).fetchone()[0],
+                    "overdue": c.execute("SELECT COUNT(*) FROM deadlines WHERE " + deadline_rules.OVERDUE_SQL,
+                                         (now, now - deadline_rules.OVERDUE_WINDOW)).fetchone()[0],
                     "due_soon": c.execute("SELECT COUNT(*) FROM deadlines WHERE gone=0 AND hidden=0 AND done=0 AND status='open' "
                                           "AND due_ts>=? AND due_ts<?", (now, now + 3 * 86400)).fetchone()[0],
                     "scanned_at": self.scanned_at, "scan_error": self.scan_error, "now": now,
@@ -485,7 +495,8 @@ class App:
         items.append({"id": "moodle", "role": "Source", "name": "Moodle", "state": m[0], "summary": m[1], "detail": m[2]})
         items.append({"id": "folder", "role": "Storage", "name": "Study folder", "state": "ok" if st["root_ok"] else "todo",
                       "summary": "In use" if st["root_ok"] else ("Folder not found" if st["dest_root"] else "Not chosen yet"),
-                      "detail": [st["dest_root"]] if st["dest_root"] else []})
+                      "detail": [str(to_host(st["dest_root"]))] if st["dest_root"] else [],
+                      "docker": bool(os.environ.get("MOODLE_APP_CONTAINER")), "home": any(str(c) == "/host" for c, _ in mounts())})
         try:
             p = self.ai.provider()
             llm = ("ok", "Ready", [p.destination])

@@ -169,3 +169,39 @@ def test_calendar_events_are_fetched_in_pages_of_at_most_50(env):
     got = [k for k in deadlines(env) if k.startswith("event:")]
     assert len(got) == 120
     assert not any("Limit must be" in str(w) for w in warnings)
+
+
+def test_a_quiz_you_finished_on_moodle_counts_as_submitted_and_is_never_overdue(env):
+    from moodle_app.domain import deadlines as rules
+    env.mock.quizzes = [{"id": 71, "course": 7, "coursemodule": 410, "name": "Quiz W5", "timeclose": NOW - 2 * DAY},
+                        {"id": 72, "course": 7, "coursemodule": 411, "name": "Quiz W6", "timeclose": NOW - DAY}]
+    env.mock.attempts = {71: [{"state": "finished"}], 72: [{"state": "inprogress"}]}
+    run_sync(env.ctx, what={"deadlines"})
+    d = deadlines(env)
+    assert d["7:410:quiz_close"]["status"] == "submitted" and not rules.overdue(d["7:410:quiz_close"], NOW)
+    assert d["7:411:quiz_close"]["status"] == "open" and rules.overdue(d["7:411:quiz_close"], NOW)
+
+
+def test_a_quiz_restricted_to_another_group_is_not_for_you_until_moodle_opens_it(env):
+    from moodle_app.domain import deadlines as rules
+    env.mock.add_activity(7, 5, 412, "Quiz W5 (A + C)", uservisible=False)
+    env.mock.quizzes = [{"id": 73, "course": 7, "coursemodule": 412, "name": "Quiz W5 (A + C)", "timeclose": NOW - DAY}]
+    run_sync(env.ctx, what={"files", "deadlines"})
+    row = deadlines(env)["7:412:quiz_close"]
+    assert row["status"] == "unavailable" and not rules.overdue(row, NOW)
+    env.mock.sections[7][-1]["modules"][-1]["uservisible"] = True
+    run_sync(env.ctx, what={"files", "deadlines"})
+    row = deadlines(env)["7:412:quiz_close"]
+    assert row["status"] == "open" and rules.overdue(row, NOW)
+
+
+def test_without_the_attempts_function_quizzes_still_sync_with_one_warning(env):
+    env.mock.functions = {"core_enrol_get_users_courses", "core_course_get_contents", "mod_quiz_get_quizzes_by_courses"}
+    env.mock.quizzes = [{"id": 71, "course": 7, "coursemodule": 410, "name": "Quiz W5", "timeclose": NOW - 2 * DAY},
+                        {"id": 72, "course": 7, "coursemodule": 411, "name": "Quiz W6", "timeclose": NOW - DAY}]
+    from moodle_app.moodle.fetch import Capabilities
+    env.ctx.caps = Capabilities(env.mock.functions)
+    s = run_sync(env.ctx, what={"deadlines"})
+    assert sum("mod_quiz_get_user_attempts" in w for w in s["warnings"]) == 1
+    assert deadlines(env)["7:410:quiz_close"]["status"] == "open"
+    assert not any(f == "mod_quiz_get_user_attempts" for f, _ in env.mock.calls)

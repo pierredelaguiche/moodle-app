@@ -21,6 +21,10 @@ setting, except in *Keep existing structure*. Module folders, the notes folder a
 then a leading lecture number (`03_…`), the section name, the section number. Once a file sits in a `Week N` folder, that folder decides, also for the
 Tracker and notes. `moodle-app audit` lists files whose folder disagrees.
 
+**Moodle pane.** Each course's files are grouped by Moodle section, titled with the section's own name in Moodle's order (*Section N* or
+*General* when it has none). *Settings › Sync and files › Group Moodle files by* switches to *Week number* (`Week N`, with the section name beside
+it). This only changes the display; download folders follow *Settings › Organization*.
+
 **Arrows.** Each file still on Moodle has an arrow to the folder it will be saved in (dashed: suggested; solid: your choice; one colour per destination).
 Download follows the arrow. Drag a Moodle file onto a folder to download it there; *Change destination…* only moves the arrow; *Arrows* shows every new
 file or the selection only. Right-click for new folder, split by week, create notes, rename, move, delete (one file, to the trash). `p` previews without
@@ -39,7 +43,10 @@ rename, `m` move, `n` new folder, `g` create notes, `r` mark reviewed. Study: `C
 
 ## Deadlines and the calendar
 A sync reads assignments (due, cut-off, your submission and grade status, extensions), quiz close times and calendar events, and logs moved dates. Tick or
-hide each deadline; your ticks survive syncs. Add daily or weekly events in the Calendar, choose an inclusive end date and the displayed IANA time zone.
+hide each deadline; your ticks survive syncs. A quiz you finished on Moodle counts as submitted; a quiz or activity Moodle does not open to you
+(for example another group's) is marked *Not for you*. Neither is ever *Overdue*. Deadlines that look the same (same course, title and time) are
+ticked and hidden together. *Overdue* means: not done, not submitted, not hidden, due in the last 14 days; the list, the menu badge, the Dashboard
+and the Calendar all use this one rule. The badge is red for overdue and blue for deadlines due in the next 3 days; hover it to see which. Add daily or weekly events in the Calendar, choose an inclusive end date and the displayed IANA time zone.
 Occurrences keep their local wall time across daylight-saving changes; nonexistent spring-forward times move forward, and ambiguous fall-back times use
 the earlier offset. Edit or delete one occurrence or the whole series from its event panel. Expansion is capped at 512 events per series and the calendar
 view covers at most 400 days.
@@ -148,7 +155,7 @@ Guided setup opens the quick start. **Setup** shows each connection and its acti
 module code; others (earlier years, no code) can be followed from the list, and a course you are not enrolled in can be added by its address
 (`…/course/view.php?id=123`) if Moodle lets you open it. Module folders may sit in year folders (`Y1`, `Year 2`); a followed course is offered a folder in its
 year (the level digit of its code, else its start date), and *Follow all* does this for every course. Moving the study folder up or down a level keeps records.
-*Browse…* lists folders to click through (in Docker: `/study` and `/projects`). In *AI models*, a task using a server or command also has a time limit, and for
+*Browse…* lists folders to click through (in Docker: `/study`, `/projects` and, if you let it, your home folder); type a path and press Tab to complete it. In *AI models*, a task using a server or command also has a time limit, and for
 servers *Thinking* and *Answer cap* (default, on, off). Per-task `key_file`, `key_env`, `executable` and `env` (environment for a
 model command) remain `config.json`-only.
 

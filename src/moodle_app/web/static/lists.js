@@ -18,6 +18,7 @@
           h('span', { class: 'tag', text: x.course }),
           h('div', { class: 'grow' }, h('div', { class: 'title' }, x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.title }) : x.title), h('div', { class: 'meta', text: fmtDT(x.due_ts) + ' · ' + relTime(x.due_ts, d.now) + (x.cutoff_ts && x.cutoff_ts !== x.due_ts ? ' · cut-off ' + fmtDT(x.cutoff_ts) : '') }), x.note ? h('div', { class: 'meta', text: '✎ ' + x.note }) : null),
           x.status === 'submitted' ? h('span', { class: 'badge b-done', text: 'Submitted' }) : null, x.status === 'graded' ? h('span', { class: 'badge b-done', text: 'Graded' + (x.grade ? ': ' + x.grade : '') }) : null,
+          x.status === 'unavailable' ? h('span', { class: 'badge', text: 'Not for you', title: 'Moodle says this activity is not open to you, e.g. another group’s' }) : null,
           x.overdue ? h('span', { class: 'badge b-overdue', text: 'Overdue' }) : null, x.hidden ? h('span', { class: 'badge', text: 'Hidden' }) : null, x.gone ? h('span', { class: 'badge', text: 'Removed on Moodle' }) : null,
           x.status === 'open' && !x.gone ? h('button', { class: 'ghost donebtn', title: x.done ? 'Mark as not done' : 'Mark as done', text: x.done ? 'Done ✓' : 'Mark done', onclick: (e) => { e.stopPropagation(); setFlag([x.id], 'done', !x.done, true); } }) : null,
           h('button', { class: 'ghost', title: 'Add a note', text: x.note ? 'Edit note' : 'Note', onclick: (e) => { e.stopPropagation(); editNote(x); } }));

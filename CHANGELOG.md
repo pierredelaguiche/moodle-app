@@ -1,12 +1,28 @@
 # Changelog
 
 ## Unreleased
+### Deadlines
+- **No more done deadlines showing as overdue.** A quiz you finished on Moodle now counts as submitted (`mod_quiz_get_user_attempts`). A quiz or
+  activity Moodle does not open to you, such as another group's, is marked *Not for you* and is never overdue. Deadlines that look identical (same
+  course, title and time) are ticked and hidden together, and a new look-alike inherits the tick.
+- *Overdue* has one rule for the Deadlines list, the menu badge, the Dashboard, the Calendar and the CLI (the Calendar also marked hidden deadlines and
+  ones older than 14 days). The badge says on hover whether it counts overdue (red) or due in the next 3 days (blue).
+- Schema v6 (`activities.available`); runs on start. Rebuild Docker (`docker compose up -d --build`).
+
+### Files
+- The Moodle pane groups each course by Moodle section, titled with the section's own name in Moodle's order (*Section N* or *General* when unnamed).
+  The previous *Week N* grouping is one setting away: *Settings › Sync and files › Group Moodle files by* (`files.group_by`: `section`, default, or
+  `week`). Display only; download folders do not change. *Folders hidden in Files* moved into the same *Files page* card.
+
 ### Release and project
 - Release workflow: a `v*` tag builds the wheel and sdist, double-click app folders for macOS, Windows and Linux (PyInstaller), and a draft GitHub
   release. Publishing to PyPI uses trusted publishing and stays off until the repository variable `PYPI_PUBLISH` is `true`.
 - `SECURITY.md` (private vulnerability reporting), `CONTRIBUTING.md`, `docs/DATA-FLOW.md` and `docs/ACCESSIBILITY.md`.
 
 ### Settings and organization
+- Docker finds a study folder saved as a Mac path inside the `STUDY_DIR` mount, and saves picked folders as Mac paths, so native and Docker
+  share one setting. When Docker cannot see the folder, *Settings › Connections* offers an opt-in home-folder mount (`compose.override.yaml`).
+  The folder picker completes paths with Tab. Needs `docker compose up -d --build`.
 - Files: *To place* is gone (it overlapped *New* and included ignored files); *Show* filters no longer overlap and default to New. Module headings say
   `3 new · 1 updated` instead of "to place". The divider between the Moodle and Your folders panes can be dragged, moved with arrow keys and reset by double-click.
 - Settings are grouped by user goal, searchable, and use save/discard drafts with restart indicators. Setup links to the guided quick start; model selection

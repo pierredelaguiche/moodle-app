@@ -95,6 +95,8 @@ def build_ics(rows, name="Moodle deadlines", alarms=DEFAULT_ALARMS, events=()):
             desc.append("Submitted")
         if r["status"] == "graded":
             desc.append("Graded" + (f": {r['grade_text']}" if r["grade_text"] else ""))
+        if r["status"] == "unavailable":
+            desc.append("Not available to you on Moodle")
         if r["cutoff_ts"]:
             desc.append("Cut-off: " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(r["cutoff_ts"])))
         if r["note"]:
@@ -107,7 +109,7 @@ def build_ics(rows, name="Moodle deadlines", alarms=DEFAULT_ALARMS, events=()):
                   f"STATUS:{'CANCELLED' if r['gone'] else 'CONFIRMED'}"]
         if r["url"]:
             lines.append(f"URL:{r['url']}")
-        if not r["gone"] and not done:
+        if not r["gone"] and not done and r["status"] != "unavailable":
             for a in alarms:
                 lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_esc(title)}", f"TRIGGER:{a}", "END:VALARM"]
         lines.append("END:VEVENT")

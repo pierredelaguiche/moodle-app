@@ -41,6 +41,7 @@ NAME_STYLES = [
     ["pascal", "PascalCase (LectureNotes03)"],
     ["camel", "camelCase (lectureNotes03)"],
 ]
+DEFAULT_FILES = {"group_by": "section"}
 DEFAULT_SYNC = {"files": True, "deadlines": True, "announcements": True, "submission_status_days": 30, "min_interval_minutes": 15}
 HIDE_DEFAULT = ["_moodle_sync", "__pycache__", "node_modules"]
 
@@ -70,6 +71,7 @@ class Settings:
     week_folders: dict = field(default_factory=lambda: dict(DEFAULT_WEEK_RULE))
     organization: dict = field(default_factory=lambda: deepcopy(DEFAULT_ORGANIZATION))
     tree_hide: list = field(default_factory=lambda: list(HIDE_DEFAULT))
+    files: dict = field(default_factory=lambda: dict(DEFAULT_FILES))
     llm: dict = field(default_factory=dict)
     notes: dict = field(default_factory=dict)
     chat: dict = field(default_factory=dict)
@@ -105,6 +107,8 @@ class Settings:
         if not self.dest_root:
             raise ConfigError('Set "dest_root" (the folder that holds one folder per module) in ' + str(self.config_path))
         if not self.dest_root.is_dir():
+            if os.environ.get("MOODLE_APP_CONTAINER"):
+                raise ConfigError(f"Docker cannot see {self.dest_root}: set STUDY_DIR in .env to it (or a folder above it), or let Docker see your home folder")
             raise ConfigError(f"dest_root does not exist: {self.dest_root}")
         return self.dest_root
 
@@ -112,6 +116,33 @@ class Settings:
         if not self.site_url:
             raise ConfigError('Set "site_url" in ' + str(self.config_path))
         return self.site_url
+
+
+MOUNTS = (("/study", "MOODLE_APP_STUDY_HOST"), ("/host", "MOODLE_APP_HOME_HOST"))
+
+
+def mounts() -> list:
+    if not os.environ.get("MOODLE_APP_CONTAINER"):
+        return []
+    return [(Path(c), Path(os.environ[e])) for c, e in MOUNTS if os.environ.get(e) and Path(c).is_dir()]
+
+
+def _swap(p: Path, pairs) -> "Path | None":
+    for a, b in pairs:
+        if p == a or a in p.parents:
+            return b / p.relative_to(a)
+    return None
+
+
+def to_container(p: "Path | str") -> Path:
+    p = Path(p).expanduser()
+    pairs = sorted(((h, c) for c, h in mounts()), key=lambda x: -len(x[0].parts))
+    return _swap(p, pairs) or p if pairs and not p.is_dir() else p
+
+
+def to_host(p: "Path | str") -> Path:
+    p = Path(p)
+    return _swap(p, mounts()) or p
 
 
 def load(home: "Path | str | None" = None) -> Settings:
@@ -126,7 +157,7 @@ def load(home: "Path | str | None" = None) -> Settings:
         except ValueError as e:
             raise ConfigError(f"{p} is not valid JSON: {e}")
         s.site_url = (raw.get("site_url") or "").rstrip("/")
-        s.dest_root = Path(raw["dest_root"]).expanduser() if raw.get("dest_root") else s.dest_root
+        s.dest_root = to_container(raw["dest_root"]) if raw.get("dest_root") else s.dest_root
         s.exclude_course_ids = {str(x) for x in raw.get("exclude_course_ids", [])}
         s.keywords = raw.get("keywords") or {}
         s.week_folders = {**DEFAULT_WEEK_RULE, **(raw.get("week_folders") or {})}
@@ -134,6 +165,7 @@ def load(home: "Path | str | None" = None) -> Settings:
         s.own_categories = bool((raw.get("organization") or {}).get("categories"))
         s.organization["categories"] = {**s.keywords, **s.organization.get("categories", {})}
         s.tree_hide = raw.get("tree_hide", s.tree_hide)
+        s.files = {**DEFAULT_FILES, **(raw.get("files") or {})}
         s.llm = raw.get("llm") or {}
         s.notes = raw.get("notes") or {}
         s.tts = raw.get("tts") or {}
@@ -237,7 +269,9 @@ FIELDS = [
      {"min": 1, "max": 50, "card": "Downloads"}),
     ("week_folders.categories", "Categories with week subfolders", "list", "Sync and files", "Automatic layout only, one per line, e.g. Lectures.",
      {"card": "Downloads", "advanced": True}),
-    ("tree_hide", "Folders hidden in Files", "list", "Sync and files", "One name per line. Folders starting with a dot are always hidden.", {"card": "Downloads"}),
+    ("files.group_by", "Group Moodle files by", "choice", "Sync and files", "How the Moodle pane in Files groups each course. Display only; folders do not change.",
+     {"options": [["section", "Moodle section (its own name)"], ["week", "Week number"]], "card": "Files page"}),
+    ("tree_hide", "Folders hidden in Files", "list", "Sync and files", "One name per line. Folders starting with a dot are always hidden.", {"card": "Files page"}),
     ("llm.stop_at", "Stop at this share of your plan limit", "float", "AI and audio", "0.8 stops AI jobs at 80% of your 5-hour or weekly Claude limit.",
      {"min": 0.05, "max": 1, "card": "Usage"}),
     ("notes.max_input_tokens", "Course text per request (tokens)", "int", "AI and audio", "About 4 characters each. Less is cheaper; more reads longer files whole.",
@@ -334,7 +368,7 @@ def _raw(s: Settings) -> dict:
 DEFAULTS = {"open_on_launch": "tab", "port": 8765, "timezone": "Europe/Berlin", "sync.files": True, "sync.deadlines": True,
             "sync.announcements": True, "sync.min_interval_minutes": 15, "sync.parallel_downloads": 4, "sync.submission_status_days": 30,
             "week_folders.threshold": DEFAULT_WEEK_RULE["threshold"], "week_folders.categories": DEFAULT_WEEK_RULE["categories"],
-            "notes.max_input_tokens": 24000, "tree_hide": HIDE_DEFAULT, "llm.stop_at": 0.8,
+            "notes.max_input_tokens": 24000, "tree_hide": HIDE_DEFAULT, "files.group_by": "section", "llm.stop_at": 0.8,
             "organization.layout": "auto", "organization.fallback": DEFAULT_ORGANIZATION["fallback"],
             "organization.week_detection": "automatic", "organization.week_naming": "Week NN",
             "organization.folder_style": "keep", "organization.file_style": "keep",
@@ -354,6 +388,8 @@ def editable(s: Settings) -> dict:
             v = "on" if v is True else "off" if v is False else ""
         if key == "dest_root" and not v and os.environ.get("MOODLE_APP_STUDY"):
             v = os.environ["MOODLE_APP_STUDY"]
+        if key == "dest_root" and v:
+            v = str(to_host(v))
         out.append({"key": key, "label": label, "kind": kind, "group": group, "help": help_, "value": v, "table": bool(extra.get("table")),
                     "options": extra.get("options"), "min": extra.get("min"), "max": extra.get("max"), "restart": bool(extra.get("restart")),
                     "card": extra.get("card") or group, "advanced": bool(extra.get("advanced")), "placeholder": hints.get(key, "")})
@@ -410,10 +446,10 @@ def _clean(key, kind, extra, v):
         except Exception:
             raise ValueError("Time zone: not a known name (try Europe/Zurich)")
     elif key == "dest_root":
-        if v and not Path(v).expanduser().is_dir():
+        if v and not to_container(v).is_dir():
             if os.environ.get("MOODLE_APP_CONTAINER"):
-                raise ValueError("Study folder: the app runs in Docker and sees your study folder as /study. To use another folder, "
-                                 "set STUDY_DIR in .env to it and run `docker compose up -d`")
+                raise ValueError("Study folder: Docker cannot see that folder. Set STUDY_DIR in .env to it (or a folder above it), "
+                                 "or let Docker see your home folder, then run `docker compose up -d`")
             raise ValueError("Study folder: that folder does not exist")
     elif key == "notes.output_dir":
         if not v or "/" in v or v.startswith("."):
@@ -457,6 +493,8 @@ def update(s: Settings, changes: dict) -> list:
         except ValueError as e:
             errors.append(str(e))
             continue
+        if key == "dest_root" and clean:
+            clean = str(to_host(clean))
         if clean is None or (kind != "tribool" and (key in ("dest_root", "site_url", "tts.base_url", "tts.design_url", "tts.design_model",
                                                            "llm.executable", "llm.key_env", "notes.prompts_dir") or extra.get("table")) and clean in ("", [], False)):
             _unset(raw, key)
@@ -475,7 +513,7 @@ def update(s: Settings, changes: dict) -> list:
         raise ValueError("; ".join(errors))
     write_private(s.config_path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     fresh = load(s.home)
-    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "organization", "tree_hide", "llm", "notes", "sync", "open_on_launch", "tts", "chat")}
+    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "organization", "tree_hide", "files", "llm", "notes", "sync", "open_on_launch", "tts", "chat")}
     for k, val in live.items():
         setattr(s, k, val)
     s.site_url, s.dest_root, s.timezone = fresh.site_url, fresh.dest_root, fresh.timezone

@@ -26,6 +26,7 @@ services:
       TTS_BASE_URL: http://kokoro:8880/v1        # the voice engine below, by its service name (used by audio guides)
       MOODLE_APP_STUDY_HOST: ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}     # shown by the folder picker: where /study is on your computer
       MOODLE_APP_PROJECTS_HOST: ${PROJECTS_DIR:-./data/projects}
+      MOODLE_APP_HOME_HOST: ${HOME}                 # used only when compose.override.yaml mounts it at /host
     volumes:
       - ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}:/study
       - ${APP_DATA_DIR:?set APP_DATA_DIR to the canonical native app-data directory}:/data

@@ -28,6 +28,7 @@ class MockMoodle:
         self.assignments = {}
         self.submission = {}
         self.quizzes = []
+        self.attempts = {}
         self.events = []
         self.forums = []
         self.discussions = {}
@@ -57,6 +58,10 @@ class MockMoodle:
         parent = self._section(course, parent_section)
         parent["modules"].append({"id": cmid, "name": name, "modname": "subsection", "instance": instance})
         self._section(course, delegated_section, name=name, component="mod_subsection", itemid=instance)
+
+    def add_activity(self, course, section, cmid, name, modname="quiz", uservisible=True):
+        self._section(course, section)["modules"].append({"id": cmid, "name": name, "modname": modname, "instance": cmid,
+                                                          "uservisible": uservisible})
 
     def clear_files(self, course):
         self.sections[course] = []
@@ -90,7 +95,7 @@ class MockMoodle:
                 if fn == "core_webservice_get_site_info":
                     names = sorted(mock.functions) if mock.functions is not None else [
                         "core_enrol_get_users_courses", "core_course_get_contents", "mod_assign_get_assignments",
-                        "mod_assign_get_submission_status", "mod_quiz_get_quizzes_by_courses",
+                        "mod_assign_get_submission_status", "mod_quiz_get_quizzes_by_courses", "mod_quiz_get_user_attempts",
                         "core_calendar_get_action_events_by_timesort", "mod_forum_get_forums_by_courses", "mod_forum_get_forum_discussions"]
                     return self._json({"sitename": "Mock", "fullname": "Test Student", "userid": 1, "release": "4.5.15",
                                        "functions": [{"name": f, "version": "1"} for f in names]})
@@ -109,6 +114,9 @@ class MockMoodle:
                     return self._json(mock.submission.get(int(one("assignid")), {"lastattempt": {"submission": {"status": "new"}}}))
                 if fn == "mod_quiz_get_quizzes_by_courses":
                     return self._json({"quizzes": [z for z in mock.quizzes if z["course"] in ids], "warnings": []})
+                if fn == "mod_quiz_get_user_attempts":
+                    got = mock.attempts.get(int(one("quizid")), [])
+                    return self._json({"attempts": [a for a in got if one("status") in ("", "all", a["state"])], "warnings": []})
                 if fn == "core_calendar_get_action_events_by_timesort":
                     lim = int(one("limitnum") or 0)
                     if not 1 <= lim <= 50:

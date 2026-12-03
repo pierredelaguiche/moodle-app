@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import time
 
+from ..domain import deadlines as rules
 from ..domain.text import html_to_text
 from . import tracker
 
 DAY = 86400
-OVERDUE_WINDOW = 14 * DAY
+OVERDUE_WINDOW = rules.OVERDUE_WINDOW
 
 
 def _day_label(due, now):
@@ -28,7 +29,7 @@ def build(ctx, since=None, now=None):
     since = since if since is not None else (seen or now - 7 * DAY)
     rows = ctx.deadlines.upcoming(now - OVERDUE_WINDOW, include_hidden=False)
     open_ = [r for r in rows if not r["done"] and r["status"] == "open"]
-    overdue = [r for r in open_ if r["due_ts"] < now]
+    overdue = [r for r in open_ if rules.overdue(r, now)]
     soon = [r for r in open_ if now <= r["due_ts"] < now + 7 * DAY]
     later = [r for r in open_ if now + 7 * DAY <= r["due_ts"] < now + 21 * DAY]
 

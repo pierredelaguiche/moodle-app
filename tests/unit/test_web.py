@@ -794,3 +794,39 @@ def test_model_table_time_limit_thinking_and_answer_cap_round_trip(web):
     assert req(web, "/api/settings", {"changes": {"llm.tasks.notes.timeout": "", "llm.tasks.notes.thinking": "", "llm.tasks.notes.cap_output": ""}})[0] == 200
     notes = json.loads(s.config_path.read_text())["llm"]["tasks"]["notes"]
     assert not {"timeout", "thinking", "cap_output"} & set(notes)
+
+
+def test_files_group_by_setting_defaults_to_section_and_reaches_the_files_page(web):
+    st, g = req(web, "/api/settings", method="GET")
+    f = next(x for x in g["fields"] if x["key"] == "files.group_by")
+    assert f["value"] == "section" and f["group"] == "Sync and files" and not f["restart"] and [o[0] for o in f["options"]] == ["section", "week"]
+    assert req(web, "/api/alloc", method="GET")[1]["group_by"] == "section"
+    assert req(web, "/api/settings", {"changes": {"files.group_by": "week"}})[0] == 200
+    assert json.loads(web.ctx.settings.config_path.read_text())["files"] == {"group_by": "week"}
+    assert req(web, "/api/alloc", method="GET")[1]["group_by"] == "week"
+    assert req(web, "/api/settings", {"changes": {"files.group_by": "month"}})[0] == 400
+
+
+def test_look_alike_deadlines_are_ticked_together_and_every_view_agrees_on_overdue(web, monkeypatch):
+    web.mock.quizzes = [{"id": 81, "course": 7, "coursemodule": 501, "name": "Quiz Group A+B", "timeclose": NOW + DAY},
+                        {"id": 82, "course": 7, "coursemodule": 502, "name": "Quiz Group A+B", "timeclose": NOW + DAY},
+                        {"id": 83, "course": 7, "coursemodule": 503, "name": "Quiz W9", "timeclose": NOW + DAY + 60}]
+    web.app.refresh()
+    monkeypatch.setattr(web.ctx, "ts", lambda: NOW + 3 * DAY)
+
+    def views():
+        lst = {i["id"] for i in req(web, "/api/deadlines")[1]["items"] if i["overdue"]}
+        cal = {i["id"] for i in req(web, f"/api/calendar?from={NOW - DAY}&to={NOW + 5 * DAY}")[1]["items"] if i["overdue"]}
+        dig = {i["id"] for i in req(web, "/api/digest")[1]["overdue"]}
+        assert lst == cal == dig and req(web, "/api/badges")[1]["overdue"] == len(lst)
+        return lst
+    assert views() == {"7:301:assign", "7:501:quiz_close", "7:502:quiz_close", "7:503:quiz_close"}
+    assert req(web, "/api/deadline", {"id": "7:501:quiz_close", "done": True})[0] == 200
+    assert views() == {"7:301:assign", "7:503:quiz_close"}
+    assert req(web, "/api/deadline", {"id": "7:503:quiz_close", "hidden": True})[0] == 200
+    assert views() == {"7:301:assign"}
+    web.mock.quizzes.append({"id": 84, "course": 7, "coursemodule": 504, "name": "Quiz Group A+B", "timeclose": NOW + DAY})
+    web.app.refresh()
+    assert req(web, "/api/deadline", {"id": "7:301:assign", "done": True})[0] == 200
+    assert views() == set() and req(web, "/api/badges")[1]["overdue"] == 0
+    assert web.ctx.deadlines.get("7:504:quiz_close")["done"] == 1

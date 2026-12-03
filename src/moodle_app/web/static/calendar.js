@@ -96,7 +96,7 @@
     const el = h('aside', { class: 'side', role: 'dialog', 'aria-label': day.toDateString() }, h('h3', {}, day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }), h('span', { class: 'sp' }), h('button', { class: 'ghost icon', 'aria-label': 'Close', onclick: () => { closePanel(); panel = null; } }, icon('x'))),
       h('button', { class: 'primary', text: 'Add event', onclick: () => editEvent(null, day), style: { 'margin-bottom': '10px' } }),
       its.length ? its.map((i) => h('div', { class: 'card', style: { margin: '8px 0', 'border-color': focusId === i.id ? 'var(--accent)' : '' } },
-        h('div', { class: 'row' }, h('b', { text: i.title }), h('span', { class: 'sp' }), h('span', { class: 'badge ' + (i.type === 'event' ? 'b-new' : i.overdue ? 'b-overdue' : 'b-warn'), text: i.type === 'event' ? 'Yours' : i.done ? 'Done' : i.overdue ? 'Overdue' : 'Deadline' })),
+        h('div', { class: 'row' }, h('b', { text: i.title }), h('span', { class: 'sp' }), h('span', { class: 'badge ' + (i.type === 'event' ? 'b-new' : i.overdue ? 'b-overdue' : 'b-warn'), text: i.type === 'event' ? 'Yours' : i.done ? 'Done' : i.status === 'unavailable' ? 'Not for you' : i.overdue ? 'Overdue' : 'Deadline' })),
         h('div', { class: 'meta muted', text: (i.all_day ? 'All day' : fmtTime(i.start) + (i.end ? ' – ' + fmtTime(i.end) : '')) + (i.course ? ' · ' + i.course : '') }), i.note ? h('div', { text: i.note, style: { 'margin-top': '4px' } }) : null,
         h('div', { class: 'row', style: { 'margin-top': '8px' } }, i.type === 'event' ? (i.series
           ? [h('button', { text: 'Edit occurrence', onclick: () => editEvent(i, null, 'occurrence') }),

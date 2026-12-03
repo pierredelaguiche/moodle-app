@@ -78,7 +78,8 @@ def fetch_contents(m: Moodle, course_id):
         for mod in sec.get("modules", []):
             cmid = mod.get("id")
             activities.append({"cmid": cmid, "section_no": secn, "modname": mod.get("modname", ""), "instance": mod.get("instance"),
-                               "name": mod.get("name") or "", "url": mod.get("url") or "", "visible": bool(mod.get("visible", 1))})
+                               "name": mod.get("name") or "", "url": mod.get("url") or "", "visible": bool(mod.get("visible", 1)),
+                               "available": bool(mod.get("uservisible", True))})
             for ct in mod.get("contents") or []:
                 if ct.get("type") != "file" or not ct.get("fileurl"):
                     continue
@@ -147,8 +148,15 @@ def fetch_quizzes(m: Moodle, caps, course_ids, site_url, warn: Callable = print)
             continue
         items.append({"id": f"{q['course']}:{cmid}:quiz_close", "course_id": q["course"], "cmid": cmid, "kind": "quiz_close",
                       "title": f"{q.get('name') or 'Quiz'} (closes)", "due_ts": close, "allow_from_ts": q.get("timeopen") or None,
-                      "url": f"{site_url.rstrip('/')}/mod/quiz/view.php?id={cmid}", "source": "quiz"})
+                      "url": f"{site_url.rstrip('/')}/mod/quiz/view.php?id={cmid}", "source": "quiz", "quizid": q.get("id")})
     return items
+
+
+def fetch_quiz_finished(m: Moodle, caps, quizid, warn: Callable = print):
+    out = _try(m, "mod_quiz_get_user_attempts", caps, warn, quizid=quizid, status="finished", includepreviews=0)
+    if out is None:
+        return None
+    return any(a.get("state") == "finished" for a in (out or {}).get("attempts", []) or [])
 
 
 EVENT_PAGE = 50

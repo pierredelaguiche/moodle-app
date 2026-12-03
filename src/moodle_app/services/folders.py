@@ -5,6 +5,8 @@ import os
 import sys
 from pathlib import Path
 
+from ..config import to_container
+
 MAX_DIRS = 1000
 
 
@@ -13,7 +15,7 @@ def roots():
     if os.environ.get("MOODLE_APP_BROWSE_ROOTS"):
         found = [Path(p).expanduser() for p in os.environ["MOODLE_APP_BROWSE_ROOTS"].split(os.pathsep) if p.strip()]
     elif os.environ.get("MOODLE_APP_CONTAINER"):
-        found = [Path("/study"), Path("/projects")]
+        found = [Path("/host"), Path("/study"), Path("/projects")]
     else:
         found = [Path.home()] + ([Path("/Volumes")] if sys.platform == "darwin" else [])
     return [p.resolve() for p in found if p.is_dir()]
@@ -23,7 +25,7 @@ def _hosts():
 
     if not os.environ.get("MOODLE_APP_CONTAINER"):
         return {}
-    pairs = (("/study", "MOODLE_APP_STUDY_HOST"), ("/projects", "MOODLE_APP_PROJECTS_HOST"))
+    pairs = (("/host", "MOODLE_APP_HOME_HOST"), ("/study", "MOODLE_APP_STUDY_HOST"), ("/projects", "MOODLE_APP_PROJECTS_HOST"))
     return {Path(c).resolve(): os.environ[e] for c, e in pairs if os.environ.get(e)}
 
 
@@ -39,10 +41,10 @@ def browse(path=None):
 
     rs, hosts = roots(), _hosts()
     if not path:
-        named = {Path("/study").resolve(): "study folder", Path("/projects").resolve(): "projects"}
+        named = {Path("/host").resolve(): "home", Path("/study").resolve(): "study folder", Path("/projects").resolve(): "projects"}
         return {"path": None, "parent": None, "host": None, "truncated": False,
                 "dirs": [{"name": f"{Path(hosts[r]).name} ({named.get(r, r.name)})" if r in hosts else str(r), "path": str(r)} for r in rs]}
-    p = Path(str(path)).expanduser()
+    p = to_container(str(path))
     if not p.is_absolute():
         raise ValueError("give a full path, starting with /")
     p = p.resolve()

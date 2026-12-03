@@ -413,4 +413,4 @@ class Layout:
                           "first_seen": r.first_seen, "chosen": r.key in targets, "reviewed": r.key in reviewed})
         return {"courses": [{"id": c["id"], "short": c["shortname"], "name": c["fullname"], "folder": c["folder_rel"]}
                             for c in courses.values()],
-                "files": files, "now": x.ts()}
+                "files": files, "now": x.ts(), "group_by": x.settings.files.get("group_by", "section")}

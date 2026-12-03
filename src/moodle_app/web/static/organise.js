@@ -71,8 +71,11 @@
       const cf = vis.filter((f) => f.course === course.id); if (!cf.length) continue;
       const weeks = [...new Set(cf.map((f) => f.section))].sort((a, b) => a - b);
       const node = (leftGroup('c:' + course.id, course.name || course.short, '', cf, weeks.map((w) => {
-        const wf = cf.filter((f) => f.section === w).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), nm = wf[0].sec;
-        return leftGroup(`w:${course.id}:${w}`, w === 0 ? 'General' : /^week\s*\d+$/i.test(nm) ? nm : 'Week ' + w, w && nm && !/^week\s*\d+$/i.test(nm) ? nm : '', wf, wf.map((f) => {
+        const wf = cf.filter((f) => f.section === w).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), nm = (wf.find((f) => f.sec) || {}).sec || '';
+        const [title, sub] = A.group_by === 'week'
+          ? [w === 0 ? 'General' : /^week\s*\d+$/i.test(nm) ? nm : 'Week ' + w, w && nm && !/^week\s*\d+$/i.test(nm) ? nm : '']
+          : [nm || (w === 0 ? 'General' : 'Section ' + w), ''];
+        return leftGroup(`w:${course.id}:${w}`, title, sub, wf, wf.map((f) => {
           nodeL.set(f.key, f);
           const there = f.status === 'downloaded' || f.status === 'update', isNew = f.status === 'new', to = where(f, course);
           const tip = [f.activity, isNew ? `Will be saved in ${to}` + (f.chosen ? ' (your choice)' : ' (suggested)') : f.rel, F.LABEL[f.status]].filter(Boolean).join('\n');

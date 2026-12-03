@@ -916,3 +916,30 @@ def test_divider_resizes_panes_and_remembers(fui):
     sp.focus(); p.keyboard.press("ArrowLeft")
     assert w("left") < w("right")
     finish(fui)
+
+
+def test_moodle_pane_groups_by_section_name_or_by_week(fui):
+    with fui.ctx.conn:
+        fui.ctx.conn.execute("UPDATE files SET sec_name='Lecture material' WHERE section_no=1")
+        fui.ctx.conn.execute("UPDATE files SET sec_name='' WHERE section_no=2")
+    go_files(fui, "all")
+    left = fui.page.locator(".pane.left")
+    heads = left.locator(".frow.lg .name").all_inner_texts()
+    assert heads[1:4] == ["Lecture material", "Section 2", "Week 3"], heads
+    assert left.locator(".frow.lg .faint").count() == 0
+    head, li = group(fui, "Lecture material")
+    if "open" not in (li.get_attribute("class") or ""):
+        head.locator(".chev").click()
+    assert li.get_attribute("data-open") == "w:7:1" and li.locator(".frow.lf").count() > 0
+    goto(fui, "settings/Sync and files")
+    fui.page.get_by_label("Group Moodle files by").select_option("week")
+    fui.page.get_by_role("button", name="Save changes").click()
+    fui.page.wait_for_selector(".toast >> text=Saved")
+    assert fui.ctx.settings.files["group_by"] == "week"
+    go_files(fui, "all")
+    heads = left.locator(".frow.lg .name").all_inner_texts()
+    assert heads[1:4] == ["Week 1", "Week 2", "Week 3"], heads
+    assert "Lecture material" in group(fui, "Week 1")[0].inner_text()
+    head, li = group(fui, "Week 1")
+    assert li.get_attribute("data-open") == "w:7:1" and "open" in li.get_attribute("class")
+    finish(fui)

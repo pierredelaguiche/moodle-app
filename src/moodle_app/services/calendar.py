@@ -5,6 +5,7 @@ import json
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..domain import deadlines as rules
 from . import tracker
 
 DAY = 86400
@@ -16,10 +17,10 @@ def build(ctx, start_ts, end_ts, include_hidden=False, now=None):
         raise ValueError("bad date range")
     items = []
     for r in ctx.deadlines.between(start_ts, end_ts, include_hidden):
-        done = bool(r["done"]) or r["status"] in ("submitted", "graded")
+        done = rules.finished(r)
         items.append({"id": r["id"], "type": "deadline", "title": r["title"], "course": r["course_short"], "course_id": r["course_id"],
                       "start": r["due_ts"], "end": None, "all_day": False, "kind": r["kind"], "done": done, "hidden": bool(r["hidden"]),
-                      "overdue": not done and r["due_ts"] < now, "url": r["url"], "status": r["status"], "note": r["note"]})
+                      "overdue": rules.overdue(r, now), "url": r["url"], "status": r["status"], "note": r["note"]})
     for event in ctx.events.between(start_ts, end_ts):
         recurrence = json.loads(event["recurrence"]) if event["recurrence"] else None
         if not recurrence:

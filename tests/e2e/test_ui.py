@@ -473,11 +473,18 @@ def test_overdue_deadline_ticked_done_leaves_the_list(ui):
     row = page.locator(".item", has_text="Lab report")
     row.wait_for()
     assert "Overdue" in row.inner_text()
+    pill = page.locator("#pill-deadlines")
+    assert pill.inner_text() == "1" and "hot" in pill.get_attribute("class") and pill.get_attribute("title") == "1 overdue"
     row.locator(".donebtn").click()
     page.wait_for_function("() => ![...document.querySelectorAll('.item')].some((e) => e.textContent.includes('Lab report'))")
+    page.wait_for_function("() => { const p = document.querySelector('#pill-deadlines'); return p.hidden || !p.classList.contains('hot'); }")
+    assert pill.is_hidden() or "overdue" not in (pill.get_attribute("title") or "")
     page.get_by_label("Show done, hidden and older").check()
     row = page.locator(".item", has_text="Lab report")
     assert "done" in row.get_attribute("class") and "Overdue" not in row.inner_text()
+    goto(ui, "calendar")
+    page.locator(".done", has_text="Lab report").first.wait_for()
+    assert page.locator(".overdue").count() == 0
 
 
 def test_organization_preview_apply_and_undo_moves_tracked_files(ui):

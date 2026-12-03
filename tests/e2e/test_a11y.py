@@ -67,7 +67,12 @@ def test_every_page_has_named_controls_alt_text_unique_ids_and_a_heading(ui):
     page, problems = ui.page, {}
     for route in ROUTES:
         page.evaluate("(r) => { location.hash = r; }", "#/" + route)
-        page.wait_for_timeout(700)
+        page.wait_for_timeout(300)
+        try:
+            page.wait_for_function("() => [...document.querySelectorAll('h1')].some((e) => e.offsetParent)", timeout=8000)
+        except pw.Error:
+            pass
+        page.wait_for_timeout(300)
         found = page.evaluate(AUDIT)
         if found:
             problems[route or "dashboard"] = found

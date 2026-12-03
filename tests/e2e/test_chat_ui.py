@@ -1,3 +1,6 @@
+import re
+
+from playwright.sync_api import expect
 
 import os
 import stat
@@ -51,7 +54,13 @@ def test_chat_streams_an_answer_in_the_module_folder_and_remembers_it(chat, tmp_
     page.get_by_role("button", name="+ Add folder").click()
     page.wait_for_selector("dialog.picker .pick-dir")
     page.locator("dialog.picker .pick-dir").first.click()
-    page.locator("dialog.picker .pick-dir", has_text="my-app").click()
+    (tmp_path / "my-notes").mkdir()
+    where = page.locator("dialog.picker input[aria-label='Folder path']")
+    where.fill(str(tmp_path.resolve()) + "/m"); where.press("Tab")
+    expect(where).to_have_value(re.compile(r"/my-$"))
+    where.press("a"); where.press("Tab")
+    expect(where).to_have_value(re.compile(r"/my-app/$"))
+    page.wait_for_selector("dialog.picker .pick-msg >> text=No folders inside")
     page.get_by_role("button", name="Add this folder").click()
     page.wait_for_selector(".ch-path >> text=my-app")
     assert page.locator(".ch-item").count() == 0

@@ -62,19 +62,23 @@ class Structure:
                            [(course_id, s["section_no"], s["name"], 1 if s.get("visible", True) else 0) for s in sections])
         for a in activities:
             self.c.execute(
-                """INSERT INTO activities(cmid,course_id,section_no,modname,instance,name,url,visible,first_seen,last_seen)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)
+                """INSERT INTO activities(cmid,course_id,section_no,modname,instance,name,url,visible,available,first_seen,last_seen)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(cmid) DO UPDATE SET course_id=excluded.course_id, section_no=excluded.section_no,
                      modname=excluded.modname, instance=excluded.instance, name=excluded.name, url=excluded.url,
-                     visible=excluded.visible, last_seen=excluded.last_seen""",
+                     visible=excluded.visible, available=excluded.available, last_seen=excluded.last_seen""",
                 (a["cmid"], course_id, a["section_no"], a["modname"], a.get("instance"), a["name"], a.get("url") or "",
-                 1 if a.get("visible", True) else 0, ts, ts))
+                 1 if a.get("visible", True) else 0, 1 if a.get("available", True) else 0, ts, ts))
         keep = [a["cmid"] for a in activities]
         if keep:
             self.c.execute(f"DELETE FROM activities WHERE course_id=? AND cmid NOT IN ({','.join('?' * len(keep))})",
                            [course_id, *keep])
         else:
             self.c.execute("DELETE FROM activities WHERE course_id=?", (course_id,))
+
+    def available(self, cmid):
+        row = self.c.execute("SELECT visible, available FROM activities WHERE cmid=?", (cmid,)).fetchone()
+        return None if row is None else bool(row["visible"] and row["available"])
 
     def sections(self, course_id):
         return self.c.execute("SELECT * FROM sections WHERE course_id=? ORDER BY section_no", (course_id,)).fetchall()
@@ -174,6 +178,10 @@ class Deadlines:
                    seq,gone,first_seen,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)""",
                 (d["id"], d["course_id"], d.get("cmid"), d["kind"], d["title"], d["due_ts"], d.get("cutoff_ts"),
                  d.get("allow_from_ts"), d.get("url") or "", d["source"], d.get("status", "open"), d.get("grade_text", ""), ts, ts))
+            twin = self.c.execute("SELECT done, hidden FROM deadlines WHERE id<>? AND course_id=? AND kind=? AND title=? AND due_ts=? "
+                                  "AND (done=1 OR hidden=1) LIMIT 1", (d["id"], d["course_id"], d["kind"], d["title"], d["due_ts"])).fetchone()
+            if twin:
+                self.c.execute("UPDATE deadlines SET done=?, hidden=? WHERE id=?", (twin["done"], twin["hidden"], d["id"]))
             return "new", None
         seq = old["seq"] + (1 if old["due_ts"] != d["due_ts"] else 0)
         self.c.execute(
@@ -211,6 +219,11 @@ class Deadlines:
     def all_for_ics(self):
         return self.c.execute("SELECT d.*, c.shortname AS course_short, c.fullname AS course_name FROM deadlines d "
                               "JOIN courses c ON c.id=d.course_id WHERE d.hidden=0 ORDER BY d.due_ts").fetchall()
+
+    def twins(self, id_):
+        return [r["id"] for r in self.c.execute(
+            "SELECT b.id FROM deadlines a JOIN deadlines b ON b.course_id=a.course_id AND b.kind=a.kind AND b.title=a.title "
+            "AND b.due_ts=a.due_ts WHERE a.id=?", (id_,))]
 
     def set_flag(self, id_, **flags):
         for k, v in flags.items():
