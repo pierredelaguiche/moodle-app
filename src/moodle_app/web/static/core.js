@@ -546,10 +546,22 @@ async function openPalette() {
 
 
 const checkMoodle = () => Jobs.run(api('/api/refresh', {}));
-const PREFS = { theme: ['theme', 'system'], size: ['ui.size', 'normal'], accent: ['ui.accent', 'blue'], motion: ['ui.motion', 'system'], start: ['ui.start', ''] };
+const PREFS = { theme: ['theme', 'system'], size: ['ui.size', 'normal'], accent: ['ui.accent', 'blue'], tint: ['ui.tint', '0'], wash: ['ui.wash', ''], motion: ['ui.motion', 'system'], start: ['ui.start', ''] };
+const ACCENTS = [['blue', '#2c55d6'], ['teal', '#0d7a80'], ['green', '#1d7f56'], ['amber', '#a86b00'], ['orange', '#b4530a'], ['rose', '#c0335e'], ['plum', '#62459a'], ['graphite', '#4a5868']];
+const isHex = (v) => /^#[0-9a-f]{6}$/i.test(v || '');
 function pref(k) { try { return localStorage.getItem(PREFS[k][0]) || PREFS[k][1]; } catch (e) { return PREFS[k][1]; } }
 function setPref(k, v) { try { if (v === PREFS[k][1]) localStorage.removeItem(PREFS[k][0]); else localStorage.setItem(PREFS[k][0], v); } catch (e) {} applyTheme(); }
-function applyTheme() { const d = document.documentElement.dataset; ['theme', 'size', 'accent', 'motion'].forEach((k) => { const v = pref(k); if (v === PREFS[k][1]) delete d[k]; else d[k] = v; }); }
+function applyTheme() {
+  const r = document.documentElement, d = r.dataset, put = (k, v) => { if (v === null) r.style.removeProperty(k); else r.style.setProperty(k, v); };
+  ['theme', 'size', 'motion'].forEach((k) => { const v = pref(k); if (v === PREFS[k][1]) delete d[k]; else d[k] = v; });
+  const a = pref('accent'), custom = isHex(a);
+  if (a === 'blue' || (!custom && !ACCENTS.some(([k]) => k === a))) delete d.accent; else d.accent = custom ? 'custom' : a;
+  put('--hue', custom ? a : null);
+  const t = Math.max(0, Math.min(100, parseInt(pref('tint'), 10) || 0));
+  put('--tint', t ? (t * 0.12).toFixed(2) + '%' : null);
+  const w = pref('wash');
+  if (isHex(w)) { d.wash = 'on'; put('--hue2', w); } else { delete d.wash; put('--hue2', null); }
+}
 const getTheme = () => pref('theme');
 function setTheme(t) { setPref('theme', t); }
 function help(section) { go('help', typeof section === 'string' ? section : ''); }

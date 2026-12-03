@@ -5,7 +5,7 @@ SQLite database, and, only when you ask, writes study notes, study guides and au
 computer: the Python standard library, plus `pymupdf` for PDFs. It only ever **reads** from Moodle (4.x; the web service functions it uses are
 in [docs/CAPABILITIES.md](docs/CAPABILITIES.md)). Your token and course files go nowhere except the model and voice engine you pick.
 
-**Status: 1.0.0 beta 1.** Feature complete; expect rough edges. Please report problems.
+**Status: 1.1.0 beta 1.** Feature complete; expect rough edges. Please report problems.
 
 ## Install and start
 Needs Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick *Add python.exe to PATH*).
@@ -74,7 +74,7 @@ override with `MOODLE_APP_HOME` or `--home`. Keep it out of git and treat it lik
 | Study | notes, PDFs and text in up to four tiles; Markdown with maths; an assistant that reads only what its context list shows |
 | Chat | Claude Code in a folder you pick, or a plain model chat over files you add |
 | Tracker, Calendar, Deadlines, Announcements | progress per week, month/week/agenda views, submission status, read/unread |
-| Settings | connections (Moodle, study folder, models, voice, calendar feed), courses, options |
+| Settings | connections (Moodle, study folder, models, voice, calendar feed), courses, options; accent colour, tint and gradient |
 
 The full guide, including the models table, is in [docs/GUIDE.md](docs/GUIDE.md). In short:
 - **AI is optional and explicit.** Nothing is sent to a model or voice engine without a confirm naming it and saying whether the text stays on

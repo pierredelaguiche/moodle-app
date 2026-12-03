@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moodle-app"
-version = "1.0.0b1"
+version = "1.1.0b1"
 description = "Local Moodle companion: files, deadlines, announcements and on-request study notes, stored in SQLite."
 readme = "README.md"
 license = {text = "MIT"}

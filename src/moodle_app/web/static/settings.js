@@ -204,12 +204,32 @@
         help ? h('span', { class: 'muted set-help', text: help }) : null);
       const copyLine = (label, value) => h('div', { class: 'set-copy' }, h('span', { class: 'set-label', text: label }), h('code', { text: value, title: value }),
         h('button', { text: 'Copy', onclick: safe(async () => { await navigator.clipboard.writeText(value); toast(label + ' copied'); }) }));
+      function colours() {
+        const cap = (k) => k[0].toUpperCase() + k.slice(1), cur = pref('accent'), wash = pref('wash');
+        const mark = () => { const a = pref('accent'); sw.querySelectorAll('[role=radio]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.k === (isHex(a) ? 'custom' : a)))); };
+        const pick = (v) => { setPref('accent', v); mark(); };
+        const custom = h('input', { type: 'color', 'aria-label': 'Custom colour', value: isHex(cur) ? cur : '#2c55d6', oninput: (e) => pick(e.target.value) });
+        const sw = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Accent colour' },
+          ACCENTS.map(([k, c]) => h('button', { type: 'button', class: 'swatch', role: 'radio', 'aria-label': cap(k), title: cap(k), dataset: { k }, style: { '--c': c }, onclick: () => pick(k) })),
+          h('label', { class: 'swatch custom', role: 'radio', title: 'Custom colour', dataset: { k: 'custom' } }, custom));
+        mark();
+        const out = h('span', { class: 'num muted', text: pref('tint') + '%' });
+        const tint = h('input', { type: 'range', min: 0, max: 100, step: 5, value: pref('tint'), 'aria-label': 'Tint', oninput: (e) => { setPref('tint', e.target.value); out.textContent = e.target.value + '%'; } });
+        const on = h('input', { type: 'checkbox', 'aria-label': 'Gradient', checked: isHex(wash), onchange: (e) => setPref('wash', e.target.checked ? second.value : '') });
+        const second = h('input', { type: 'color', 'aria-label': 'Gradient colour', value: isHex(wash) ? wash : '#8a4fd6', oninput: (e) => { on.checked = true; setPref('wash', e.target.value); } });
+        return [h('div', { class: 'set-row' }, h('span', { class: 'set-label', text: 'Accent colour' }), sw, h('span', { class: 'muted set-help', text: 'Pick one or set your own.' })),
+          h('label', { class: 'set-row' }, h('span', { class: 'set-label', text: 'Tint' }), h('span', { class: 'set-tint' }, tint, out),
+            h('span', { class: 'muted set-help', text: 'Carries the accent into backgrounds, lines and text.' })),
+          h('div', { class: 'set-row' }, h('span', { class: 'set-label', text: 'Gradient' }), h('span', { class: 'set-tint' }, on, second),
+            h('span', { class: 'muted set-help', text: 'Blends a second colour across the window.' })),
+          h('div', { class: 'set-row' }, h('span'), h('span', {}, h('button', { text: 'Reset colours', onclick: () => { ['accent', 'tint', 'wash'].forEach((k) => setPref(k, PREFS[k][1])); render(); } })))];
+      }
       function appView() {
         const collapsed = $('#app').classList.contains('collapsed');
         const pages = [['', 'Dashboard'], ['files', 'Files'], ['tracker', 'Tracker'], ['calendar', 'Calendar'], ['deadlines', 'Deadlines'], ['edit', 'Study'], ['chat', 'Chat']];
         return [h('section', { class: 'card set-card' }, h('h2', { text: 'Appearance' }),
           choice('Theme', getTheme(), [['system', 'Follow the system'], ['light', 'Light'], ['dark', 'Dark']], (v) => setTheme(v), 'These apply at once and are kept in this browser.'),
-          choice('Accent colour', pref('accent'), [['blue', 'Blue'], ['green', 'Green'], ['plum', 'Plum'], ['orange', 'Orange']], (v) => setPref('accent', v)),
+          ...colours(),
           choice('Text size', pref('size'), [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], (v) => setPref('size', v)),
           choice('Animations', pref('motion'), [['system', 'Follow the system'], ['reduce', 'Off']], (v) => setPref('motion', v)),
           choice('Menu', collapsed ? 'c' : 'o', [['o', 'Icons and names'], ['c', 'Icons only']], (v) => { if ((v === 'c') !== $('#app').classList.contains('collapsed')) toggleSide(); }, 'The [ key switches it too.'),

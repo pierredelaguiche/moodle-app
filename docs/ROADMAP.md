@@ -3,7 +3,7 @@
 `moodle-app` is open source and local first: native, `serve` and Docker use the same app-data folder, with no hosted product. Defaults should work
 with little setup, and nothing is reorganized without a preview. Done work is in [CHANGELOG.md](../CHANGELOG.md); this page lists only what is open.
 
-## Before 1.0
+## Before a stable release
 
 - **Default for `audio_script`.** Compare a week of real audio scripts from a small local model and Claude. Needs a local model and a real course.
 - **Docker Desktop file sharing.** The writer lease was tested on Colima only; check that it also stops a second writer on Docker Desktop.

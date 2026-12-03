@@ -395,7 +395,7 @@ def test_sidebar_collapses_and_theme_toggles(ui):
     assert ui.page.evaluate("document.documentElement.dataset.theme") == "dark"
     ui.page.get_by_label("Theme").select_option("system")
     assert ui.page.evaluate("document.documentElement.dataset.theme") is None
-    ui.page.get_by_label("Accent colour").select_option("green")
+    ui.page.get_by_role("radio", name="Green").click()
     ui.page.get_by_label("Text size").select_option("large")
     assert ui.page.evaluate("[document.documentElement.dataset.accent, getComputedStyle(document.documentElement).getPropertyValue('--fs').trim()]") == ["green", "16px"]
     ui.page.get_by_label("Start page").select_option("tracker")
@@ -404,10 +404,31 @@ def test_sidebar_collapses_and_theme_toggles(ui):
     assert ui.page.evaluate("document.documentElement.dataset.accent") == "green"
     goto(ui, "settings/App")
     ui.page.get_by_label("Start page").select_option("")
-    ui.page.get_by_label("Accent colour").select_option("blue")
+    ui.page.get_by_role("radio", name="Blue").click()
     ui.page.get_by_label("Text size").select_option("normal")
     assert ui.page.evaluate("[document.documentElement.dataset.accent, document.documentElement.dataset.size, localStorage.getItem('ui.start')]") == [None, None, None]
     assert ui.page.locator(".set-copy code").first.inner_text().endswith("config.json")
+
+
+def test_colours_tint_and_gradient_drive_the_theme_and_reset(ui):
+    goto(ui, "settings/appearance")
+    css = "(k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim()"
+    bg = ui.page.evaluate(f"({css})('--bg')")
+    ui.page.get_by_label("Custom colour").fill("#c0335e")
+    assert ui.page.evaluate("[document.documentElement.dataset.accent, localStorage.getItem('ui.accent')]") == ["custom", "#c0335e"]
+    assert ui.page.get_by_role("radio", name="Blue").get_attribute("aria-checked") == "false"
+    ui.page.get_by_label("Tint").fill("60")
+    assert ui.page.evaluate(f"({css})('--tint')") == "7.20%"
+    assert ui.page.evaluate(f"({css})('--bg')") != bg
+    ui.page.get_by_label("Gradient colour").fill("#0d7a80")
+    assert ui.page.get_by_role("checkbox", name="Gradient").is_checked()
+    ui.page.reload()
+    ui.page.wait_for_selector(".swatches")
+    assert ui.page.evaluate("[document.documentElement.dataset.accent, document.documentElement.dataset.wash, localStorage.getItem('ui.tint')]") == ["custom", "on", "60"]
+    assert ui.page.evaluate("getComputedStyle(document.body).backgroundImage").startswith("radial-gradient")
+    ui.page.get_by_role("button", name="Reset colours").click()
+    assert ui.page.evaluate("[document.documentElement.dataset.accent, document.documentElement.dataset.wash, document.documentElement.getAttribute('style'), localStorage.getItem('ui.accent'), localStorage.getItem('ui.tint'), localStorage.getItem('ui.wash')]") == [None, None, "", None, None, None]
+    assert ui.page.evaluate(f"({css})('--bg')") == bg
 
 
 def test_check_moodle_button_runs_a_job_and_updates_badges(ui):

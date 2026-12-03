@@ -16,16 +16,40 @@
 :root[data-theme="dark"] { --bg:#10161c; --panel:#171f27; --raise:#1c2530; --ink:#e7edf3; --muted:#95a6b6; --faint:#6c7d8d; --line:#2b3641; --line2:#222c36; --accent:#7b9cff; --accent-ink:#0b1430; --accent-bg:#1e2a4d; --sel:#22335f; --sel-line:#4a68b8; --ok:#6fcf9f; --ok-bg:#16301f; --warn:#f0b45a; --warn-bg:#3a2c14; --bad:#ff8f86; --bad-bg:#3a1b19; --plum:#b9a8f0; --plum-bg:#28223f; --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.4); }
 :root[data-size="small"] { --fs-2xs: 10px; --fs-xs: 11px; --fs-sm: 12px; --fs: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 24px; }
 :root[data-size="large"] { --fs-2xs: 12px; --fs-xs: 13px; --fs-sm: 14px; --fs: 16px; --fs-md: 17px; --fs-lg: 19px; --fs-xl: 30px; }
-:root[data-accent="green"] { --accent: #1d7f56; --accent-bg: #dcf1e6; --sel: #d5efe2; --sel-line: #8ccbaa; }
-:root[data-accent="plum"] { --accent: #62459a; --accent-bg: #ebe5f7; --sel: #e6ddf7; --sel-line: #b7a2e0; }
-:root[data-accent="orange"] { --accent: #b4530a; --accent-bg: #fbe8d6; --sel: #fae2cc; --sel-line: #eeb084; }
-:root[data-theme="dark"][data-accent="green"] { --accent: #4cc38a; --accent-ink: #06210f; --accent-bg: #15352a; --sel: #1a3d30; --sel-line: #3a8a64; }
-:root[data-theme="dark"][data-accent="plum"] { --accent: #b39ae8; --accent-ink: #170d2e; --accent-bg: #2b2342; --sel: #312750; --sel-line: #7a64b0; }
-:root[data-theme="dark"][data-accent="orange"] { --accent: #f2a15f; --accent-ink: #2a1405; --accent-bg: #3a2614; --sel: #44301b; --sel-line: #a86a35; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"])[data-accent="green"] { --accent: #4cc38a; --accent-ink: #06210f; --accent-bg: #15352a; --sel: #1a3d30; --sel-line: #3a8a64; }
-  :root:not([data-theme="light"])[data-accent="plum"] { --accent: #b39ae8; --accent-ink: #170d2e; --accent-bg: #2b2342; --sel: #312750; --sel-line: #7a64b0; }
-  :root:not([data-theme="light"])[data-accent="orange"] { --accent: #f2a15f; --accent-ink: #2a1405; --accent-bg: #3a2614; --sel: #44301b; --sel-line: #a86a35; }
+@supports (color: oklch(from red l c h)) {
+  :root { --hue: #2c55d6; --hue2: var(--hue); --tint: 0%;
+    --n-bg: #edf0f4; --n-panel: #fbfcfd; --n-raise: #ffffff; --n-ink: #15202b; --n-muted: #5a6b7b; --n-faint: #8796a5; --n-line: #d9e0e7; --n-line2: #e8edf2;
+    --accent: oklch(from var(--hue) min(l, .56) c h); --accent-ink: #ffffff; --tone: var(--accent); --tone2: oklch(from var(--hue2) min(l, .62) c h);
+    --bg: color-mix(in oklab, var(--tone) var(--tint), var(--n-bg)); --panel: color-mix(in oklab, var(--tone) calc(var(--tint) * .5), var(--n-panel));
+    --raise: color-mix(in oklab, var(--tone) calc(var(--tint) * .25), var(--n-raise)); --ink: color-mix(in oklab, var(--tone) calc(var(--tint) * .4), var(--n-ink));
+    --muted: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.2), var(--n-muted)); --faint: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.2), var(--n-faint));
+    --line: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.6), var(--n-line)); --line2: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.3), var(--n-line2));
+    --accent-bg: color-mix(in oklab, var(--accent) 12%, var(--raise)); --sel: color-mix(in oklab, var(--accent) 16%, var(--raise));
+    --sel-line: color-mix(in oklab, var(--accent) 45%, var(--raise)); --wash: calc(10% + var(--tint) * 1.5); }
+  :root[data-theme="dark"] { --n-bg: #10161c; --n-panel: #171f27; --n-raise: #1c2530; --n-ink: #e7edf3; --n-muted: #95a6b6; --n-faint: #6c7d8d; --n-line: #2b3641; --n-line2: #222c36;
+    --accent: oklch(from var(--hue) max(l, .76) min(c, .16) h); --accent-ink: oklch(from var(--hue) .2 min(c, .08) h);
+    --tone: oklch(from var(--hue) .55 c h); --tone2: oklch(from var(--hue2) .55 c h);
+    --bg: color-mix(in oklab, var(--tone) var(--tint), var(--n-bg)); --panel: color-mix(in oklab, var(--tone) calc(var(--tint) * .5), var(--n-panel));
+    --raise: color-mix(in oklab, var(--tone) calc(var(--tint) * .25), var(--n-raise)); --ink: color-mix(in oklab, var(--tone) calc(var(--tint) * .4), var(--n-ink));
+    --muted: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.2), var(--n-muted)); --faint: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.2), var(--n-faint));
+    --line: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.6), var(--n-line)); --line2: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.3), var(--n-line2));
+    --accent-bg: color-mix(in oklab, var(--accent) 16%, var(--raise)); --sel: color-mix(in oklab, var(--accent) 22%, var(--raise));
+    --sel-line: color-mix(in oklab, var(--accent) 50%, var(--raise)); --wash: calc(14% + var(--tint) * 2); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --n-bg: #10161c; --n-panel: #171f27; --n-raise: #1c2530; --n-ink: #e7edf3; --n-muted: #95a6b6; --n-faint: #6c7d8d; --n-line: #2b3641; --n-line2: #222c36;
+    --accent: oklch(from var(--hue) max(l, .76) min(c, .16) h); --accent-ink: oklch(from var(--hue) .2 min(c, .08) h);
+    --tone: oklch(from var(--hue) .55 c h); --tone2: oklch(from var(--hue2) .55 c h);
+    --bg: color-mix(in oklab, var(--tone) var(--tint), var(--n-bg)); --panel: color-mix(in oklab, var(--tone) calc(var(--tint) * .5), var(--n-panel));
+    --raise: color-mix(in oklab, var(--tone) calc(var(--tint) * .25), var(--n-raise)); --ink: color-mix(in oklab, var(--tone) calc(var(--tint) * .4), var(--n-ink));
+    --muted: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.2), var(--n-muted)); --faint: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.2), var(--n-faint));
+    --line: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.6), var(--n-line)); --line2: color-mix(in oklab, var(--tone) calc(var(--tint) * 1.3), var(--n-line2));
+    --accent-bg: color-mix(in oklab, var(--accent) 16%, var(--raise)); --sel: color-mix(in oklab, var(--accent) 22%, var(--raise));
+    --sel-line: color-mix(in oklab, var(--accent) 50%, var(--raise)); --wash: calc(14% + var(--tint) * 2); } }
+  :root[data-accent="teal"] { --hue: #0d7a80; } :root[data-accent="green"] { --hue: #1d7f56; } :root[data-accent="amber"] { --hue: #a86b00; }
+  :root[data-accent="orange"] { --hue: #b4530a; } :root[data-accent="rose"] { --hue: #c0335e; } :root[data-accent="plum"] { --hue: #62459a; }
+  :root[data-accent="graphite"] { --hue: #4a5868; }
+  :root[data-wash] body { background: radial-gradient(110% 80% at 0% 0%, color-mix(in oklab, var(--tone) var(--wash), transparent), transparent 70%),
+    radial-gradient(110% 80% at 100% 100%, color-mix(in oklab, var(--tone2) var(--wash), transparent), transparent 70%), var(--bg); background-attachment: fixed; }
+  :root[data-wash] #side { background: color-mix(in oklab, var(--panel) 55%, transparent); }
 }
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 * { box-sizing: border-box; }
@@ -570,3 +594,10 @@ button.st-folder { display: flex; align-items: center; gap: 4px; width: 100%; te
 .org-rule { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 0; border-top: 1px solid var(--line2); }
 .org-rule > .row { grid-column: 1 / -1; gap: 8px; } .org-actions { flex-wrap: wrap; gap: 8px; }
 @media (max-width: 720px) { .org-row { grid-template-columns: 1fr 1fr; } .org-rule { grid-template-columns: 1fr; } }
+.swatches { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.swatch, .swatch:hover { width: 24px; height: 24px; flex: none; border-radius: 50%; padding: 0; border: 2px solid var(--raise); background: var(--c); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.swatch.custom { position: relative; overflow: hidden; background: conic-gradient(#e5484d, #f5a524, #46a758, #12a5b5, #3e63dd, #8e4ec6, #e5484d); }
+.swatch.custom input { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.set-tint { display: flex; gap: 10px; align-items: center; } .set-tint input[type=range] { flex: 1; accent-color: var(--accent); } .set-tint .num { min-width: 4ch; }
+.set-tint input[type=color] { width: 44px; height: 26px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--raise); cursor: pointer; }

@@ -149,8 +149,9 @@ suggests Claude Code.
 
 ## Settings
 Settings is grouped by goal: Setup (connections and followed courses), Organization (layouts and per-course rules), Sync and files, AI and audio (models,
-notes, chat and voice), and App (theme, accent colour, text size, animations, menu, start page, startup options, version and data paths).
-Appearance choices apply at once and are kept in the browser. Each section shows its common settings in cards; rarer ones sit under *Advanced* in the same
+notes, chat and voice), and App (theme, accent colour, tint and gradient, text size, animations, menu, start page, startup options, version and data paths).
+Appearance choices apply at once and are kept in the browser. *Accent colour* offers eight presets or any colour; *Tint* carries it into backgrounds,
+lines, selection and muted text (0% is the plain look); *Gradient* blends a second colour across the window. *Reset colours* restores the defaults. Each section shows its common settings in cards; rarer ones sit under *Advanced* in the same
 card. Search finds settings across sections, including per-task model options. Every change, including Organization categories, rules and course settings,
 waits in one bar at the bottom (*N unsaved changes*, Discard, Save changes); settings marked *restart* say when they take effect. **Presets** (Setup) change
 several settings at once (weekly lectures and workshops, content type first, keep my folders, consistent names, gentle on Moodle, fast downloads): they

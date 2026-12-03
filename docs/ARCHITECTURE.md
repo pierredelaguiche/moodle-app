@@ -161,6 +161,13 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
   plus `keywords`.
 - **Display preferences** (`core.js` `pref`/`setPref`): theme, accent, text size, motion and start page live in `localStorage` and are applied as
   `data-*` attributes on `<html>` that override the design tokens; they are per browser by design and never reach the server.
+- **Colour model** (`style.css` top, inside `@supports (color: oklch(from red l c h))`): three inputs drive every colour token. `--hue` is the chosen
+  colour (a preset via `data-accent`, or a custom hex set with `style.setProperty`, which CSP allows), `--tint` is 0 to 12% (the *Tint* slider × 0.12)
+  and `--hue2` is the gradient's second colour (`data-wash`). `--accent` is `--hue` clamped by relative colour syntax (lightness ≤ .56 on light, ≥ .76
+  on dark) so text on it stays readable for any pick. Surfaces, lines and muted text are the neutral `--n-*` tokens mixed `in oklab` with a tone
+  of the hue, each at its own multiple of `--tint` (lines most, raised surfaces least), so one slider moves the whole theme together; oklab, not oklch,
+  because hue interpolation from a near-grey would keep the grey's hue. Selection and accent backgrounds mix the accent into `--raise`. At tint 0 the
+  derived tokens are within a shade of the old fixed palette. Browsers without relative colour syntax keep the fixed blue tokens above the block.
 - **Courses/years**: a course is tracked when a top-level folder starts with its module code, or via the `course_folders` setting (`App.add_course`).
   `domain/years.py` lists module folders directly in the study folder and in year folders; `courses.folder_rel` may be `Y1/Name`. `sync.follow_root` rewrites
   every stored path when the study folder moves a level.

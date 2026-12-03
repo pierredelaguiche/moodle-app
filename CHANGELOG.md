@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 beta 1
 ### Front end
+- **Colours, Zen style.** *Settings › App › Appearance*: eight accent presets plus a custom colour, a *Tint* slider that carries the accent into
+  backgrounds, lines, selection and muted text, and an optional *Gradient* with a second colour. Light and dark are both derived from the one colour.
+  The default (blue, tint 0) looks as before. Static files only; Docker picks it up on rebuild (`docker compose up -d --build`).
 - **The sidebar, the Files page and parts of Study now use Preact** (vendored, no build step, same strict CSP). They redraw from shared state
   (`store.js`) instead of rebuilding by hand. Looks and keys are unchanged. Rebuild Docker (`docker compose up -d --build`).
 - Files with 2,000 Moodle files: reloading after a download or check takes about 120 ms instead of 280 ms; opening the page, toggling a group,
