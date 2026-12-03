@@ -13,7 +13,6 @@ from test_chat import claude, runs, wait  # noqa: F401  (fixtures/helpers)
 from test_web import req, web  # noqa: F401
 
 FAKE_CLI = [sys.executable, str(Path(__file__).resolve().parent.parent / "fake_cli.py")]
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake command is a shell script")
 
 
 @pytest.fixture
@@ -123,7 +122,7 @@ def test_claude_token_is_stored_private_reaches_claude_and_is_never_returned(web
     s, r = req(web, "/api/setup/claude-token", {"token": token})
     f = web.ctx.settings.home / ".claude_token"
     assert s == 200 and r["claude_token"] is True and token not in json.dumps(r)
-    assert f.read_text().strip() == token and stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert f.read_text().strip() == token and (os.name == "nt" or stat.S_IMODE(f.stat().st_mode) == 0o600)
     assert token not in web.ctx.settings.config_path.read_text()
     chat = Chat(web.ctx, web.app.lock, exe=str(claude[0]), ai=web.app.ai)
     c = chat.create(chat.projects()[0]["id"], engine="claude_code")

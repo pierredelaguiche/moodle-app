@@ -203,6 +203,14 @@ fields and model rows to `/api/settings`, then saves each source. Buttons that w
 `title` tooltip or Help. Seams for later (conventions, not yet interfaces): `moodle/fetch.py` (another LMS as a sibling module), `services/ics.py` (a CalDAV sink),
 `host/bridge.py` (Finder/Explorer/container differences), `llm/providers.py` and `tts/providers.py` (a provider is a class plus a branch in its factory).
 
+## Portability (Windows)
+Text that crosses a process boundary is UTF-8 explicitly (`encoding="utf-8", errors="replace"`), never the system code page; files that must keep their
+line endings are written as bytes (editor, ICS). Paths shown to people or stored are `as_posix()`. Path objects compare case-insensitively on Windows, so
+rename logic compares the normalised relative names, not `Path`s. Editor backups are named `<seconds>-<microseconds>-<name>`, strictly increasing per
+file, so pruning keeps the newest even when the clock is coarse. On Windows `find_claude_cli` also looks for `claude.exe` and `claude.cmd`; the native
+`claude.exe` is preferred, as a `.cmd` launcher can cut multi-line arguments such as the system prompt. Tests never use an installed `claude`
+(`tests/unit/conftest.py` hides it); fakes are Python scripts behind a `.cmd` or shell launcher (`helpers.command`, `helpers.fake_command`).
+
 ```mermaid
 %%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"curve": "linear"}}}%%
 flowchart TD

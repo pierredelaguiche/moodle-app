@@ -87,7 +87,12 @@ class Editor:
     def _backup(self, p: Path, data: bytes):
         d = self.home / "backups" / sha(self.rel(p).encode())[:16]
         d.mkdir(parents=True, exist_ok=True)
-        (d / f"{int(time.time())}-{time.monotonic_ns() % 10**6:06d}-{p.name}").write_bytes(data)
+        stamp = time.time_ns() // 1000
+        for f in d.iterdir():
+            head = f.name.split("-", 2)
+            if len(head) == 3 and head[0].isdigit() and head[1].isdigit() and len(head[1]) == 6:
+                stamp = max(stamp, int(head[0]) * 10**6 + int(head[1]) + 1)
+        (d / f"{stamp // 10**6}-{stamp % 10**6:06d}-{p.name}").write_bytes(data)
         old = sorted(d.iterdir())
         for f in old[:-KEEP_BACKUPS]:
             f.unlink(missing_ok=True)

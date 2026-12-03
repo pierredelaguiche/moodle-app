@@ -118,7 +118,7 @@
       const p = projOf(project);
       th.append(h('div', { class: 'ch-hello' }, h('b', { text: p ? 'Chat about ' + p.name : 'Pick a project' }),
         engineOf() === 'model'
-          ? [h('p', { class: 'muted', text: 'Add files as context, then ask. Only those files and your messages go to the model.' }),
+          ? [h('p', { class: 'muted', text: 'Add files, then ask. Only those files and your messages reach the model.' }),
              st.suggest_claude && st.cli ? h('p', { class: 'muted' }, 'Use Claude Code? It can work inside your project folders. ', h('button', { class: 'ghost', text: 'Switch', onclick: () => { ls('engine', 'claude_code'); conv = null; drawSide(); drawMain(); } })) : null]
           : [h('p', { class: 'muted', text: 'Claude Code reads this folder to answer. Choose below what else it may do.' }),
              !st.cli ? h('p', { class: 'ch-err', text: 'Claude Code was not found. Run `claude` once in Terminal, set a token in Settings, or use Model chat.' }) : null]));

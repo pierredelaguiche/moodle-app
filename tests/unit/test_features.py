@@ -157,7 +157,7 @@ def ed(tmp_path):
     root, home = tmp_path / "root", tmp_path / "home"
     (root / "Mod").mkdir(parents=True)
     home.mkdir()
-    (root / "Mod" / "notes.md").write_text("# Hi\nline\n", encoding="utf-8")
+    (root / "Mod" / "notes.md").write_bytes(b"# Hi\nline\n")
     return Editor(root, home), root, home
 
 
@@ -227,7 +227,8 @@ def test_old_backups_are_pruned(ed):
     cur = e.read("Mod/notes.md")["sha"]
     for i in range(14):
         cur = e.save("Mod/notes.md", f"v{i}\n", cur)["sha"]
-    assert len(list((home / "backups").rglob("*notes.md"))) == 10
+    kept = sorted((home / "backups").rglob("*notes.md"))
+    assert [p.read_bytes() for p in kept] == [f"v{i}\n".encode() for i in range(3, 13)]
 
 
 def test_pdf_preview_content_type(ed):

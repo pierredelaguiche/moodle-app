@@ -36,7 +36,7 @@ def compile_tex(editor, rel):
         ]
         env = {"PATH": os.environ.get("PATH", ""), "HOME": os.path.expanduser("~"), "LANG": "C.UTF-8"}
         try:
-            result = subprocess.run(command, cwd=workdir, env=env, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False)
+            result = subprocess.run(command, cwd=workdir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_SECONDS, check=False)
         except subprocess.TimeoutExpired as e:
             raise ValueError(f"LaTeX compilation exceeded {TIMEOUT_SECONDS} seconds") from e
         except OSError as e:

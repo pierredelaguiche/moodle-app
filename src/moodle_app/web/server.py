@@ -421,7 +421,7 @@ def _web_token(settings):
     from ..config import write_private
     p = settings.web_token_path
     try:
-        tok = p.read_text().strip()
+        tok = p.read_text(encoding="utf-8").strip()
         if len(tok) >= 20:
             return tok
     except OSError:

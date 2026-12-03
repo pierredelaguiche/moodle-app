@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from helpers import fake_command
 from moodle_app.llm import providers as llm
 
 
@@ -179,18 +180,15 @@ def test_make_provider_key_sources(tmp_path, monkeypatch):
     assert "local" in llm.make_provider({"provider": "openai_compat", "model": "m", "base_url": "http://localhost:11434/v1"}, tmp_path).destination
 
 
-def _fake_claude(tmp_path, body):
-    f = tmp_path / "claude"
-    f.write_text("#!/bin/sh\n" + body)
-    f.chmod(0o755)
-    return str(f)
+def _fake_claude(tmp_path, **kw):
+    return fake_command(tmp_path / "claude", **kw)
 
 
 def test_claude_cli_provider(tmp_path, monkeypatch):
     for n in ("ANTHROPIC_API_KEY", "LLM_API_KEY"):
         monkeypatch.delenv(n, raising=False)
-    exe = _fake_claude(tmp_path, 'cat >/dev/null; echo "$@" > %s/args; echo \'{"result":"hi","is_error":false,"stop_reason":"end_turn",'
-                                 '"usage":{"input_tokens":3,"cache_read_input_tokens":10,"output_tokens":2}}\'' % tmp_path)
+    exe = _fake_claude(tmp_path, args_to=tmp_path / "args", out='{"result":"hi","is_error":false,"stop_reason":"end_turn",'
+                                                              '"usage":{"input_tokens":3,"cache_read_input_tokens":10,"output_tokens":2}}\n')
     monkeypatch.setattr(llm, "find_claude_cli", lambda: exe)
     p = llm.make_provider({}, tmp_path)
     assert p.name == "claude_cli" and p.model == "haiku" and "claude command" in p.destination
@@ -201,7 +199,7 @@ def test_claude_cli_provider(tmp_path, monkeypatch):
 
 
 def test_claude_cli_errors_and_key_preferred(tmp_path, monkeypatch):
-    exe = _fake_claude(tmp_path, 'cat >/dev/null; echo \'{"is_error":true,"result":"Please login"}\'; exit 1')
+    exe = _fake_claude(tmp_path, out='{"is_error":true,"result":"Please login"}\n', code=1)
     with pytest.raises(llm.LLMError, match="log in"):
         llm.ClaudeCLIProvider("haiku", exe).complete("s", "p", 10)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
@@ -220,12 +218,13 @@ def test_pdf_text_is_extracted_once(tmp_path, monkeypatch):
         assert ex.extract_info(pdf) == ("<!-- p.1 -->\nhello", False)
         assert ex.extract_info(pdf) == ("<!-- p.1 -->\nhello", True)
         assert len(calls) == 1
+        first = set((tmp_path / "cache").glob("*.txt"))
         pdf.write_bytes(b"%PDF-1 changed")
         assert ex.extract_info(pdf)[1] is False and len(calls) == 2
-        files = sorted((tmp_path / "cache").glob("*.txt"), key=lambda f: f.stat().st_mtime)
-        assert len(files) == 2
+        files = set((tmp_path / "cache").glob("*.txt"))
+        assert len(files) == 2 and len(first) == 1
         import os
-        os.utime(files[0], (1, 1))
+        os.utime(next(iter(first)), (1, 1))
         assert ex.prune_cache() == 1 and ex.extract_info(pdf)[1] is True
     finally:
         ex.configure_cache(None)
@@ -236,7 +235,8 @@ def test_claude_cli_retries_without_token_overrides_and_diagnose(tmp_path, monke
     bad = json.dumps({"is_error": True, "result": "API Error: 400 thinking.enabled.budget_tokens: Input should be >= 1024"})
     (tmp_path / "ok.json").write_text(ok)
     (tmp_path / "bad.json").write_text(bad)
-    exe = _fake_claude(tmp_path, f'cat >/dev/null\nif [ -n "$CLAUDE_CODE_MAX_OUTPUT_TOKENS" ]; then cat {tmp_path}/bad.json; exit 1; fi\ncat {tmp_path}/ok.json')
+    exe = _fake_claude(tmp_path, out=tmp_path / "ok.json",
+                       before=f"if os.environ.get('CLAUDE_CODE_MAX_OUTPUT_TOKENS'): sys.stdout.write(open({str(tmp_path / 'bad.json')!r}).read()); sys.exit(1)")
     assert llm.ClaudeCLIProvider("haiku", exe).complete("s", "p", 50).text == "ready"
     for n in ("ANTHROPIC_API_KEY", "LLM_API_KEY"):
         monkeypatch.delenv(n, raising=False)
@@ -266,7 +266,7 @@ def test_claude_cli_stream_learns_limits_and_refuses_when_high(tmp_path):
     ev = {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.9, "resetsAt": 4_000_000_000, "status": "allowed"}}}}
     res = {"type": "result", "result": "hi", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}
     (tmp_path / "o.txt").write_text(json.dumps(ev) + "\n" + json.dumps(res) + "\n")
-    exe = _fake_claude(tmp_path, f"cat >/dev/null\ncat {tmp_path}/o.txt")
+    exe = _fake_claude(tmp_path, out=tmp_path / "o.txt")
     p = llm.ClaudeCLIProvider("haiku", exe)
     assert p.complete("s", "p", 100).text == "hi" and p.limits["windows"]["five_hour"]["util"] == 0.9
     with pytest.raises(llm.LLMLimit, match="90%"):

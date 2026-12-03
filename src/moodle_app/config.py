@@ -213,7 +213,7 @@ def read_token(s: Settings) -> str:
     if tok:
         return tok.strip()
     if s.token_path.exists():
-        return s.token_path.read_text().strip()
+        return s.token_path.read_text(encoding="utf-8").strip()
     raise ConfigError(f"No Moodle token. Run `moodle-app token`, or set MOODLE_TOKEN. (Expected file: {s.token_path})")
 
 
@@ -389,7 +389,8 @@ def editable(s: Settings) -> dict:
         if key == "dest_root" and not v and os.environ.get("MOODLE_APP_STUDY"):
             v = os.environ["MOODLE_APP_STUDY"]
         if key == "dest_root" and v:
-            v = str(to_host(v))
+            host = _swap(Path(v), mounts())
+            v = str(host) if host else v
         out.append({"key": key, "label": label, "kind": kind, "group": group, "help": help_, "value": v, "table": bool(extra.get("table")),
                     "options": extra.get("options"), "min": extra.get("min"), "max": extra.get("max"), "restart": bool(extra.get("restart")),
                     "card": extra.get("card") or group, "advanced": bool(extra.get("advanced")), "placeholder": hints.get(key, "")})

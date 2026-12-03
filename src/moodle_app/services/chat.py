@@ -415,7 +415,7 @@ class Chat:
         try:
             with tempfile.TemporaryDirectory() as d:
                 p = subprocess.run([exe, "-p", "--model", "haiku", "--tools", "", "--no-session-persistence", "--output-format", "json"],
-                                   input="Reply with the single word OK.", capture_output=True, text=True, timeout=90, cwd=d, env=env)
+                                   input="Reply with the single word OK.", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90, cwd=d, env=env)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ChatError(f"could not run {exe}: {e}")
         out = p.stdout.strip()

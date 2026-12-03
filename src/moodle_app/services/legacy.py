@@ -28,7 +28,7 @@ def import_legacy(ctx, legacy_dir):
         s.keywords, s.week_folders = fresh.keywords, fresh.week_folders
     tok = legacy / ".moodle_token"
     if tok.exists() and not s.token_path.exists():
-        save_token(s, tok.read_text())
+        save_token(s, tok.read_text(encoding="utf-8"))
         out["token"] = "imported"
     st_path = legacy / ".moodle_sync_state.json"
     if not st_path.exists():

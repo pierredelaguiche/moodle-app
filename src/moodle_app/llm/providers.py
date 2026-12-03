@@ -197,10 +197,12 @@ def find_claude_cli():
     nvm = Path("~/.nvm/versions/node").expanduser()
     if nvm.is_dir():
         dirs += [v / "bin" for v in sorted(nvm.iterdir(), reverse=True)]
+    names = ("claude.exe", "claude.cmd") if os.name == "nt" else ("claude",)
     for d in dirs:
-        f = d / "claude"
-        if f.is_file() and os.access(f, os.X_OK):
-            return str(f)
+        for n in names:
+            f = d / n
+            if f.is_file() and os.access(f, os.X_OK):
+                return str(f)
     return ""
 
 
@@ -224,7 +226,7 @@ class ClaudeCLIProvider(Provider):
     def _run(self, cmd, prompt, env):
         with tempfile.TemporaryDirectory() as cwd:
             try:
-                return subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=self.timeout, cwd=cwd, env=env)
+                return subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=self.timeout, cwd=cwd, env=env)
             except subprocess.TimeoutExpired:
                 raise LLMError(f"claude CLI timed out after {self.timeout}s")
             except OSError as e:
@@ -471,7 +473,7 @@ def _read_key(llm_cfg, key_dir, env_names):
         p = Path(kf).expanduser()
         p = p if p.is_absolute() else Path(key_dir) / p
         if p.exists():
-            return p.read_text().strip()
+            return p.read_text(encoding="utf-8").strip()
     return ""
 
 
@@ -484,7 +486,7 @@ def diagnose(llm_cfg, key_dir):
     kp = (Path(kf).expanduser() if Path(kf or ".").is_absolute() else Path(key_dir) / kf) if kf else None
     if env:
         lines.append(f"API key: found in ${env} (used before the Claude login)")
-    elif kp and kp.is_file() and kp.read_text().strip():
+    elif kp and kp.is_file() and kp.read_text(encoding="utf-8").strip():
         lines.append(f"API key: found in {kp} (used before the Claude login)")
     else:
         lines.append("API key: none (fine: the Claude login is used instead)" + (f"; looked in ${'/$'.join(('ANTHROPIC_API_KEY', 'LLM_API_KEY'))} and {kp}" if kp else ""))
@@ -494,8 +496,8 @@ def diagnose(llm_cfg, key_dir):
         return lines
     lines.append(f"claude command: {exe}")
     try:
-        v = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
-        a = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=20)
+        v = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20).stdout.strip()
+        a = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
         info = json.loads(a.stdout) if a.stdout.strip().startswith("{") else {}
         lines.append(f"  version: {v or '?'}; logged in: {'yes (' + str(info.get('authMethod', '')) + ')' if info.get('loggedIn') else 'NO: run `claude` in Terminal and log in' if info else 'unknown'}")
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:

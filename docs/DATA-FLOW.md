@@ -13,6 +13,7 @@
 
 The app home is `~/Library/Application Support/moodle-app` (macOS), `~/.local/share/moodle-app` (Linux) or `%APPDATA%\moodle-app`
 (Windows), unless `MOODLE_APP_HOME` or `--home` says otherwise.
+Windows has no mode 0600: there the files rely on the permissions of your user profile (your account, administrators and the system).
 
 ## What leaves this computer
 | To | What | When |

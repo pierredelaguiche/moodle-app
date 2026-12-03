@@ -1,8 +1,10 @@
 
 import json
+import os
 import pytest
 
 from moodle_app.notes import planner
+from helpers import fake_command
 from test_web import web, req, wait_job  # noqa: F401  (fixtures/helpers)
 
 fitz = pytest.importorskip("fitz")
@@ -65,9 +67,7 @@ def test_plan_covers_all_modules_and_select_limits_what_runs(web, tmp_path):  # 
         f.write_text(f"{n} text")
     body = json.dumps({"result": "# notes\nok", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 5, "output_tokens": 3}})
     (tmp_path / "o.json").write_text(body)
-    fake = tmp_path / "claude"
-    fake.write_text(f"#!/bin/sh\ncat >/dev/null\ncat {tmp_path}/o.json\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=tmp_path / "o.json")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     s, p = req(web, "/api/ai/plan", {"module": "*", "what": "lectures", "week": None, "rels": []}, page="ai")
     assert p["scope"] == "all" and {"L1.txt", "L2.txt"} <= {j["key"].split("/")[-1] for j in p["jobs"]}
@@ -152,7 +152,7 @@ def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path):
         setup_mod.Moodle = Fake
         r = req(env, "/api/setup/token", {"pasted": pasted})[1]
         assert r["complete"] and r["connected"] and r["user"] == "A Student"
-        assert (home / "token").read_text().strip() == "sometoken" and oct((home / "token").stat().st_mode)[-3:] == "600"
+        assert (home / "token").read_text().strip() == "sometoken" and (os.name == "nt" or oct((home / "token").stat().st_mode)[-3:] == "600")
         assert req(env, "/api/setup/key", {"key": "short"})[0] == 400
         r = req(env, "/api/setup/key", {"key": "sk-ant-" + "x" * 30})[1]
         assert r["api_key"] and r["provider"] == "claude" and json.loads(s.config_path.read_text())["llm"]["key_file"] == ".llm_key"
@@ -166,10 +166,8 @@ def test_single_module_inside_a_year_folder_can_be_planned_and_written(web, tmp_
     m = web.ctx.root / "Y3" / "CSCI.323 Parsing"
     (m / "Lectures").mkdir(parents=True)
     (m / "Lectures" / "L1.txt").write_text("L1 text")
-    fake = tmp_path / "claude"
     (tmp_path / "o.json").write_text(json.dumps({"result": "# notes\nok", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 5, "output_tokens": 3}}))
-    fake.write_text(f"#!/bin/sh\ncat >/dev/null\ncat {tmp_path}/o.json\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=tmp_path / "o.json")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     mod = "Y3/CSCI.323 Parsing"
     s, st = req(web, "/api/ai/state", {}, page="ai")
@@ -189,9 +187,7 @@ def test_unticked_files_are_left_out_of_a_weekly_note_and_stay_listed(web, tmp_p
     for rel in ("Lectures/Week 2/a.txt", "Lectures/Week 2/slides/b.txt"):
         (m / rel).parent.mkdir(parents=True, exist_ok=True)
         (m / rel).write_text("text of " + rel)
-    fake = tmp_path / "claude"
-    fake.write_text("#!/bin/sh\ncat >/dev/null\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     ask = {"module": mod, "what": "lectures", "week": None, "rels": []}
     s, p = req(web, "/api/ai/plan", ask, page="ai")

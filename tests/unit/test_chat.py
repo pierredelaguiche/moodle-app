@@ -1,13 +1,11 @@
 
 import json
-import os
-import stat
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from helpers import command
 from moodle_app.services.chat import Chat, ChatError, Turn
 from moodle_app.web import server
 from test_web import req, web  # noqa: F401  (the fixture)
@@ -18,10 +16,7 @@ FAKE = Path(__file__).resolve().parent.parent / "fake_claude.py"
 @pytest.fixture
 def claude(tmp_path, monkeypatch):
 
-    exe = tmp_path / "bin" / "claude"
-    exe.parent.mkdir()
-    exe.write_text(f"#!/bin/sh\nexec '{sys.executable}' '{FAKE}' \"$@\"\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    exe = Path(command(tmp_path / "bin" / "claude", FAKE))
     log = tmp_path / "claude-runs.jsonl"
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
     monkeypatch.delenv("FAKE_CLAUDE_MODE", raising=False)
@@ -42,7 +37,6 @@ def runs(log):
     return [json.loads(ln) for ln in log.read_text().splitlines()] if log.exists() else []
 
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake command is a shell script")
 
 
 def test_turn_folds_stream_events_into_one_message():
@@ -170,7 +164,7 @@ def test_chat_endpoints_only_answer_to_the_chat_page(web, claude):
     assert req(web, "/api/chat/create", {"project": "/etc"}, page="chat")[0] == 400
 
     for f in server.STATIC.glob("*.js"):
-        assert ("/api/chat/" in f.read_text()) == (f.name == "chat.js"), f.name
+        assert ("/api/chat/" in f.read_text(encoding="utf-8")) == (f.name == "chat.js"), f.name
 
 
 def test_a_local_default_model_is_not_handed_to_claude_code(web, claude):

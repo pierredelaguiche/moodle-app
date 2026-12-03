@@ -136,7 +136,7 @@ def cmd_pending(args):
         if e.folder != cur:
             cur = e.folder
             print(f"\n== {cur.name}")
-        print(f"   {e.kind} {e.dest.relative_to(e.folder)}   {human_size(e.item.size)}  · {e.item.section_name} / {e.item.activity_name}")
+        print(f"   {e.kind} {e.dest.relative_to(e.folder).as_posix()}   {human_size(e.item.size)}  · {e.item.section_name} / {e.item.activity_name}")
     if not ctx.pending:
         print("Nothing pending.")
 
@@ -202,7 +202,7 @@ def cmd_ics(args):
     ctx = build_ctx(args, need_moodle=False, need_root=False)
     text = ics.build_ics(ctx.deadlines.all_for_ics(), events=ctx.events.all_for_ics())
     if args.out:
-        Path(args.out).expanduser().write_text(text, encoding="utf-8", newline="")
+        Path(args.out).expanduser().write_bytes(text.encode("utf-8"))
         print(f"Wrote {args.out}. Import it into your calendar; re-importing updates events in place.")
     else:
         sys.stdout.write(text)

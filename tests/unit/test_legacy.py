@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from moodle_app import config, db
@@ -38,7 +39,7 @@ def test_import_maps_state_config_token(tmp_path):
     ctx, legacy, root = setup(tmp_path)
     out = import_legacy(ctx, legacy)
     assert out["config"] == "imported" and out["token"] == "imported" and out["files"] == 4 and out["outside_root"] == 1
-    assert ctx.settings.token_path.read_text().strip() == "abc123" and oct(ctx.settings.token_path.stat().st_mode)[-3:] == "600"
+    assert ctx.settings.token_path.read_text().strip() == "abc123" and (os.name == "nt" or oct(ctx.settings.token_path.stat().st_mode)[-3:] == "600")
     saved = json.loads(ctx.settings.config_path.read_text())
     assert saved["site_url"] == "https://m.example" and "read_command" not in saved and saved["exclude_course_ids"] == [3]
     recs = {r.filename: r for r in ctx.files.all()}

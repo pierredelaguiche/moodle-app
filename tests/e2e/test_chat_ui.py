@@ -145,7 +145,7 @@ def test_model_chat_confirms_the_model_then_answers_from_the_files_you_add(ui, t
     page.wait_for_selector(".ch-side select[aria-label=Engine]")
     assert page.locator(".ch-side select[aria-label=Engine]").input_value() == "claude_code"
     page.locator(".ch-side select[aria-label=Engine]").select_option("model")
-    page.wait_for_selector(".ch-hello >> text=Add files as context")
+    page.wait_for_selector(".ch-hello >> text=Add files, then ask")
     page.get_by_role("button", name="Add context…").click()
     page.wait_for_selector("dialog .ch-ctx label")
     page.locator("dialog .ch-ctx label", has_text="week1.md").locator("input").check()

@@ -235,7 +235,7 @@ class FileService:
                     while dest.exists():
                         n += 1
                         dest = wdir / f"{n}-{p.name}"
-                    x.log(f"  ~ {'would group' if dry_run else 'grouped'}  {p.relative_to(folder)}  ->  {dest.relative_to(folder)}")
+                    x.log(f"  ~ {'would group' if dry_run else 'grouped'}  {p.relative_to(folder).as_posix()}  ->  {dest.relative_to(folder).as_posix()}")
                     if not dry_run:
                         wdir.mkdir(parents=True, exist_ok=True)
                         p.replace(dest)
@@ -296,9 +296,9 @@ class FileService:
 
     def _rel(self, e):
         try:
-            return e.dest.relative_to(e.folder)
+            return e.dest.relative_to(e.folder).as_posix()
         except ValueError:
-            return e.dest.relative_to(self.x.root)
+            return e.dest.relative_to(self.x.root).as_posix()
 
     def _place(self, e, tmp, counts):
         x = self.x
@@ -315,9 +315,9 @@ class FileService:
                 pre = f"{it.section_no:02d} " if n == 1 else f"{it.section_no:02d}-{n} "
                 dest = dest.parent / (pre + fname)
         try:
-            rel = dest.relative_to(folder)
+            rel = dest.relative_to(folder).as_posix()
         except ValueError:
-            rel = dest.relative_to(root)
+            rel = dest.relative_to(root).as_posix()
         now = x.ts()
         base = dict(course_id=it.course_id, cmid=it.cmid, section_no=it.section_no, sec_name=it.section_name,
                     moodle_name=it.activity_name, filename=it.filename, size=it.size, sig_modified=it.timemodified,

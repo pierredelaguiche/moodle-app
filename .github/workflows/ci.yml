@@ -3,40 +3,53 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   unit:
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
         python: ["3.9", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[test]"
       - run: python -m pytest tests/unit -q
   browser:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[test]" playwright
       - run: python -m playwright install --with-deps chromium
       - run: python -m pytest tests/e2e -q
   package:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install build
       - run: python -m build --outdir "$RUNNER_TEMP/dist"
       - name: Clean install of wheel and sdist
@@ -51,17 +64,20 @@ jobs:
             cd "$GITHUB_WORKSPACE"
           done
   secrets:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: No personal data or secrets in the tree
         run: |
           ! git ls-files | grep -E '(^|/)(config\.json|token|web_token|\.llm_key|probe_report\.json|\.env)$|\.db$'
           ! git grep -nIE 'sk-ant-[A-Za-z0-9_-]{20,}|moodlemobile://token=[A-Za-z0-9+/=]{20,}' -- . ':!tests'
   docker:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --build-arg INSTALL_CLAUDE=0 -t moodle-app:ci .
       - run: docker run --rm --entrypoint python moodle-app:ci -c "import moodle_app, pymupdf; from moodle_app.web.server import bind_address; assert bind_address() == '0.0.0.0'"
-      - run: STUDY_DIR=/tmp docker compose config --quiet
+      - run: STUDY_DIR=/tmp APP_DATA_DIR=/tmp/moodle-app-data docker compose config --quiet
+      - run: "! STUDY_DIR=/tmp docker compose config --quiet"

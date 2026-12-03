@@ -1,5 +1,6 @@
 
 import json
+import os
 import shlex
 import threading
 import time
@@ -9,7 +10,7 @@ import urllib.request
 
 import pytest
 
-from helpers import PDF, close_env, make_env
+from helpers import PDF, close_env, fake_claude_bin, fake_command, make_env
 from moodle_app.host.bridge import HostBridge
 from moodle_app.services.sync import run_sync
 from moodle_app.web.app import App
@@ -35,7 +36,8 @@ def test_external_editor_opens_supported_files_and_rejects_others(tmp_path):
 
 
 @pytest.fixture
-def web(tmp_path):
+def web(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(fake_claude_bin(tmp_path / "fake-claude")) + os.pathsep + os.environ.get("PATH", ""))
     env = make_env(tmp_path)
     env.mock.add_file(7, 1, 100, "Workshop 1.pdf", PDF)
     env.mock.add_file(7, 1, 101, "01 Intro.pdf", PDF + b"y")
@@ -468,15 +470,13 @@ def test_web_token_is_stable_between_runs(tmp_path):
     s = Settings(home=tmp_path)
     t1 = server._web_token(s)
     assert t1 == server._web_token(s) and len(t1) >= 20 and s.port == 8765
-    assert (tmp_path / "web_token").stat().st_mode & 0o077 == 0
+    assert os.name == "nt" or (tmp_path / "web_token").stat().st_mode & 0o077 == 0
 
 
 def test_create_notes_for_picked_file_plans_then_runs(web, tmp_path):
-    fake = tmp_path / "claude"
     body = json.dumps({"result": "# Notes\nbody", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 5, "output_tokens": 3}})
     (tmp_path / "out.json").write_text(body)
-    fake.write_text(f"#!/bin/sh\ncat >/dev/null\ncat {tmp_path}/out.json")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=tmp_path / "out.json")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     mod = next(d for d in web.ctx.root.iterdir() if d.is_dir())
     src = mod / "Lectures" / "01 Intro.txt"
@@ -503,9 +503,7 @@ def test_notes_plan_stops_at_claude_plan_limit(web, tmp_path):
           "unifiedWindows": {"five_hour": {"utilization": 0.93, "resetsAt": reset, "status": "allowed"}, "seven_day": {"utilization": 0.2, "resetsAt": reset + 9999, "status": "allowed"}}}}
     res = {"type": "result", "result": "ok", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}
     (tmp_path / "out.txt").write_text(json.dumps(ev) + "\n" + json.dumps(res) + "\n")
-    fake = tmp_path / "claude"
-    fake.write_text(f"#!/bin/sh\ncat >/dev/null\ncat {tmp_path}/out.txt\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=tmp_path / "out.txt")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     mod = next(d for d in web.ctx.root.iterdir() if d.is_dir())
     src = mod / "Lectures" / "02 More.txt"
@@ -533,7 +531,7 @@ def test_llm_endpoints_only_answer_to_the_ai_page(web):
                        "editor.js": {"/api/ai/chat", "/api/ai/plan", "/api/ai/notes", "/api/ai/audio/script", "/api/ai/audio/speak"},
                        "settings.js": {"/api/ai/check", "/api/ai/tts/check", "/api/setup/claude-test"}}
     for f in server.STATIC.glob("*.js"):
-        txt = f.read_text()
+        txt = f.read_text(encoding="utf-8")
         named = {p for p in server.Handler.LLM_PATHS if p in txt}
         assert named <= allowed.get(f.name, set()), (f.name, named)
 
@@ -559,13 +557,11 @@ def test_ai_prompts_files_and_ask(web, tmp_path):
     assert f"{mod}/Lectures/x.txt" in req(web, "/api/ai/files", {"module": mod})[1]["files"]
     body = json.dumps({"result": "It says 42.", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 9, "output_tokens": 4}})
     (tmp_path / "o.json").write_text(body)
-    fake = tmp_path / "claude"
-    fake.write_text(f"#!/bin/sh\ncat > {tmp_path}/stdin.txt\ncat {tmp_path}/o.json\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=tmp_path / "o.json", stdin_to=tmp_path / "stdin.txt")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     s, r = req(web, "/api/ai/ask", {"question": "What is the answer?", "rels": [f"{mod}/Lectures/x.txt"]}, page="ai")
     assert s == 200 and r["answer"] == "It says 42." and r["files"] == ["x.txt"]
-    sent = (tmp_path / "stdin.txt").read_text()
+    sent = (tmp_path / "stdin.txt").read_text(encoding="utf-8")
     assert "The answer is 42." in sent and "What is the answer?" in sent
     assert req(web, "/api/ai/ask", {"question": "", "rels": []}, page="ai")[0] == 400
 
@@ -574,7 +570,7 @@ def test_ai_prompts_files_and_ask(web, tmp_path):
     assert req(web, "/api/ai/chat", chat)[0] == 403 and req(web, "/api/ai/chat", chat, page="files")[0] == 403
     s, r = req(web, "/api/ai/chat", chat, page="study")
     assert s == 200 and r["answer"] == "It says 42." and r["context"] == ["Selection from draft.md", "FILE: x.txt"]
-    sent = (tmp_path / "stdin.txt").read_text()
+    sent = (tmp_path / "stdin.txt").read_text(encoding="utf-8")
     assert "my rough notes" in sent and "The answer is 42." in sent and "Assistant: It is about 42." in sent and sent.rstrip().endswith("Student: Now tidy my notes.")
     assert req(web, "/api/ai/chat", {"messages": [{"role": "assistant", "text": "hi"}]}, page="study")[0] == 400
     assert req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "x"}], "rels": ["../secret.txt"]}, page="study")[0] == 400
@@ -644,9 +640,7 @@ def test_a_model_per_task_over_http(web, tmp_path):
 
     log = tmp_path / "cli.jsonl"
     body = json.dumps({"result": "from claude", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 9, "output_tokens": 4}})
-    fake = tmp_path / "claude"
-    fake.write_text(f"#!/bin/sh\ncat >/dev/null\necho '{body}'\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=body + "\n")
     cli = {"provider": "cli", "command": FAKE_CLI + ["{model}"], "model": "local-1", "local": True, "env": {"FAKE_CLI_LOG": str(log), "FAKE_CLI_ANSWER": "from the command"}}
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake), "tasks": {"chat": cli, "guide": {"model": "sonnet"}}}
     s, st = req(web, "/api/ai/state", {}, page="ai")
@@ -767,16 +761,14 @@ def test_study_quick_menu_backend_week_and_module_notes(web, tmp_path):
     assert req(web, "/api/ai/week?rel=../x", method="GET")[0] == 400
     assert web.app.ai.module_notes(mod.name) == [rel(mod / "Notes" / "Lectures" / "Week 03.md"), rel(mod / "Notes" / "own.md")]
     body = json.dumps({"result": "ok", "is_error": False, "stop_reason": "end_turn", "usage": {"input_tokens": 9, "output_tokens": 4}})
-    fake = tmp_path / "claude"
-    fake.write_text(f"#!/bin/sh\ncat > {tmp_path}/stdin.txt\necho '{body}'\n")
-    fake.chmod(0o755)
+    fake = fake_command(tmp_path / "claude", out=body + "\n", stdin_to=tmp_path / "stdin.txt")
     web.ctx.settings.llm = {"provider": "claude_cli", "model": "haiku", "executable": str(fake)}
     s, r = req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "Summarise"}], "modules": [mod.name]}, page="study")
-    sent = (tmp_path / "stdin.txt").read_text()
+    sent = (tmp_path / "stdin.txt").read_text(encoding="utf-8")
     assert s == 200 and r["context"] == ["NOTE: Notes/Lectures/Week 03.md", "NOTE: Notes/own.md"] and "ALPHA" in sent and "BETA" in sent and "OLD" not in sent
     web.ctx.settings.notes["max_input_tokens"] = 5
     s, r = req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "Summarise"}], "modules": [mod.name]}, page="study")
-    assert r["truncated"] is True and "BETA" not in (tmp_path / "stdin.txt").read_text()
+    assert r["truncated"] is True and "BETA" not in (tmp_path / "stdin.txt").read_text(encoding="utf-8")
     assert req(web, "/api/ai/chat", {"messages": [{"role": "user", "text": "x"}], "modules": ["../.."]}, page="study")[0] == 400
 
 

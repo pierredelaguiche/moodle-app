@@ -1,9 +1,10 @@
 
+import os
 import threading
 import time
 
 from pathlib import Path
-from helpers import PDF, make_env
+from helpers import PDF, fake_claude_bin, make_env
 from moodle_app.host.bridge import HostBridge
 from moodle_app.services.sync import run_sync
 from moodle_app.web import server
@@ -11,6 +12,7 @@ from moodle_app.web import server
 def seed(tmp, now=None):
     now = now or int(time.time())
     DAY = 86400
+    os.environ["PATH"] = str(fake_claude_bin(Path(tmp) / "fake-claude")) + os.pathsep + os.environ.get("PATH", "")
     env = make_env(Path(tmp), clock=lambda: int(time.time()))
     m = env.mock
     m.courses[0].update(startdate=now - 10 * DAY, enddate=now + 80 * DAY)

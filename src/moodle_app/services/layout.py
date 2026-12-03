@@ -224,7 +224,7 @@ class Layout:
                 raise LayoutError("this is a module folder that Moodle files are matched to")
             if source.is_dir():
                 raise LayoutError("organization plans can only move files")
-            if source == self.abs(new, must_exist=False):
+            if old == new:
                 continue
             destination = self.abs(new, must_exist=False)
             if (destination.exists() or destination.is_symlink()) and not self._same(source, destination):

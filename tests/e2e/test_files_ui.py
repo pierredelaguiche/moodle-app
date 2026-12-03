@@ -908,7 +908,6 @@ def test_divider_resizes_panes_and_remembers(fui):
     b = sp.bounding_box()
     p.mouse.move(b["x"] + 6, b["y"] + 100); p.mouse.down(); p.mouse.move(b["x"] + 206, b["y"] + 100, steps=5); p.mouse.up()
     assert w("left") > before + 100
-    p.screenshot(path="/private/tmp/claude-501/-Users-pierredelaguiche-Desktop-Coding-Repository-projects/8f2da883-54f4-4b3e-b4f5-22ef5ad18750/scratchpad/split.png")
     go_files(fui)
     assert w("left") > before + 100
     sp.dblclick()

@@ -18,6 +18,14 @@
 - Release workflow: a `v*` tag builds the wheel and sdist, double-click app folders for macOS, Windows and Linux (PyInstaller), and a draft GitHub
   release. Publishing to PyPI uses trusted publishing and stays off until the repository variable `PYPI_PUBLISH` is `true`.
 - `SECURITY.md` (private vulnerability reporting), `CONTRIBUTING.md`, `docs/DATA-FLOW.md` and `docs/ACCESSIBILITY.md`.
+- CI: unit tests run on Ubuntu 24.04 (26.04 has no Python 3.9); the compose check sets `APP_DATA_DIR` and checks compose refuses without it.
+  Actions moved to their Node 24 releases (CI and release); pip downloads are cached, a newer push cancels the older run, every job has a time limit.
+  Tests no longer use an installed Claude Code: they hide it and put a fake `claude` on `PATH`. `moodle-app ics --out` works on Python 3.9.
+- Windows fixes: text sent to and read from `claude` and other commands is UTF-8 (was the system code page, which broke on characters such as
+  ≤ or →); case-only renames of files (`Slides.pdf` → `slides.pdf`) are no longer skipped; the CLI and job log show `/` in paths; Settings shows the
+  study folder as saved; `claude.exe`/`claude.cmd` are found in the usual install folders.
+- Editor backups keep the 10 newest versions in order; names made in the same second could sort wrongly or, on Windows, overwrite each other.
+- Test fakes are Python scripts behind a `.cmd` or shell launcher, so the chat tests now also run on Windows.
 
 ### Settings and organization
 - Docker finds a study folder saved as a Mac path inside the `STUDY_DIR` mount, and saves picked folders as Mac paths, so native and Docker
