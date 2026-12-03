@@ -382,8 +382,7 @@ def test_page_opens_before_the_check_finishes_and_shows_progress(ui, monkeypatch
     ui.page.wait_for_selector(".sync.busy")
     assert ui.page.locator("#syncwhen").inner_text() == "Checking Moodle…"
     box = ui.page.locator("#activity")
-    assert ui.page.locator("#actpanel").count() == 0 and "Checking Moodle" in box.inner_text() and re.search(r"Process #\d+", box.inner_text())
-    assert ui.page.locator("#procterm").is_hidden()
+    assert "Checking Moodle" in box.inner_text() and ui.page.locator("dialog[open]").count() == 0
     ui.page.wait_for_selector(".sync:not(.busy)", timeout=60000)
     assert "Checked" in ui.page.locator("#syncwhen").inner_text()
 
@@ -769,7 +768,7 @@ def test_settings_open_on_connections_with_one_card_per_connector(fui):
 
 
 
-def test_downloads_run_in_the_background_with_a_quiet_line_and_can_be_stacked_and_cancelled(fui, monkeypatch):
+def test_downloads_run_in_the_background_and_activity_shows_each_process_with_its_log(fui, monkeypatch):
     from moodle_app.moodle.client import Moodle
     real = Moodle.download
 
@@ -783,43 +782,41 @@ def test_downloads_run_in_the_background_with_a_quiet_line_and_can_be_stacked_an
     group(fui, "Week 2")[0].locator(".selbox").click()
     page.locator("#selbar").get_by_role("button", name="Download 4").click()
     act = page.locator("#activity")
-    page.wait_for_selector("#activity.on")
-    assert "Downloading 4 files" in act.inner_text() and page.locator("#actpanel, #joblog, dialog[open]").count() == 0
+    page.wait_for_selector("#activity.on", timeout=1500)
+    page.wait_for_function("() => document.querySelector('#activity .pn').textContent.includes('Downloading 4 files')")
+    assert page.locator("#actpanel, #procterm, #joblog, dialog[open]").count() == 0
     box = page.locator("#proc").bounding_box()
-    assert re.match(r"Process #\d+", act.inner_text()) and box["y"] + box["height"] <= page.locator(".sync").bounding_box()["y"] + 1
-    assert page.locator("#procterm").is_hidden()
-    act.click()
-    page.wait_for_function("() => document.querySelector('#procterm pre').textContent.includes('Downloading 4')")
-    assert act.get_attribute("aria-expanded") == "true"
-    act.click()
-    assert page.locator("#procterm").is_hidden()
+    assert box["y"] + box["height"] <= page.locator(".sync").bounding_box()["y"] + 1
+    assert page.locator("#dlall").is_disabled()
     page.wait_for_selector(".arrows .ar.flow")
     page.keyboard.press("Escape")
     page.locator(".pane.left .frow.lf", has_text="Lecture 1.0.pdf").click()
     page.locator("#selbar").get_by_role("button", name="Download 1").click()
-    page.wait_for_function("() => /^Processes #\\d+, #\\d+/.test(document.querySelector('#activity .pn').textContent)")
-    page.locator("#activity").click()
-    page.locator("#procall").click()
-    panel = page.locator("#actpanel")
-    panel.wait_for()
-    rows_ = panel.locator(".actrow")
-    assert rows_.count() >= 2 and "waiting" in rows_.first.inner_text() and "Downloading 1 file" in rows_.first.inner_text()
-    rows_.first.get_by_role("button", name="Cancel").click()
-    page.wait_for_function("() => document.querySelector('#actpanel .actrow').textContent.includes('cancelled')")
-    running = panel.locator(".actrow.s-running")
-    running.get_by_role("button", name="Log").click()
-    page.wait_for_function("() => (document.querySelector('#actpanel .actlog') || {}).textContent && document.querySelector('#actpanel .actlog').textContent.includes('Downloading 4')")
-    page.keyboard.press("Escape")
-    assert page.locator("#actpanel").count() == 0
+    page.wait_for_function("() => /1 waiting/.test(document.querySelector('#activity .t').textContent)")
+    act.click()
+    page.wait_for_selector("h1:has-text('Activity')")
+    assert page.url.endswith("#/history/" + act.get_attribute("data-job"))
+    rows_ = page.locator(".jcard .jrow")
+    assert rows_.count() >= 2
+    running = page.locator(".jrow.s-running")
+    assert "Downloading 4 files" in running.inner_text() and running.locator(".jhead").get_attribute("aria-expanded") == "true"
+    page.wait_for_function("() => (document.querySelector('.jrow.s-running pre.jlog') || {}).textContent && document.querySelector('.jrow.s-running pre.jlog').textContent.includes('Downloading 4')")
+    waiting = page.locator(".jrow.s-queued")
+    assert "Downloading 1 file" in waiting.inner_text() and "waiting" in waiting.inner_text()
+    waiting.get_by_role("button", name="Cancel").click()
+    page.wait_for_selector(".jrow.s-cancelled")
     wait_job(fui)
-    page.wait_for_selector("#activity.ok")
+    page.wait_for_selector(".jrow.s-done")
+    done = page.locator(".jrow.s-done").first
+    assert "Downloading 4 files" in done.inner_text()
+    page.wait_for_function("() => [...document.querySelectorAll('pre.jlog .ok')].some((e) => e.textContent.includes('saved'))")
+    assert page.locator(".hcard h2", has_text="Changes").count() == 1 and page.locator(".hist").count() > 0
     assert len(list(fui.folder.rglob("*.pdf"))) == 1 + 4
     assert not (fui.folder / "Lectures" / "Lecture 1.0.pdf").exists()
-    idle = page.locator("#activity").inner_text()
-    assert idle.startswith("Nothing running") and re.search(r"Last: Downloading 4 files · done", idle) and "#" not in idle and "undefined" not in idle
-    assert "saved" in page.locator("#procterm pre").text_content()
-    page.locator("#proclog").click()
-    page.wait_for_function("() => location.hash === '#/history'")
+    idle = act.inner_text()
+    assert idle.startswith("Nothing running") and re.search(r"Last: Downloading 4 files · done", idle) and "undefined" not in idle
+    done.locator(".jhead").click()
+    assert page.locator(".jrow.s-done pre.jlog").count() == 0
     page.keyboard.press("[")
     page.wait_for_timeout(250)
     side = page.locator("#side").bounding_box()

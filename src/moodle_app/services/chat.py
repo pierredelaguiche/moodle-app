@@ -5,12 +5,12 @@ import json
 import os
 import re
 import secrets
-import signal
 import subprocess
 import threading
 import time
 from pathlib import Path
 
+from ..host import procs
 from ..llm.providers import LLMError, find_claude_cli, limits_problem, parse_limits, task_config
 from . import usage as usage_service
 
@@ -437,7 +437,7 @@ class Chat:
         try:
             proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8", errors="replace", bufsize=1,
-                                    start_new_session=os.name != "nt")
+                                    **procs.GROUP)
         except OSError as e:
             self._finish(c, reply, f"could not run {cmd[0]}: {e}")
             return
@@ -513,14 +513,8 @@ class Chat:
             if c and c["running"] and c.get("engine") == "model":
                 self.stopped.add(cid)
         if proc and proc.poll() is None:
-            try:
-                if os.name != "nt":
-                    os.killpg(proc.pid, signal.SIGTERM)
-                else:
-                    proc.terminate()
-            except (OSError, ProcessLookupError):
-                pass
-            threading.Timer(3, lambda: proc.poll() is None and proc.kill()).start()
+            procs.end_tree(proc)
+            threading.Timer(3, lambda: procs.end_tree(proc, force=True)).start()
         return {"ok": True}
 
     def stop_all(self):

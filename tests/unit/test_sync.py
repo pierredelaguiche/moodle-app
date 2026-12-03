@@ -205,3 +205,14 @@ def test_without_the_attempts_function_quizzes_still_sync_with_one_warning(env):
     assert sum("mod_quiz_get_user_attempts" in w for w in s["warnings"]) == 1
     assert deadlines(env)["7:410:quiz_close"]["status"] == "open"
     assert not any(f == "mod_quiz_get_user_attempts" for f, _ in env.mock.calls)
+
+
+def test_no_moodle_call_happens_inside_a_database_write(env):
+    env.mock.quizzes = [{"id": 71, "course": 7, "coursemodule": 410, "name": "Quiz W5", "timeclose": NOW - 2 * DAY},
+                        {"id": 72, "course": 7, "coursemodule": 411, "name": "Quiz W6", "timeclose": NOW - DAY}]
+    env.mock.attempts = {71: [{"state": "finished"}], 72: []}
+    real, during = env.ctx.moodle.call, []
+    env.ctx.moodle.call = lambda fn, **p: (during.append(fn) if env.ctx.conn.in_transaction else None) or real(fn, **p)
+    run_sync(env.ctx)
+    assert during == []
+    assert any(f == "mod_quiz_get_user_attempts" for f, _ in env.mock.calls)

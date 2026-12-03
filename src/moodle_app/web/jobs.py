@@ -15,6 +15,10 @@ LOG_CAP = 4000
 _local = threading.local()
 
 
+class Yielded(Cancelled):
+    pass
+
+
 def current():
 
     return getattr(_local, "job", None)
@@ -97,7 +101,7 @@ class Job:
         self.log, self.state, self.error = [], "queued", None
         self.created, self.started, self.finished = time.time(), None, None
         self.done, self.total, self.detail = 0, 0, ""
-        self._cancel, self._over = threading.Event(), threading.Event()
+        self._cancel, self._over, self._yield = threading.Event(), threading.Event(), threading.Event()
 
     @property
     def running(self):
@@ -115,6 +119,8 @@ class Job:
     def check(self):
         if self._cancel.is_set():
             raise Cancelled()
+        if self._yield.is_set():
+            raise Yielded()
 
     def progress(self, done, total):
         self.done, self.total = int(done), int(total)
@@ -153,6 +159,9 @@ class Jobs:
                 self.all.remove(old)
             self.queue.append(job)
             self.queue.sort(key=lambda j: (j.priority, j.seq))
+            a = self.active
+            if priority == USER and a is not None and a.priority == BACKGROUND and not a._cancel.is_set():
+                a._yield.set()
             self._pump()
         return job
 
@@ -165,10 +174,13 @@ class Jobs:
     def _run(self, job):
         _local.job = job
         _router.install()
+        again = False
         try:
             job.check()
             job.fn()
             job.state = "done"
+        except Yielded:
+            again = True
         except Cancelled:
             job.state = "cancelled"
             job.log.append("Cancelled.")
@@ -176,13 +188,25 @@ class Jobs:
             job.state, job.error = "failed", str(e) or type(e).__name__
             job.log.append(f"! {job.error}")
         finally:
-            job.finished = time.time()
             _local.job = None
             _router.uninstall()
             with self.lock:
                 self.active = None
+                if again and not self.closing and not job._cancel.is_set():
+                    job._yield.clear()
+                    job.state, job.started, job.done, job.total, job.detail = "queued", None, 0, 0, ""
+                    job.log.append("Paused so your action could start first; it starts again after it.")
+                    self.queue.append(job)
+                    self.queue.sort(key=lambda j: (j.priority, j.seq))
+                else:
+                    if again:
+                        job.state = "cancelled"
+                        job.log.append("Cancelled.")
+                    job.finished = time.time()
+                    again = False
                 self._pump()
-            job._over.set()
+            if not again:
+                job._over.set()
 
 
     def get(self, job_id):

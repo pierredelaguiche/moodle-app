@@ -81,12 +81,12 @@ def test_every_page_renders_without_console_or_csp_errors(ui, route):
 
 def test_history_is_reachable_from_the_menu_and_not_from_announcements(ui):
     ui.page.click("#more")
-    ui.page.get_by_role("menuitem", name="Activity log").click()
-    ui.page.wait_for_selector("h1:has-text('Activity log')")
+    ui.page.get_by_role("menuitem", name="Activity", exact=True).click()
+    ui.page.wait_for_selector("h1:has-text('Activity')")
     assert ui.page.locator(".hist").count() > 0
     goto(ui, "announcements")
     ui.page.wait_for_selector("h1:has-text('Announcements')")
-    assert ui.page.get_by_role("button", name="Activity log").count() == 0
+    assert ui.page.get_by_role("button", name="Activity", exact=True).count() == 0
     assert not ui.page.locator("#nav >> text=History").count() and not ui.page.locator("#nav >> text=Activity").count()
 
 

@@ -219,7 +219,7 @@
             h('div', { class: 'conn-line', text: `Moodle App ${data.version}` }),
             copyLine('Settings file', data.config_path), copyLine('Data folder', data.home),
             h('div', { class: 'conn-line muted', text: 'Keys and tokens are stored separately, never in the settings file.' }),
-            h('div', { class: 'row conn-acts' }, h('button', { text: 'Activity log', onclick: () => go('history') }), h('button', { text: 'Help and shortcuts', onclick: () => help('keys') }),
+            h('div', { class: 'row conn-acts' }, h('button', { text: 'Activity', onclick: () => go('history') }), h('button', { text: 'Help and shortcuts', onclick: () => help('keys') }),
               h('button', { text: 'Show the welcome guide', onclick: () => { try { localStorage.removeItem('guide.seen'); } catch (e) {} help('start'); } }),
               h('button', { class: 'danger', text: 'Stop Moodle App', onclick: stopApp })))];
       }

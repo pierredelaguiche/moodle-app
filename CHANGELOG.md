@@ -26,6 +26,17 @@
   study folder as saved; `claude.exe`/`claude.cmd` are found in the usual install folders.
 - Editor backups keep the 10 newest versions in order; names made in the same second could sort wrongly or, on Windows, overwrite each other.
 - Test fakes are Python scripts behind a `.cmd` or shell launcher, so the chat tests now also run on Windows.
+- Stopping a chat on Windows ends Claude Code and everything it started (the chat stayed *running* before); a model command that times out is ended
+  the same way on every platform.
+
+### Activity and background work
+- **Pages no longer freeze during a Moodle check.** Quiz-attempt and submission lookups ran inside the deadline write and held the app's lock, so
+  the menu badge and other requests waited for every lookup; all Moodle calls now happen outside database writes.
+- **Download starts at once.** A Moodle check that is running pauses for your download (or any action you start) and starts again after it; the
+  sidebar shows *Starting…* from the click. *Download all new* stays off while a download runs. After downloading, only files are checked again,
+  not deadlines and announcements.
+- **Activity page.** The sidebar line opens *Activity*: every process with its live log (saved files in green, problems in red) and *Cancel*, above
+  the changes recent checks found. The *Processes* pop-up and the terminal inside the sidebar are gone.
 
 ### Settings and organization
 - Docker finds a study folder saved as a Mac path inside the `STUDY_DIR` mount, and saves picked folders as Mac paths, so native and Docker

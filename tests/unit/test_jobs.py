@@ -211,3 +211,48 @@ def test_quit_interrupts_a_running_job_and_stops_cleanly(web, monkeypatch):  # n
 
 def test_cancelled_is_not_swallowed_by_error_handlers():
     assert not issubclass(Cancelled, Exception)
+
+
+def test_a_running_background_check_pauses_for_user_work_and_starts_again_after_it():
+    jobs, order, started = J.Jobs(), [], threading.Event()
+
+    def check():
+        order.append("check start")
+        started.set()
+        for _ in range(200):
+            J.check()
+            time.sleep(0.01)
+        order.append("check done")
+    bg = jobs.submit("refresh", check, priority=J.BACKGROUND, coalesce=True)
+    assert started.wait(5)
+    t0 = time.time()
+    mine = jobs.submit("download", lambda: order.append("download"))
+    wait(mine)
+    assert time.time() - t0 < 1
+    wait(bg)
+    assert order == ["check start", "download", "check start", "check done"] and bg.state == "done"
+    assert any("Paused" in line for line in bg.log)
+    assert jobs.submit("refresh", lambda: None, priority=J.BACKGROUND, coalesce=True) is not bg
+
+
+def test_a_paused_check_keeps_the_new_files_list(web):  # noqa: F811
+    keys = set(web.ctx.pending)
+    assert keys
+    from moodle_app.moodle.client import Moodle as M
+    real = M.call
+    calls = {"n": 0}
+
+    def call(self, fn, **p):
+        if fn == "core_course_get_contents":
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise Cancelled()
+        return real(self, fn, **p)
+    M.call = call
+    try:
+        with pytest.raises(Cancelled):
+            from moodle_app.services.sync import run_sync
+            run_sync(web.ctx)
+    finally:
+        M.call = real
+    assert set(web.ctx.pending) == keys

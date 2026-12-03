@@ -195,20 +195,31 @@ dialog label { display: block; margin: 10px 0 3px; font-size: var(--fs-xs); colo
 .act { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; width: 100%; padding: 0 0 5px; border: 0; background: none; border-radius: 0; font-size: var(--fs-xs); color: var(--muted); text-align: left; position: relative; cursor: pointer; overflow: hidden; }
 .act:hover { border: 0; color: var(--ink); } .act .pn { flex: 1; min-width: 0; font-weight: 650; font-size: var(--fs-sm); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .act .t { flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .act .spin { width: 11px; height: 11px; flex: none; display: none; }
-.act .chev { display: inline-flex; } .act .chev svg { width: 14px; height: 14px; } .proc.open .act .chev { transform: rotate(90deg); }
+.act .chev { display: inline-flex; } .act .chev svg { width: 14px; height: 14px; }
 .act.on .t { color: var(--accent); } .act.on .spin { display: block; } .act.bad .t { color: var(--bad); font-weight: 600; } .act.ok .t { color: var(--ok); }
 .act i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); border-radius: var(--r-sm); transition: width .3s; }
 .act.sweep i { width: 100% !important; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: sweep 1.2s ease-in-out infinite; }
-#procterm { display: flex; flex-direction: column; gap: 6px; } #procterm[hidden] { display: none; } #procterm .actlog { max-height: 180px; margin: 0; } .procbtns { gap: 4px; flex-wrap: wrap; } #procterm button { padding: 2px 8px; font-size: var(--fs-xs); }
-#app.collapsed #side .act .pn, #app.collapsed #side .act .chev, #app.collapsed #side #procterm { display: none; }
+#app.collapsed #side .act .pn, #app.collapsed #side .act .chev { display: none; }
 .act .pm { display: none; font-weight: 650; font-size: var(--fs-xs); color: var(--ink); font-variant-numeric: tabular-nums; } #app.collapsed #side .act .pm { display: inline; }
 #app.collapsed #side .act { justify-content: center; padding: 5px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); gap: 4px; } #app.collapsed #side .act.on .pm { color: var(--accent); } #app.collapsed #side .act.bad .pm { color: var(--bad); }
-#actpanel { position: fixed; left: 12px; bottom: 12px; width: min(400px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow: auto; z-index: 55; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 10px 12px; }
-#actpanel header { display: flex; align-items: center; margin-bottom: 4px; } #actpanel h3 { margin: 0; font: 700 var(--fs-md) var(--serif); }
-.actrow { padding: 7px 0; border-top: 1px solid var(--line2); } .actrow .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .actrow button { padding: 1px 8px; font-size: var(--fs-xs); }
-.actrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; margin: 0 3px; } .actrow.s-done .dot { background: var(--ok); } .actrow.s-failed .dot { background: var(--bad); } .actrow.s-queued .dot { background: var(--faint); }
+.jcard, .hcard { padding: 12px 16px; margin-bottom: 14px; } .jcard h2, .hcard h2 { margin: 0; font: 700 var(--fs-md) var(--serif); }
+.jlist { display: flex; flex-direction: column; margin-top: 6px; }
+.jrow { padding: 6px 0; border-top: 1px solid var(--line2); } .jrow:first-child { border-top: 0; }
+.jtop { display: flex; align-items: center; gap: 8px; }
+.jhead { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 5px 6px; border: 0; background: none; text-align: left; border-radius: var(--r); }
+.jhead:hover { background: var(--line2); border: 0; } .jhead svg { width: 14px; height: 14px; flex: none; color: var(--faint); transition: transform .15s; }
+.jhead[aria-expanded="true"] svg { transform: rotate(90deg); }
+.jhead b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.jhead .jst { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; } .jhead .num { font-size: var(--fs-xs); white-space: nowrap; }
+.jrow.s-running .jst { color: var(--accent); } .jrow.s-failed .jst { color: var(--bad); font-weight: 600; } .jrow.s-done .jst { color: var(--ok); }
+.jrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; margin: 0 2px; }
+.jrow.s-done .dot { background: var(--ok); } .jrow.s-failed .dot { background: var(--bad); } .jrow.s-queued .dot { background: none; border: 1.5px solid var(--faint); }
+.jrow .spin { width: 12px; height: 12px; flex: none; } .jrow .bar2 { margin: 2px 6px 0 29px; } .jrow .err { margin: 4px 6px 0 29px; }
+.jlog { margin: 6px 0 4px 29px; max-height: 340px; overflow: auto; padding: 10px 12px; border-radius: var(--r); background: var(--bg); border: 1px solid var(--line2);
+  font: var(--fs-xs)/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.jlog .bad { color: var(--bad); } .jlog .ok { color: var(--ok); } .jlog .faint { color: var(--faint); }
+.hcard .bar { margin-bottom: 4px; }
 .bar2 { height: 3px; border-radius: var(--r-sm); background: var(--line2); margin-top: 5px; overflow: hidden; } .bar2 i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
-.actlog { margin: 6px 0 0; padding: 7px 9px; max-height: 170px; overflow: auto; font: var(--fs-2xs)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); background: var(--bg); border-radius: var(--r-sm); }
 .sm { font-size: var(--fs-xs); }
 .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp 0.8s linear infinite; } @keyframes sp { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

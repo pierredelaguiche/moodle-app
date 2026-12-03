@@ -128,8 +128,8 @@ class App:
             c = self.files.download(chosen, lock=self.lock)
             print(f"Done: {c['new']} new, {c['upd']} updated, {c['same']} identical to existing, {c['failed']} failed.")
             jobs.check()
-            print("Re-checking Moodle to update the record...")
-            self.refresh()
+            print("Checking the files on Moodle again...")
+            self.refresh(what={"files"})
         return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}")
 
     def place(self, keys, dir_rel, download=True):

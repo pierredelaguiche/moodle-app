@@ -103,18 +103,64 @@
       default: return [c.kind, c.ref, ''];
     }
   }
+  let jHost = null;
+  const jOpen = new Set(), jSeen = new Set();
+  const lineCls = (l) => /^\s*!/.test(l) ? 'bad' : /^\s*\+/.test(l) ? 'ok' : /^\s*[=~]/.test(l) ? 'faint' : '';
+  function jOrder() {
+    const act = Jobs.list.filter(Jobs.active), rest = Jobs.list.filter((j) => !Jobs.active(j)).sort((a, b) => (b.finished || 0) - (a.finished || 0));
+    return [...act.filter((j) => j.state === 'running'), ...act.filter((j) => j.state !== 'running'), ...rest];
+  }
+  async function jFill(pre, id) {
+    let lines; try { lines = await Jobs.log(id); } catch (e) { lines = [e.message]; }
+    if (!pre.isConnected || String(lines.length) === pre.dataset.n) return;
+    const stick = !pre.dataset.n || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+    clear(pre).append(...(lines.length ? lines : ['(nothing printed yet)']).map((l) => h('span', { class: lineCls(l), text: l + '\n' })));
+    pre.dataset.n = String(lines.length);
+    if (stick) pre.scrollTop = pre.scrollHeight;
+  }
+  function jRow(j) {
+    const on = Jobs.active(j), open = jOpen.has(j.id), id = 'jlog-' + j.id;
+    const when = j.state === 'queued' ? '' : fmtTime(j.started || j.created) + (j.finished && j.started ? ` · ${Math.max(1, Math.round(j.finished - j.started))} s` : '');
+    const toggle = () => { if (jOpen.has(j.id)) jOpen.delete(j.id); else jOpen.add(j.id); jDraw(); };
+    const row = h('div', { class: 'jrow s-' + j.state, dataset: { job: j.id } },
+      h('div', { class: 'jtop' },
+        h('button', { class: 'jhead', 'aria-expanded': String(open), 'aria-controls': id, onclick: toggle },
+          icon('chev'), j.state === 'running' ? h('span', { class: 'spin' }) : h('span', { class: 'dot' }), h('b', { class: 'grow', text: j.title }),
+          h('span', { class: 'jst', text: Jobs.say(j) }), h('span', { class: 'faint num', text: when })),
+        on ? h('button', { class: 'ghost', text: j.cancelling ? 'Stopping…' : 'Cancel', disabled: !!j.cancelling, title: j.state === 'queued' ? 'Remove it from the queue' : 'Stops at the next safe point; what is already saved stays', onclick: safe(() => Jobs.cancel(j.id)) }) : null),
+      on && j.total ? h('div', { class: 'bar2' }, h('i', { style: { width: Math.round(100 * j.done / j.total) + '%' } })) : null,
+      j.state === 'failed' && j.error ? h('div', { class: 'err sm', text: j.error }) : null,
+      open ? h('pre', { class: 'jlog', id, 'aria-label': 'What ' + j.title + ' printed', tabindex: '0' }) : null);
+    if (open) jFill(row.querySelector('pre'), j.id);
+    return row;
+  }
+  function jDraw() {
+    if (!jHost) return;
+    const jobs = jOrder(), run = jobs.find((j) => j.state === 'running');
+    if (run && !jSeen.has(run.id)) { jSeen.add(run.id); jOpen.add(run.id); }
+    const keep = {}, olds = {};
+    jHost.querySelectorAll('pre.jlog').forEach((p) => { keep[p.id] = p.scrollTop; olds[p.id] = p; });
+    clear(jHost).append(jobs.length ? jobs.map(jRow) : h('p', { class: 'muted', text: 'Nothing has run since the app started.' }));
+    jHost.querySelectorAll('pre.jlog').forEach((p) => { const o = olds[p.id]; if (o && !p.dataset.n) { p.replaceWith(o); o.scrollTop = keep[p.id]; jFill(o, p.id.slice(5)); } });
+  }
   async function hDraw() {
     const data = await api('/api/history'); if (!hHost) return;
     const items = data.items.filter((c) => hFilter === 'all' || CAT[c.kind] === hFilter);
     const days = {}; items.forEach((c) => { const k = new Date(c.ts * 1000).toDateString(); (days[k] = days[k] || []).push(c); });
     const body = Object.keys(days).length ? Object.entries(days).map(([k, arr]) => [h('div', { class: 'dayhead', text: new Date(arr[0].ts * 1000).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) }),
       arr.map((c) => { const [what, title, more] = describe(c); return h('div', { class: 'hist' }, h('span', { class: 'muted num', text: fmtTime(c.ts) }), h('span', { class: 'badge', text: what }), h('span', {}, h('span', { text: title }), c.course ? h('span', { class: 'tag', style: { 'margin-left': '8px' }, text: c.course }) : null, more ? h('span', { class: 'muted', text: '  ' + more }) : null)); })]) : h('div', { class: 'empty' }, h('b', { text: 'Nothing recorded' }), 'Changes appear here after Moodle is checked.');
-    clear(hHost).append(h('div', { class: 'phead' }, h('h1', { text: 'Activity log' }), h('span', { class: 'sub', text: 'What changed in recent checks and what you did with it.' }), h('span', { class: 'sp' }), h('button', { text: 'Back to announcements', onclick: () => go('announcements') })),
-      h('div', { class: 'bar' }, [['all', 'All'], ['files', 'Files'], ['deadlines', 'Deadlines'], ['announcements', 'Announcements']].map(([k, l]) => h('button', { class: 'chip', 'aria-pressed': String(hFilter === k), text: l, onclick: () => { hFilter = k; hDraw(); } }))), body);
+    clear(hHost).append(h('div', { class: 'bar' }, h('h2', { text: 'Changes' }), h('span', { class: 'sp' }), [['all', 'All'], ['files', 'Files'], ['deadlines', 'Deadlines'], ['announcements', 'Announcements']].map(([k, l]) => h('button', { class: 'chip', 'aria-pressed': String(hFilter === k), text: l, onclick: () => { hFilter = k; hDraw(); } }))), body);
   }
-  App.pages.history = { title: 'Activity log', async mount(el) {
-    hHost = h('div', { class: 'page' }, h('div', { class: 'empty', text: 'Loading…' })); el.append(hHost);
+  App.pages.history = { title: 'Activity', async mount(el, arg) {
+    if (arg) { jOpen.add(arg); jSeen.add(arg); }
+    jHost = h('div', { class: 'jlist' }); hHost = h('section', { class: 'card hcard', 'aria-label': 'Changes' }, h('div', { class: 'empty', text: 'Loading…' }));
+    el.append(h('div', { class: 'page' }, h('div', { class: 'phead' }, h('h1', { text: 'Activity' }), h('span', { class: 'sub', text: 'What the app is doing, and what changed in recent checks.' })),
+      h('section', { class: 'card jcard', 'aria-label': 'Processes' }, h('div', { class: 'bar' }, h('h2', { text: 'Processes' }), h('span', { class: 'sp' }), h('span', { class: 'faint sm', text: 'One at a time; a Moodle check pauses for your actions.' })), jHost),
+      hHost));
+    const w = () => jDraw(); Jobs.watchers.add(w); jDraw(); Jobs.poll();
+    const l = (k) => { if (k === 'job' && hHost) hDraw().catch(() => {}); }; App.listeners.push(l);
     try { await hDraw(); } catch (e) { clear(hHost).append(h('div', { class: 'empty' }, e.message)); }
-    return () => { hHost = null; };
+    if (arg) { const r = jHost && jHost.querySelector(`.jrow[data-job="${CSS.escape(arg)}"]`); if (r) r.scrollIntoView({ block: 'nearest' }); }
+    return () => { hHost = null; jHost = null; Jobs.watchers.delete(w); App.listeners = App.listeners.filter((x) => x !== l); };
   } };
 })();

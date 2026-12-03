@@ -2,6 +2,7 @@
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -24,6 +25,7 @@ class MockMoodle:
         self.sections = {7: []}
         self.open_courses = {}
         self.blobs = {}
+        self.file_delay = 0
         self.calls = []
         self.assignments = {}
         self.submission = {}
@@ -138,6 +140,7 @@ class MockMoodle:
                     self.end_headers()
                     return
                 b = mock.blobs[u.path]
+                time.sleep(mock.file_delay)
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()

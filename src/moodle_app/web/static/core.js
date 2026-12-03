@@ -425,10 +425,10 @@ function swipeable(el, { onRight, onLeft, rightLabel = 'Done', leftLabel = 'Hide
 
 
 const Jobs = {
-  list: [], known: new Map(), at: new Map(), waiters: new Map(), timer: null, busy: false, panel: null, logs: new Map(), openLog: new Set(), unseen: null, flash: null, term: false, termJob: null,
+  list: [], known: new Map(), at: new Map(), waiters: new Map(), watchers: new Set(), logs: new Map(), timer: null, busy: false, unseen: null, flash: null, starting: 0,
   async run(startPromise, onTick) {
-    document.documentElement.dataset.busy = '1';
-    let j; try { j = await startPromise; } catch (e) { toast(e.message, { err: true }); Jobs.poll(); return; }
+    document.documentElement.dataset.busy = '1'; Jobs.starting++; Jobs.draw();
+    let j; try { j = await startPromise; } catch (e) { toast(e.message, { err: true }); Jobs.poll(); return; } finally { Jobs.starting--; }
     if (!j || !j.job) { Jobs.poll(); return; }
     if (onTick) { const t = setInterval(() => { const x = Jobs.list.find((y) => y.id === j.job); if (x) onTick(x); }, 500); const stop = () => clearInterval(t); Jobs.waiters.set(j.job, [...(Jobs.waiters.get(j.job) || []), stop]); }
     return new Promise((resolve) => { if (!Jobs.waiters.has(j.job)) Jobs.waiters.set(j.job, []); Jobs.waiters.get(j.job).push(resolve); Jobs.poll(); });
@@ -439,8 +439,8 @@ const Jobs = {
     clearTimeout(Jobs.timer); Jobs.timer = null;
     let r; try { r = await api('/api/jobs'); } catch (e) { return; }
     const ended = []; let moved = false;
-    for (const j of r.jobs) { if (j.state === 'running' && j.total && Jobs.at.get(j.id) !== j.done) { if (Jobs.at.has(j.id)) moved = true; Jobs.at.set(j.id, j.done); } const was = Jobs.known.get(j.id); if (!Jobs.active(j) && (was === undefined ? Jobs.waiters.has(j.id) : Jobs.active({ state: was }))) ended.push(j); Jobs.known.set(j.id, j.state); }
-    Jobs.list = r.jobs; Jobs.busy = r.busy; document.documentElement.dataset.busy = r.busy ? '1' : '0';
+    for (const j of r.jobs) { if (j.state === 'running' && j.total && Jobs.at.get(j.id) !== j.done) { if (Jobs.at.has(j.id)) moved = true; Jobs.at.set(j.id, j.done); } const was = Jobs.known.get(j.id); if (was !== j.state && Jobs.active(j)) moved = true; if (!Jobs.active(j) && (was === undefined ? Jobs.waiters.has(j.id) : Jobs.active({ state: was }))) ended.push(j); Jobs.known.set(j.id, j.state); }
+    Jobs.list = r.jobs; Jobs.busy = r.busy; document.documentElement.dataset.busy = r.busy || Jobs.starting ? '1' : '0';
     for (const j of ended) {
       (Jobs.waiters.get(j.id) || []).forEach((f) => f(j)); Jobs.waiters.delete(j.id);
       if (j.state === 'failed') Jobs.unseen = j.id;
@@ -448,10 +448,10 @@ const Jobs = {
     }
     for (const id of [...Jobs.waiters.keys()]) if (!r.jobs.some((j) => j.id === id)) { Jobs.waiters.get(id).forEach((f) => f(null)); Jobs.waiters.delete(id); }
     Jobs.draw();
+    Jobs.watchers.forEach((f) => f());
     if (ended.length) { await refreshBadges(); App.listeners.forEach((f) => f('job')); }
     else if (moved) App.listeners.forEach((f) => f('progress'));
-    if (r.busy || Jobs.waiters.size) Jobs.timer = setTimeout(Jobs.poll, 600);
-    if (Jobs.panel) Jobs.drawPanel();
+    if (r.busy || Jobs.waiters.size || Jobs.starting) Jobs.timer = setTimeout(Jobs.poll, Jobs.watchers.size ? 500 : 700);
   },
   say(j) {
     if (j.state === 'queued') return 'waiting';
@@ -460,59 +460,30 @@ const Jobs = {
     if (j.state === 'cancelled') return 'cancelled';
     return 'done' + (j.finished ? ' ' + fmtTime(j.finished) : '');
   },
+  async log(id) {
+    const have = Jobs.logs.get(id) || [], j = Jobs.list.find((x) => x.id === id);
+    if (have.done) return have;
+    const r = await api('/api/job?since=' + have.length + '&id=' + encodeURIComponent(id));
+    const lines = Object.assign(have.concat(r.lines), { done: !r.running });
+    Jobs.logs.set(id, lines); if (!j) lines.done = true;
+    return lines;
+  },
+  async cancel(id) { await api('/api/job/cancel', { id }); Jobs.poll(); },
   draw() {
-    const box = $('#proc'), el = $('#activity'); if (!el) return;
+    const el = $('#activity'); if (!el) return;
     const act = Jobs.list.filter(Jobs.active), run = act.find((x) => x.state === 'running') || act[0], bad = Jobs.unseen && Jobs.list.find((x) => x.id === Jobs.unseen);
     const last = [...Jobs.list].filter((x) => !Jobs.active(x)).sort((a, b) => (b.finished || 0) - (a.finished || 0))[0];
-    const j = run || bad || last || null;
-    const order = run ? [run, ...act.filter((x) => x !== run)] : [];
-    const num = (x) => '#' + (order.indexOf(x) + 1);
-    el.className = 'act ' + (run ? 'on' : !j ? '' : j.state === 'failed' ? 'bad' : j.state === 'done' ? 'ok' : '');
-    $('.pn', el).textContent = !run ? 'Nothing running' : order.length === 1 ? 'Process #1' : 'Processes ' + order.map(num).join(', ');
-    $('.pm', el).textContent = run ? String(order.length) : '–';
-    $('.t', el).textContent = run ? run.title + ' · ' + Jobs.say(run) : j ? `Last: ${j.title} · ${Jobs.say(j)}` : 'Nothing has run yet';
-    el.title = $('.pn', el).textContent + '\n' + $('.t', el).textContent + '\nClick to show or hide the terminal';
+    const wait = act.length - (run ? 1 : 0), ok = !run && !bad && Jobs.flash;
+    el.className = 'act ' + (run || Jobs.starting ? 'on' : bad ? 'bad' : ok ? 'ok' : '');
+    $('.pn', el).textContent = run ? run.title : Jobs.starting ? 'Starting…' : bad ? bad.title : 'Nothing running';
+    $('.pm', el).textContent = run ? String(act.length) : '–';
+    $('.t', el).textContent = run ? Jobs.say(run) + (wait ? ` · ${wait} waiting` : '') : Jobs.starting ? '' : bad ? 'failed · open for details' : last ? `Last: ${last.title} · ${Jobs.say(last)}` : 'Nothing has run yet';
+    el.title = 'Open Activity: every process and what it printed';
+    el.dataset.job = (run || bad || last || {}).id || '';
     $('i', el).style.width = run && run.total ? Math.round(100 * run.done / run.total) + '%' : '0';
-    el.classList.toggle('sweep', !!run && !run.total); el.setAttribute('aria-expanded', String(Jobs.term)); box.classList.toggle('open', Jobs.term);
-    const term = $('#procterm'); term.hidden = !Jobs.term; box.dataset.job = j ? j.id : '';
-    $('#proccancel').hidden = !j || !Jobs.active(j); $('#proccancel').disabled = !!(j && j.cancelling);
-    if (Jobs.term && !j) $('pre', term).textContent = '(nothing has run yet)';
-    else if (Jobs.term && (Jobs.active(j) || Jobs.termJob !== j.id + j.state)) {
-      Jobs.termJob = j.id + j.state;
-      api('/api/job?since=0&id=' + encodeURIComponent(j.id)).then((r) => { if (box.dataset.job !== j.id) return; const pre = $('pre', term); pre.textContent = r.lines.join('\n') || '(nothing printed yet)'; pre.scrollTop = pre.scrollHeight; }).catch(() => {});
-    }
+    el.classList.toggle('sweep', (!!run && !run.total) || (!run && !!Jobs.starting));
   },
-  toggleTerm() { Jobs.term = !Jobs.term; Jobs.termJob = null; if (Jobs.term) Jobs.unseen = null; Jobs.draw(); },
-  toggle() { if (Jobs.panel) Jobs.close(); else Jobs.open(); },
-  close() { if (Jobs.panel) { Jobs.panel.remove(); Jobs.panel = null; removeEventListener('pointerdown', Jobs.away, true); removeEventListener('keydown', Jobs.esc, true); } },
-  away(e) { if (Jobs.panel && !Jobs.panel.contains(e.target) && !e.target.closest('#proc')) Jobs.close(); },
-  esc(e) { if (e.key === 'Escape') { Jobs.close(); e.stopPropagation(); } },
-  open() {
-    Jobs.unseen = null; Jobs.panel = h('section', { id: 'actpanel', role: 'dialog', 'aria-label': 'Activity' }); document.body.append(Jobs.panel);
-    addEventListener('pointerdown', Jobs.away, true); addEventListener('keydown', Jobs.esc, true);
-    Jobs.drawPanel(); Jobs.draw(); Jobs.poll();
-  },
-  async showLog(id) {
-    if (Jobs.openLog.has(id)) Jobs.openLog.delete(id); else { Jobs.openLog.add(id); try { const r = await api('/api/job?since=0&id=' + encodeURIComponent(id)); Jobs.logs.set(id, r.lines); } catch (e) { Jobs.logs.set(id, [e.message]); } }
-    Jobs.drawPanel();
-  },
-  drawPanel() {
-    const p = Jobs.panel; if (!p) return;
-    const rows = [...Jobs.list].reverse().map((j) => {
-      const on = Jobs.active(j), open = Jobs.openLog.has(j.id);
-      if (open && on) api('/api/job?since=0&id=' + encodeURIComponent(j.id)).then((r) => { Jobs.logs.set(j.id, r.lines); const pre = $(`[data-log="${j.id}"]`, p); if (pre) { pre.textContent = r.lines.join('\n'); pre.scrollTop = pre.scrollHeight; } }).catch(() => {});
-      return h('div', { class: 'actrow s-' + j.state, dataset: { job: j.id } },
-        h('div', { class: 'row' }, on && j.state === 'running' ? h('span', { class: 'spin' }) : h('span', { class: 'dot' }), h('span', { class: 'grow name', text: j.title }), h('span', { class: 'muted sm num', text: Jobs.say(j) }),
-          on ? h('button', { class: 'ghost', text: 'Cancel', disabled: !!j.cancelling, title: j.state === 'queued' ? 'Remove it from the queue' : 'Stops at the next safe point; what is already saved stays', onclick: safe(async () => { await api('/api/job/cancel', { id: j.id }); Jobs.poll(); }) }) : null,
-          h('button', { class: 'ghost', text: open ? 'Hide log' : 'Log', 'aria-expanded': String(open), onclick: () => Jobs.showLog(j.id) })),
-        on && j.total ? h('div', { class: 'bar2' }, h('i', { style: { width: Math.round(100 * j.done / j.total) + '%' } })) : null,
-        j.state === 'failed' && j.error ? h('div', { class: 'err sm', text: j.error }) : null,
-        open ? h('pre', { class: 'actlog', dataset: { log: j.id }, text: (Jobs.logs.get(j.id) || []).join('\n') || '(nothing logged)' }) : null);
-    });
-    clear(p).append(h('header', {}, h('h3', { text: 'Activity' }), h('span', { class: 'sp' }), h('button', { class: 'ghost', text: 'Close', onclick: Jobs.close })),
-      rows.length ? rows : h('p', { class: 'muted', text: 'Nothing has run yet.' }),
-      h('p', { class: 'faint sm', text: 'Actions run one at a time; yours go before a waiting check of Moodle.' }));
-  },
+  openActivity() { const id = $('#activity').dataset.job; Jobs.unseen = null; Jobs.draw(); go('history', id || ''); },
 };
 
 
@@ -549,7 +520,7 @@ async function openPalette() {
   if (!App.S.tree) { try { App.S.tree = await api('/api/tree'); } catch (e) {} }
   const files = []; (function w(n) { if (n.type === 'file') files.push(n); else (n.kids || []).forEach(w); })(App.S.tree ? App.S.tree.root : { type: 'dir', kids: [] });
   const items = [...NAV.filter((n) => n[0] !== 'edit').map(([k, t]) => ({ label: 'Go to ' + t, hint: 'g ' + ({ '': 'h', files: 'f', ai: 'i', tracker: 't', calendar: 'c', deadlines: 'd', announcements: 'a', settings: 's' }[k] || ''), fn: () => go(k) })),
-    { label: 'Go to Activity log', hint: 'g y', fn: () => go('history') }, { label: 'Check Moodle now', hint: 'Shift R', fn: checkMoodle }, { label: 'Open the help', hint: '?', fn: () => help() }, { label: 'Keyboard and mouse', fn: () => help('keys') },
+    { label: 'Go to Activity', hint: 'g y', fn: () => go('history') }, { label: 'Check Moodle now', hint: 'Shift R', fn: checkMoodle }, { label: 'Open the help', hint: '?', fn: () => help() }, { label: 'Keyboard and mouse', fn: () => help('keys') },
     ...files.filter((f) => f.status !== 'new' && f.status !== 'ignored' && f.status !== 'missing').map((f) => ({ label: f.name, hint: f.rel.split('/').slice(0, -1).join(' / '), fn: () => go('edit', f.rel), file: true }))];
   let act = 0, shown = [];
   const input = h('input', { type: 'text', placeholder: 'Jump to a page or open a file…', 'aria-label': 'Command palette' }), ul = h('ul');
@@ -577,7 +548,7 @@ async function stopApp() {
 }
 function moreMenu(ev) {
   const r = ev.currentTarget.getBoundingClientRect();
-  ctxMenu(r.right + 6, r.top - 150, [{ label: 'Connections', fn: () => go('settings', 'connections') }, { label: 'Activity log', fn: () => go('history') }, { label: 'Help and keyboard shortcuts', key: '?', fn: () => help('keys') }, { label: 'Collapse menu', key: '[', fn: toggleSide }, 'sep',
+  ctxMenu(r.right + 6, r.top - 150, [{ label: 'Connections', fn: () => go('settings', 'connections') }, { label: 'Activity', fn: () => go('history') }, { label: 'Help and keyboard shortcuts', key: '?', fn: () => help('keys') }, { label: 'Collapse menu', key: '[', fn: toggleSide }, 'sep',
     { label: 'Stop Moodle App', danger: true, fn: stopApp }]);
 }
 function toggleSide() { const a = $('#app'); if (matchMedia('(max-width: 860px)').matches) a.classList.toggle('menuopen'); else { a.classList.toggle('collapsed'); try { localStorage.setItem('side', a.classList.contains('collapsed') ? 'c' : 'o'); } catch (e) {} } }
@@ -614,8 +585,7 @@ function boot() {
   $('#helpbtn').addEventListener('click', () => help());
   $('#palbtn').addEventListener('click', openPalette);
   $('#menubtn').addEventListener('click', toggleSide);
-  $('#activity .chev').append(icon('chev')); $('#activity').addEventListener('click', Jobs.toggleTerm); $('#procall').addEventListener('click', Jobs.toggle); $('#proclog').addEventListener('click', () => go('history')); Jobs.draw();
-  $('#proccancel').addEventListener('click', safe(async () => { await api('/api/job/cancel', { id: $('#proc').dataset.job }); Jobs.poll(); }));
+  $('#activity .chev').append(icon('chev')); $('#activity').addEventListener('click', Jobs.openActivity); Jobs.draw();
   render();
   firstRun();
   refreshBadges().then(() => Jobs.poll()); setInterval(refreshBadges, 30000);

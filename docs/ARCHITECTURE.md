@@ -76,11 +76,21 @@ it; the server refuses other pairs, and a unit test checks the table and that no
 ## Jobs
 Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the request returns `{job: id}` at once.
 - **Queue**: one at a time (one database connection); a new job waits. Downloads fetch in parallel inside their job (`sync.parallel_downloads`).
-- **Order**: `USER` work before waiting `BACKGROUND` checks; a second check joins the waiting one (`coalesce`).
+- **Order**: `USER` work before waiting `BACKGROUND` checks; a second check joins the waiting one (`coalesce`). A `USER` job submitted while a
+  `BACKGROUND` check runs makes that check raise `Yielded` (a `Cancelled`) at its next `ctx.check()`; the runner puts it back in the queue, so it restarts
+  after the user job. A sync therefore replaces `ctx.pending` per course (just before that course is reconciled) instead of clearing it first, so a
+  paused check leaves the new-files list whole. A download job re-checks only files afterwards (`what={"files"}`).
+- **Lock and network**: `App._idle_during_network` releases the app lock around each Moodle call, but only outside a transaction. Sync therefore makes
+  every Moodle call before or between its writes, never inside one (submission and quiz-attempt lookups run before the deadline write;
+  `tests/unit/test_sync.py` checks this), so pages stay responsive during a check.
+- **Child processes**: `host/procs.py` starts commands in their own process group and ends the whole tree (`killpg`, or `taskkill /T` on Windows) on
+  Stop or timeout, so a launcher's children cannot keep a pipe open.
 - **Cancel**: services call `ctx.check()` at safe points (between courses, files, notes, audio pieces), raising `Cancelled`, a `BaseException` that `except
   Exception` blocks do not swallow; transactions roll back and runs close as not ok. `ctx.progress` and `ctx.detail` report a bar and the piece in progress.
 - **Quit**: `/api/quit`, Ctrl+C and SIGTERM end in `App.stop`: nothing new starts, waiting jobs drop, the running one gets a few seconds.
 - **API**: `GET /api/jobs`, `GET /api/job?id=&since=`, `POST /api/job/cancel`; the page polls while anything is active.
+- **UI**: the sidebar line (`Jobs.draw` in `core.js`) shows *Starting…* from the click until the server answers, then the running job and how many wait;
+  it opens *Activity* (`#/history/<job id>`, `lists.js`), where each job is a row whose log loads incrementally (`since=`) while it is open.
 
 ## Files, weeks and layout
 - **Weeks**: `domain.weeks.week_for` decides a file's week: a week token in the file or activity name, a leading lecture number (placing new files only),

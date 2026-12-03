@@ -183,7 +183,7 @@
       h('select', { class: 'opt', id: 'arrowmode', 'aria-label': 'Arrows', title: 'Which arrows to draw. Downloaded files show theirs only while selected or pointed at.', onchange: (e) => { arrowMode = e.target.value; try { localStorage.setItem('farrows', arrowMode); } catch (x) {} queueArrows(); } },
         [['all', 'Arrows: every new file'], ['picked', 'Arrows: selection only']].map(([k, l]) => h('option', { value: k, text: l, selected: arrowMode === k }))),
       h('button', { text: 'Ignore all new', disabled: !newKeys.length, title: 'Stop offering every new file (see them with Show: Ignored)', onclick: () => F.act.ignore(newKeys) }),
-      h('button', { class: 'primary', id: 'dlall', text: `Download all new${newKeys.length ? ' (' + newKeys.length + ')' : ''}`, disabled: !newKeys.length, title: 'Every new file goes where its arrow points', onclick: () => F.act.download(newKeys) })]);
+      h('button', { class: 'primary', id: 'dlall', text: `Download all new${newKeys.length ? ' (' + newKeys.length + ')' : ''}`, disabled: !newKeys.length || Jobs.list.some((j) => j.name === 'download' && Jobs.active(j)), title: 'Every new file goes where its arrow points', onclick: (e) => { e.currentTarget.disabled = true; F.act.download(newKeys); } })]);
     const ltree = buildLeft(), rtree = buildRight();
     lbody = h('div', { class: 'pbody' }, ltree); rbody = h('div', { class: 'pbody' }, rtree);
     const count = (k) => (k === 'all' ? A.files.length : c[k] || 0);

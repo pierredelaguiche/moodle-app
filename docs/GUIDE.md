@@ -33,9 +33,10 @@ saving. Folders sort naturally (`Week 2` before `Week 10`).
 **Selecting.** Click a row or its round box; Shift selects a range, Ctrl/Cmd toggles one, dragging over empty space selects what it touches, Ctrl/Cmd+A
 selects all, Esc clears; long-press on touch screens. The bottom bar and the right-click menu offer the same actions; undoable ones offer *Undo*.
 
-**Background work.** Checking Moodle, downloads and AI jobs run in the background. The line under *Check Moodle* shows what runs; click it to cancel or
-read a log. Jobs queue (yours before a waiting check), downloads fetch several files at once (*Settings › Sync*), and cancelling or quitting stops at the
-next safe point: saved files stay, partial ones are removed.
+**Background work.** Checking Moodle, downloads and AI jobs run in the background. The line above *Check Moodle* shows what runs; click it to open
+*Activity*, which lists every process with its live log (newest first, with *Cancel*) above the changes recent checks found. Jobs run one at a time: an
+action you start goes first, and a Moodle check already running pauses for it and starts again afterwards. Downloads fetch several files at once
+(*Settings › Sync*); cancelling or quitting stops at the next safe point: saved files stay, partial ones are removed.
 
 **Keys.** `Ctrl/Cmd K` jump anywhere · `g` then `h f i t c d a y k s` go to Dashboard, Files, AI, Tracker, Calendar, Deadlines, Announcements, Activity
 log, Chat, Settings · `Shift R` check Moodle · `[` collapse the menu · `?` help. Files: `d` download, `i` ignore, `u` un-ignore, `p` quick look, `F2`

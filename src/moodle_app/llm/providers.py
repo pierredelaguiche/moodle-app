@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from ..host import procs
+
 
 class LLMError(RuntimeError):
     pass
@@ -226,7 +228,7 @@ class ClaudeCLIProvider(Provider):
     def _run(self, cmd, prompt, env):
         with tempfile.TemporaryDirectory() as cwd:
             try:
-                return subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=self.timeout, cwd=cwd, env=env)
+                return procs.run(cmd, input=prompt, text=True, encoding="utf-8", errors="replace", timeout=self.timeout, cwd=cwd, env=env)
             except subprocess.TimeoutExpired:
                 raise LLMError(f"claude CLI timed out after {self.timeout}s")
             except OSError as e:
@@ -401,8 +403,8 @@ class CLIProvider(Provider):
         cmd = [self.exe] + [re.sub(r"\{(?:model|system|prompt)\}", lambda m: fill[m.group()], a) for a in self.command[1:]]
         with tempfile.TemporaryDirectory() as cwd:
             try:
-                p = subprocess.run(cmd, input=None if as_arg else prompt, stdin=subprocess.DEVNULL if as_arg else None, capture_output=True,
-                                   text=True, encoding="utf-8", errors="replace", timeout=self.timeout, cwd=cwd, env={**os.environ, **self.env})
+                p = procs.run(cmd, input=None if as_arg else prompt, stdin=subprocess.DEVNULL if as_arg else None,
+                              text=True, encoding="utf-8", errors="replace", timeout=self.timeout, cwd=cwd, env={**os.environ, **self.env})
             except subprocess.TimeoutExpired:
                 raise LLMError(f"{self.program} timed out after {self.timeout:.0f}s")
             except OSError as e:

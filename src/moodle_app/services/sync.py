@@ -8,6 +8,7 @@ from ..domain.duplicates import match_folder
 from ..domain.years import module_dirs, year_dirs
 from ..moodle import fetch
 from ..moodle.client import MoodleError, NetworkError
+from .context import Cancelled
 from .files import FileService
 
 
@@ -106,6 +107,7 @@ def sync_courses(ctx, m, only=None):
     folders = [root / rel for rel in module_dirs(root)]
     now = ctx.ts()
     added = course_map(ctx)
+    ctx.conn.commit()
     courses = list(fetch.fetch_courses(m, site["userid"]))
     extra = [int(i) for i in added if int(i) not in {c["id"] for c in courses}]
     if extra:
@@ -134,6 +136,7 @@ def sync_courses(ctx, m, only=None):
             continue
         f = match_folder(c, folders)
         ctx.courses.upsert(c, f.relative_to(root).as_posix() if f else None, f is not None, now)
+    ctx.conn.commit()
     rows = ctx.courses.tracked()
     if only:
         rows = [r for r in rows if only.lower() in (r["fullname"] + r["shortname"]).lower()]
@@ -154,7 +157,9 @@ def run_sync(ctx, m=None, what=None, only_course=None):
         files = FileService(ctx)
         if "files" in what:
             new = upd = adopted = unchanged = 0
-            ctx.pending.clear()
+            tracked = {c["id"] for c in ctx.courses.tracked()}
+            for k in [k for k, e in ctx.pending.items() if e.item.course_id not in tracked]:
+                ctx.pending.pop(k, None)
             for c in rows:
                 ctx.check()
                 try:
@@ -162,6 +167,8 @@ def run_sync(ctx, m=None, what=None, only_course=None):
                 except (MoodleError, NetworkError) as e:
                     warn(f"could not read {c['fullname']}: {e}")
                     continue
+                for k in [k for k, e in ctx.pending.items() if e.item.course_id == c["id"]]:
+                    ctx.pending.pop(k, None)
                 with ctx.conn:
                     ctx.structure.replace_course(c["id"], sections, activities, ctx.ts())
                     r = files.reconcile(c, items)
@@ -183,7 +190,7 @@ def run_sync(ctx, m=None, what=None, only_course=None):
         return summary
     except BaseException as e:
         ctx.conn.rollback()
-        ctx.history.finish(ctx.run_id, ctx.ts(), False, str(e) or type(e).__name__.lower(), summary)
+        ctx.history.finish(ctx.run_id, ctx.ts(), False, "cancelled" if isinstance(e, Cancelled) else str(e) or type(e).__name__.lower(), summary)
         ctx.conn.commit()
         raise
 
@@ -208,6 +215,19 @@ def sync_deadlines(ctx, m, course_ids, warn):
         warn("mod_quiz_get_user_attempts is not enabled on this token; finished quizzes are not detected")
     stats = {"new": 0, "moved": 0, "status": 0, "gone": 0}
     present = set()
+    for source, items in got.items():
+        for d in items or ():
+            old = ctx.deadlines.get(d["id"])
+            recent = d["due_ts"] >= now - days * 86400
+            if source == "quiz" and d.get("quizid") and recent and not (old and old["status"] in ("submitted", "graded")) and attempts:
+                if fetch.fetch_quiz_finished(m, caps, d["quizid"], warn):
+                    d["status"] = "submitted"
+            if source == "assign" and d.get("assignid") and recent and not (old and old["status"] == "graded"):
+                st = fetch.fetch_submission_status(m, caps, d["assignid"], warn)
+                if st:
+                    d["status"], d["grade_text"] = st[0], st[1]
+                    if st[2] and st[2] > d["due_ts"]:
+                        d["due_ts"] = st[2]
     with ctx.conn:
         for source, items in got.items():
             if items is None:
@@ -215,16 +235,6 @@ def sync_deadlines(ctx, m, course_ids, warn):
             for d in items:
                 present.add(d["id"])
                 old = ctx.deadlines.get(d["id"])
-                recent = d["due_ts"] >= now - days * 86400
-                if source == "quiz" and d.get("quizid") and recent and not (old and old["status"] in ("submitted", "graded")) and attempts:
-                    if fetch.fetch_quiz_finished(m, caps, d["quizid"], warn):
-                        d["status"] = "submitted"
-                if source == "assign" and d.get("assignid") and recent and not (old and old["status"] == "graded"):
-                    st = fetch.fetch_submission_status(m, caps, d["assignid"], warn)
-                    if st:
-                        d["status"], d["grade_text"] = st[0], st[1]
-                        if st[2] and st[2] > d["due_ts"]:
-                            d["due_ts"] = st[2]
                 _access(ctx, d, old)
                 result, was = ctx.deadlines.put(d, now)
                 if result == "new":

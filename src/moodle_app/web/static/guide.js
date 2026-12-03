@@ -3,7 +3,7 @@
 (function () {
   const KEYS = [
     ['Ctrl/Cmd K', 'Jump to a page or file'],
-    ['g then h f i t c d a y s', 'Go to Dashboard, Files, AI, Tracker, Calendar, Deadlines, Announcements, Activity log, Settings'],
+    ['g then h f i t c d a y s', 'Go to Dashboard, Files, AI, Tracker, Calendar, Deadlines, Announcements, Activity, Settings'],
     ['Shift R', 'Check Moodle'], ['[', 'Collapse or expand the menu'], ['?', 'Open this guide at the keyboard and mouse section'],
     ['Click · Ctrl/Cmd click · Shift click', 'Select one · toggle one · select a range'],
     ['Drag on empty space', 'Select everything the box touches (add with Ctrl/Cmd or Shift)'],
