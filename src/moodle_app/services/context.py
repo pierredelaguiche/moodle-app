@@ -20,6 +20,8 @@ class Ctx:
         self.check = lambda: None
         self.progress = lambda done, total: None
         self.detail = lambda text: None
+        self.item = lambda key, state, label=None: None
+        self.bind = lambda fn: fn
         extract.configure_cache(settings.home / "cache" / "text")
         pages.configure_cache(settings.home / "cache" / "pages")
         self.urls = {}

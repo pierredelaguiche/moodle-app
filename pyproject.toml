@@ -25,7 +25,7 @@ moodle-app = "moodle_app.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-moodle_app = ["db/migrations/*.sql", "web/static/*", "web/static/katex/*", "web/static/katex/fonts/*"]
+moodle_app = ["db/migrations/*.sql", "web/static/*", "web/static/katex/*", "web/static/katex/fonts/*", "web/static/vendor/*", "web/static/ui/*", "web/static/ui/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

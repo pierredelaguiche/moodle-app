@@ -2,7 +2,7 @@
 
 
 (function () {
-  const F = App.Files = { view: null, reload: null, flow: null };
+  const F = App.Files = { reload: null };
   F.LABEL = { new: 'New', update: 'Update', downloaded: 'Downloaded', adopted: 'Matched', local: 'Local only', ignored: 'Ignored', missing: 'Deleted here', archived: 'Old version', generated: 'Generated' };
   F.parent = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
   F.base = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
@@ -21,11 +21,11 @@
 
 
   F.act = {
-    download(keys) { if (!keys.length) return; const end = F.flow ? F.flow(keys) : null; const p = Jobs.run(api('/api/download', { keys })); if (end) p.then(end, end); return p; },
+    download(keys) { if (!keys.length) return; return Jobs.run(api('/api/download', { keys }), null, keys); },
     ignore: safe(async (keys) => { if (!keys.length) return; await api('/api/ignore', { keys }); toast(`Ignored ${keys.length} file(s)`, { undo: () => F.act.unignore(keys) }); await F.changed(); }),
     unignore: (keys) => keys.length ? Jobs.run(api('/api/unignore', { keys })) : null,
     forget: safe(async (keys) => { if (!keys.length) return; await api('/api/close', { keys }); toast(`Forgot ${keys.length} file(s): they will not be offered again`); await F.changed(); }),
-    place(keys, dir) { if (!keys.length) return; const end = F.flow ? F.flow(keys) : null; const p = Jobs.run(api('/api/place', { keys, dir })); if (end) p.then(end, end); return p; },
+    place(keys, dir) { if (!keys.length) return; return Jobs.run(api('/api/place', { keys, dir }), null, keys); },
     retarget: safe(async (keys, dir) => { const r = await api('/api/retarget', { keys, dir }); toast(`${r.changed} file(s) will be saved in ${dir ? F.base(dir) : 'the study folder'}`); await F.changed(); }),
   };
 
@@ -174,12 +174,6 @@
 
   App.pages.files = {
     title: 'Files',
-    async mount(el) {
-      const sub = h('span', { class: 'sub' }), tools = h('div', { class: 'ptools' }), body = h('div', { class: 'fbody' });
-      const host = h('div', { class: 'page fpage' }, h('div', { class: 'phead fhead' }, h('h1', { text: 'Files' }), sub, h('span', { class: 'sp' }), tools), body);
-      el.append(host);
-      const done = await F.view.mount(body, { sub: (t) => { sub.textContent = t; }, tools: (kids) => { clear(tools).append(...kids); } });
-      return () => { F.reload = null; F.look.close(); SelBar.hide(); if (done) done(); };
-    },
+    mount(el) { const off = mountPreact(el, App.ui.FilesPage); return () => { off(); F.look.close(); SelBar.hide(); }; },
   };
 })();

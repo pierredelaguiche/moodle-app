@@ -1,6 +1,7 @@
 # moodle-app with Docker:   cp .env.example .env   (set STUDY_DIR), then   docker compose up -d --build
 # The page:                 docker compose logs app | grep '?t='      (the address with its access token; it stays the same)
-# With the voice engine:    docker compose --profile voice up -d       (Kokoro text-to-speech for audio guides)
+# With the voice engine:    docker compose --profile voice up -d       (Kokoro text-to-speech; can be started while the app runs)
+# With Claude Code:         INSTALL_CLAUDE=1 in .env, then   docker compose up -d --build
 #
 # Only this computer can open the app: its port is published on 127.0.0.1, and every request still needs the token.
 # Secrets (Claude token, API keys) come from .env at run time and are never part of the image.
@@ -11,7 +12,7 @@ services:
     build:
       context: .
       args:
-        INSTALL_CLAUDE: ${INSTALL_CLAUDE:-1}
+        INSTALL_CLAUDE: ${INSTALL_CLAUDE:-0}
         APP_UID: ${APP_UID:-1000}
         APP_GID: ${APP_GID:-1000}
     image: moodle-app:local

@@ -315,6 +315,7 @@ function Selectable(root, o) {
     clear() { sel.clear(); commit(); change(); },
     all() { api.set(leaves().filter(shown).map(idOf)); root.focus({ preventScroll: true }); },
     refresh() { const have = new Set(leaves().map(idOf)); for (const i of [...sel]) if (!have.has(i)) sel.delete(i); if (focus && !all().some((r) => idOf(r) === focus)) focus = null; commit(); change(); },
+    sync() { const have = new Set(leaves().map(idOf)); let lost = false; for (const i of [...sel]) if (!have.has(i)) { sel.delete(i); lost = true; } if (focus && !all().some((r) => idOf(r) === focus)) focus = null; if (lost) { for (const i of [...base]) if (!have.has(i)) base.delete(i); change(); } else apply(); },
     pickRow(r) { pick(r, {}); },
 
     step(d) { const rs = leaves().filter(shown); if (!rs.length) return; const ids = rs.map(idOf), cur = api.ids().find((i) => ids.includes(i)), i = cur ? ids.indexOf(cur) : -1;
@@ -425,11 +426,14 @@ function swipeable(el, { onRight, onLeft, rightLabel = 'Done', leftLabel = 'Hide
 
 
 const Jobs = {
-  list: [], known: new Map(), at: new Map(), waiters: new Map(), watchers: new Set(), logs: new Map(), timer: null, busy: false, unseen: null, flash: null, starting: 0,
-  async run(startPromise, onTick) {
+  list: [], known: new Map(), at: new Map(), waiters: new Map(), watchers: new Set(), logs: new Map(), items: new Map(), soon: new Set(), timer: null, busy: false, unseen: null, flash: null, starting: 0,
+  async run(startPromise, onTick, hold) {
+    const soon = hold && hold.length ? { keys: new Set(hold), job: null } : null;
+    if (soon) { Jobs.soon.add(soon); Jobs.watchers.forEach((f) => f()); }
     document.documentElement.dataset.busy = '1'; Jobs.starting++; Jobs.draw();
-    let j; try { j = await startPromise; } catch (e) { toast(e.message, { err: true }); Jobs.poll(); return; } finally { Jobs.starting--; }
-    if (!j || !j.job) { Jobs.poll(); return; }
+    let j; try { j = await startPromise; } catch (e) { if (soon) Jobs.soon.delete(soon); toast(e.message, { err: true }); Jobs.poll(); return; } finally { Jobs.starting--; }
+    if (!j || !j.job) { if (soon) Jobs.soon.delete(soon); Jobs.poll(); return; }
+    if (soon) soon.job = j.job;
     if (onTick) { const t = setInterval(() => { const x = Jobs.list.find((y) => y.id === j.job); if (x) onTick(x); }, 500); const stop = () => clearInterval(t); Jobs.waiters.set(j.job, [...(Jobs.waiters.get(j.job) || []), stop]); }
     return new Promise((resolve) => { if (!Jobs.waiters.has(j.job)) Jobs.waiters.set(j.job, []); Jobs.waiters.get(j.job).push(resolve); Jobs.poll(); });
   },
@@ -439,8 +443,10 @@ const Jobs = {
     clearTimeout(Jobs.timer); Jobs.timer = null;
     let r; try { r = await api('/api/jobs'); } catch (e) { return; }
     const ended = []; let moved = false;
-    for (const j of r.jobs) { if (j.state === 'running' && j.total && Jobs.at.get(j.id) !== j.done) { if (Jobs.at.has(j.id)) moved = true; Jobs.at.set(j.id, j.done); } const was = Jobs.known.get(j.id); if (was !== j.state && Jobs.active(j)) moved = true; if (!Jobs.active(j) && (was === undefined ? Jobs.waiters.has(j.id) : Jobs.active({ state: was }))) ended.push(j); Jobs.known.set(j.id, j.state); }
-    Jobs.list = r.jobs; Jobs.busy = r.busy; document.documentElement.dataset.busy = r.busy || Jobs.starting ? '1' : '0';
+    for (const j of r.jobs) { if (j.state === 'running' && j.total && Jobs.at.get(j.id) !== j.done) { if (Jobs.at.has(j.id)) moved = true; Jobs.at.set(j.id, j.done); } const was = Jobs.known.get(j.id); if (!Jobs.active(j) && (was === undefined ? Jobs.waiters.has(j.id) : Jobs.active({ state: was }))) ended.push(j); Jobs.known.set(j.id, j.state); }
+    Jobs.list = r.jobs; Jobs.busy = r.busy;
+    for (const m of [Jobs.logs, Jobs.items]) for (const id of [...m.keys()]) if (!r.jobs.some((x) => x.id === id)) m.delete(id);
+    for (const s of [...Jobs.soon]) if (s.job && r.jobs.some((x) => x.id === s.job) || s.job && !Jobs.waiters.has(s.job)) Jobs.soon.delete(s); document.documentElement.dataset.busy = r.busy || Jobs.starting ? '1' : '0';
     for (const j of ended) {
       (Jobs.waiters.get(j.id) || []).forEach((f) => f(j)); Jobs.waiters.delete(j.id);
       if (j.state === 'failed') Jobs.unseen = j.id;
@@ -460,43 +466,50 @@ const Jobs = {
     if (j.state === 'cancelled') return 'cancelled';
     return 'done' + (j.finished ? ' ' + fmtTime(j.finished) : '');
   },
+  flows() {
+    const now = new Set(), wait = new Set();
+    for (const s of Jobs.soon) s.keys.forEach((k) => wait.add(k));
+    for (const j of Jobs.list) if (j.unit === 'download' && Jobs.active(j)) { (j.now || []).forEach((k) => now.add(k)); (j.waits || []).forEach((k) => wait.add(k)); }
+    now.forEach((k) => wait.delete(k));
+    return { now, wait };
+  },
+  count(j) {
+    if (!j.unit || !j.items) return '';
+    const c = j.counts || {}, n = (k) => c[k] || 0, unit = { download: ['download', 'downloads'], note: ['note', 'notes'] }[j.unit] || [j.unit, j.unit + 's'];
+    const parts = [`${j.items} ${unit[j.items === 1 ? 0 : 1]}`];
+    if (n('done')) parts.push(`${n('done')} ${j.unit === 'note' ? 'written' : 'saved'}`);
+    if (n('same')) parts.push(`${n('same')} ${j.unit === 'note' ? 'up to date' : 'already here'}`);
+    if (n('active')) parts.push(`${n('active')} in progress`);
+    if (n('waiting') && Jobs.active(j)) parts.push(`${n('waiting')} waiting`);
+    if (n('failed')) parts.push(`${n('failed')} failed`);
+    if (n('skipped')) parts.push(`${n('skipped')} skipped`);
+    if (n('cancelled')) parts.push(`${n('cancelled')} stopped`);
+    return parts.join(' · ');
+  },
   async log(id) {
     const have = Jobs.logs.get(id) || [], j = Jobs.list.find((x) => x.id === id);
     if (have.done) return have;
     const r = await api('/api/job?since=' + have.length + '&id=' + encodeURIComponent(id));
+    if (r.list) Jobs.items.set(id, r.list);
     const lines = Object.assign(have.concat(r.lines), { done: !r.running });
     Jobs.logs.set(id, lines); if (!j) lines.done = true;
     return lines;
   },
   async cancel(id) { await api('/api/job/cancel', { id }); Jobs.poll(); },
-  draw() {
-    const el = $('#activity'); if (!el) return;
-    const act = Jobs.list.filter(Jobs.active), run = act.find((x) => x.state === 'running') || act[0], bad = Jobs.unseen && Jobs.list.find((x) => x.id === Jobs.unseen);
-    const last = [...Jobs.list].filter((x) => !Jobs.active(x)).sort((a, b) => (b.finished || 0) - (a.finished || 0))[0];
-    const wait = act.length - (run ? 1 : 0), ok = !run && !bad && Jobs.flash;
-    el.className = 'act ' + (run || Jobs.starting ? 'on' : bad ? 'bad' : ok ? 'ok' : '');
-    $('.pn', el).textContent = run ? run.title : Jobs.starting ? 'Starting…' : bad ? bad.title : 'Nothing running';
-    $('.pm', el).textContent = run ? String(act.length) : '–';
-    $('.t', el).textContent = run ? Jobs.say(run) + (wait ? ` · ${wait} waiting` : '') : Jobs.starting ? '' : bad ? 'failed · open for details' : last ? `Last: ${last.title} · ${Jobs.say(last)}` : 'Nothing has run yet';
-    el.title = 'Open Activity: every process and what it printed';
-    el.dataset.job = (run || bad || last || {}).id || '';
-    $('i', el).style.width = run && run.total ? Math.round(100 * run.done / run.total) + '%' : '0';
-    el.classList.toggle('sweep', (!!run && !run.total) || (!run && !!Jobs.starting));
-  },
-  openActivity() { const id = $('#activity').dataset.job; Jobs.unseen = null; Jobs.draw(); go('history', id || ''); },
+  draw() { Store.set('jobs', { list: Jobs.list, busy: Jobs.busy, starting: Jobs.starting, unseen: Jobs.unseen, flash: Jobs.flash, flows: Jobs.flows() }); },
+  openActivity(id) { Jobs.unseen = null; Jobs.draw(); go('history', id || ''); },
 };
 
 
 async function refreshBadges() {
   try { App.S.badges = await api('/api/badges'); } catch (e) { return; }
-  const b = App.S.badges;
-  const set = (id, n, cls, title) => { const el = $('#pill-' + id); if (!el) return; el.textContent = n; el.hidden = !n; el.className = 'pill ' + (cls || ''); el.title = title || ''; };
-  set('files', b.new_files + b.updates, 'info'); set('deadlines', b.overdue || b.due_soon, b.overdue ? 'hot' : 'info', b.overdue ? `${b.overdue} overdue` : `${b.due_soon} due in the next 3 days`); set('announcements', b.unread, 'info');
-  const sy = $('#sync').parentElement; sy.classList.toggle('busy', !!b.syncing);
-  if (b.running && !Jobs.timer) Jobs.poll();
-  const w = $('#syncwhen'); w.textContent = b.syncing ? 'Checking Moodle…' : b.scan_error ? 'Last check failed: ' + b.scan_error : (b.scanned_at ? 'Checked ' + ago(b.scanned_at) : 'Not checked yet'); w.parentElement.classList.toggle('err', !!b.scan_error);
+  Store.set('badges', App.S.badges);
+  if (App.S.badges.running && !Jobs.timer) Jobs.poll();
 }
 
+
+function mountPreact(el, C, props) { App.preact.render(App.preact.h(C, props || {}), el); return () => unmountPreact(el); }
+function unmountPreact(el) { App.preact.render(null, el); }
 
 const NAV = [['', 'Dashboard', 'home'], ['files', 'Files', 'files'], ['ai', 'AI', 'ai'], ['tracker', 'Tracker', 'tracker'], ['calendar', 'Calendar', 'calendar'], ['deadlines', 'Deadlines', 'clock'], ['announcements', 'Announcements', 'bell'], ['edit', 'Study', 'study'], ['chat', 'Chat', 'chat'], ['settings', 'Settings', 'settings']];
 function route() { const hsh = decodeURIComponent(location.hash.replace(/^#\/?/, '')); const i = hsh.indexOf('/'); return i < 0 ? { name: hsh, arg: '' } : { name: hsh.slice(0, i), arg: hsh.slice(i + 1) }; }
@@ -505,8 +518,7 @@ async function render() {
   closeCtx(); SelBar.hide();
   if (App.S.cleanup) { try { App.S.cleanup(); } catch (e) {} App.S.cleanup = null; }
   const r = route(); const page = App.pages[r.name] || App.pages[''];
-  $$('.navitem[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === (App.pages[r.name] ? r.name : '')) );
-  $$('.navitem[data-nav]').forEach((a) => { if (a.hasAttribute('aria-current')) a.setAttribute('aria-current', 'page'); });
+  Store.set('route', App.pages[r.name] ? r.name : '');
   const main = clear($('#main')); main.scrollTop = 0; $('#app').classList.remove('menuopen');
   document.title = (page.title || 'Moodle App') + ' · Moodle App';
   try { App.S.cleanup = (await page.mount(main, r.arg)) || null; } catch (e) { main.append(h('div', { class: 'page' }, h('div', { class: 'empty' }, h('b', { text: 'This page could not load' }), e.message))); }
@@ -578,14 +590,8 @@ function boot() {
   applyTheme();
   if (!location.hash && pref('start')) history.replaceState(null, '', '#/' + pref('start'));
   const app = $('#app'); try { if (localStorage.getItem('side') === 'c') app.classList.add('collapsed'); } catch (e) {}
-  const nav = $('#nav');
-  NAV.forEach(([k, t, ic]) => nav.append(h('a', { class: 'navitem', href: '#/' + k, 'data-nav': k, title: t }, icon(ic), h('span', { class: 't', text: t }), ['files', 'deadlines', 'announcements'].includes(k) && h('span', { class: 'pill', id: 'pill-' + k, hidden: true }))));
-  $('#sync').addEventListener('click', checkMoodle);
-  $('#more').addEventListener('click', moreMenu);
-  $('#helpbtn').addEventListener('click', () => help());
-  $('#palbtn').addEventListener('click', openPalette);
+  Jobs.draw(); mountPreact($('#side'), App.ui.Sidebar);
   $('#menubtn').addEventListener('click', toggleSide);
-  $('#activity .chev').append(icon('chev')); $('#activity').addEventListener('click', Jobs.openActivity); Jobs.draw();
   render();
   firstRun();
   refreshBadges().then(() => Jobs.poll()); setInterval(refreshBadges, 30000);

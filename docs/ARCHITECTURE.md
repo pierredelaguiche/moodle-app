@@ -1,7 +1,7 @@
 # Architecture
 
-Python standard library only in the core (heavy dependencies live in extras `[pdf]`, `[audio]` or containers), SQLite, and a plain JS front end with no
-build step. Read this before changing a layer.
+Python standard library only in the core (heavy dependencies live in extras `[pdf]`, `[audio]` or containers), SQLite, and a plain JS front end with
+Preact for some pages and no build step. Read this before changing a layer.
 
 ## Layers
 Keep dependencies flowing from entry points through use cases to domain rules and infrastructure adapters. This keeps
@@ -60,18 +60,55 @@ into its week; updated files archive the old copy in `_old_versions/`; the web r
 ## Web layer
 | Part | Where | Knows about |
 |---|---|---|
-| Front end | `web/static/` (`core.js` helpers, router, selection, jobs; one file per page) | `/api/*` JSON only |
+| Front end | `web/static/` (`core.js` helpers, router, selection, jobs; one file per page; Preact islands in `ui/`) | `/api/*` JSON only |
 | HTTP | `web/server.py` (`Handler`, `make_server`, `run`) | requests, access rules, routing to `App` |
 | Backend | `web/app.py` (`App`), `web/jobs.py`, the services | no HTTP |
 
 Access rules: localhost only (in Docker `MOODLE_APP_BIND`, published on 127.0.0.1), a per-run token, a Host check, paths confined to the study folder, delete =
 one regular file to the trash. The DOM helper sets `textContent` only, never `innerHTML`. The CSP is strict (own scripts and styles; `blob:` only for
-previews; `media-src 'self' blob:` for audio). `/static/<name>.js|css` is whitelisted by pattern; every `/api/*` call needs the token.
+previews; `media-src 'self' blob:` for audio). `/static/<name>.js|css`, `/static/vendor/<name>.js` and `/static/ui/[<dir>/]<name>.js` are whitelisted by pattern; every `/api/*` call needs the token.
 Start-up: `run` refuses a port something answers on, listens, prints the address, then queues the first check as a normal job; `App.refresh` gives up the
 lock while a Moodle request is in flight, so reads are answered during a check.
 
 **Model endpoints** are allowed per page: `Handler.LLM_ALLOW` lists every path that can reach a model or voice engine and the pages (`X-Page`) that may call
 it; the server refuses other pairs, and a unit test checks the table and that no script names a path its page may not call. `/api/chat/*` needs `X-Page: chat`.
+
+## Front end: Preact islands
+
+**Why.** Pages drawn by hand rebuilt whole subtrees after every change (the Files trees on each reload, every Study tile and its textarea on each tab
+click, every assistant answer and its KaTeX on each message) and kept extra state to undo the damage (stale-load counters, focus restore after a redraw).
+Three parts now redraw from shared state with Preact; the rest stays plain JS.
+
+- **Vendored, no build step.** `web/static/vendor/`: `preact.js` (Preact 11.2.0, `dist/preact.mjs`), `hooks.js` (`preact/hooks` 11.2.0,
+  `hooks/dist/hooks.mjs`, its one import rewritten from `"preact"` to `"./preact.js"`), `htm.js` (htm 3.1.1, `dist/htm.mjs`), with
+  `LICENSE-preact.txt` (MIT) and `LICENSE-htm.txt` (Apache-2.0). Only change besides that import: the `sourceMappingURL` line is dropped. Tarballs
+  matched npm's published sha512. To upgrade, repeat those steps and update the versions here. No npm, bundler or CDN at runtime.
+- **CSP unchanged.** Modules load as `<script type="module" src>` under `script-src 'self'`; htm parses templates without `eval`, and style props are
+  set through the CSSOM. `tests/unit/test_web.py` checks every module is served, imports only relative files and uses no `eval`.
+- **Requests.** A page load fetches about 30 scripts, so the server's listen backlog is 64 (`server.Server`), not the default 5.
+- **Load order.** Classic scripts (`store.js`, `core.js`, the pages) run first; modules (`ui/*/index.js`, then `main.js`) run after parsing, in
+  order, so `boot()` starts once every component is registered on `App.ui`.
+- **Bridge** (`core.js`): `mountPreact(el, Component, props)` renders into `el` and returns the cleanup; `unmountPreact(el)`. A Preact page is a normal
+  `App.pages` entry whose `mount` returns that cleanup, so the router treats it like a plain page.
+- **Store** (`store.js`): `Store.get/set/update/subscribe(key)` and `Store.load(key, fetch)`, which drops a response older than the latest request.
+  Keys: `jobs` (list, starting, unseen, flash, soon, flows; written by `Jobs.draw`), `badges` (`refreshBadges`), `route` (`render`), `files`
+  (`{A, T}` from `/api/alloc` and `/api/tree`), `study.side`, `study.tiles`, `study.thread` (redraw counters). Network results only write to the
+  store; components read it with `useStore(key)` (`ui/lib.js`). Plain pages keep `Jobs.watchers` and `App.listeners`.
+- **Layout.** `ui/lib.js` (`html`, hooks, `useStore`, `useEvent`, `memo`, `Icon`), `ui/sidebar/` (nav, activity line, sync box), `ui/files/`
+  (`model.js` pure data, `trees.js`, `arrows.js`, `actions.js` menus, keys and drag, `page.js`), `ui/study/` (`side.js`, `tiles.js`, `thread.js`).
+  Components keep the old ids and classes, so CSS and the browser tests did not change.
+- **Files.** Trees are memoised per branch on their open-state signature, so a toggle re-renders one branch. Selection stays in `Selectable`
+  (rows render their own `.selbox`); after a render that changed rows, `sync()` re-applies the classes without moving the range anchor. Arrows are
+  measured in a layout effect when rows, selection, hover or download flows change, and on scroll or `ResizeObserver`; row maps are cached per render.
+- **Study.** `editor.js` keeps the state and actions (`App.Study`) and asks for redraws by key. The textarea, the preview and KaTeX stay imperative:
+  `App.Study.body` builds them into a ref, keyed on the file, view mode and `d.rev` (bumped when text is replaced from outside the textarea), so a
+  change in one tile no longer recreates the others. Thread answers are memoised, so a new message typesets only itself. Left plain: the assistant
+  panel shell, context chips and quick menu (rebuilt rarely, small), the status bar, dialogs and the file creator.
+- **Plain JS elsewhere.** Dashboard, AI, Tracker, Calendar, Deadlines, Announcements, Activity, Chat, Settings and Help are unchanged; convert one
+  only when a measurement shows the same problems.
+- **Adding a component.** Put it under `ui/<area>/`, import from `../lib.js`, write markup with `html`, register it on `App.ui` in that area's
+  `index.js` (add the module tag in `index.html` if the area is new), mount it with `mountPreact`, and read shared data with `useStore`. UI text in
+  templates is checked by `test_ui_text.py` like other literals.
 
 ## Jobs
 Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the request returns `{job: id}` at once.
@@ -89,8 +126,18 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
   Exception` blocks do not swallow; transactions roll back and runs close as not ok. `ctx.progress` and `ctx.detail` report a bar and the piece in progress.
 - **Quit**: `/api/quit`, Ctrl+C and SIGTERM end in `App.stop`: nothing new starts, waiting jobs drop, the running one gets a few seconds.
 - **API**: `GET /api/jobs`, `GET /api/job?id=&since=`, `POST /api/job/cancel`; the page polls while anything is active.
-- **UI**: the sidebar line (`Jobs.draw` in `core.js`) shows *Starting…* from the click until the server answers, then the running job and how many wait;
+- **Items**: a job can carry per-item state (`Job.declare`/`Job.item`, `jobs.item()` from job code, `ctx.item` in services): `waiting`, `active`,
+  `done`, `same`, `skipped`, `failed`, `cancelled`. Downloads and *place* declare their keys on submit (labels from `ctx.pending` or the file record);
+  `FileService.download` marks a file `active` in the worker thread (`ctx.bind` carries the job there) and `done`/`same`/`failed` after placing it;
+  keys Moodle no longer lists become `skipped`. Notes declare each output file in `planner.execute`. When a job ends, leftover `waiting`/`active`
+  items become `skipped` (done), `cancelled` or `failed`; a paused check resets its items to `waiting`. `/api/jobs` sends counts plus the keys
+  active now (`now`) and waiting (`waits`), at most 64 each; `/api/job` sends the whole `list`.
+- **Cancel during a download**: the cancel check runs after each finished file is placed, so a file already fetched is kept; workers check before
+  each fetch, so no new file starts after *Cancel*.
+- **UI**: `Jobs.draw` (`core.js`) publishes the job list to the store (`jobs`); the sidebar line (`ui/sidebar/activity.js`) shows *Starting…* from the click until the server answers, then the running job and how many wait;
   it opens *Activity* (`#/history/<job id>`, `lists.js`), where each job is a row whose log loads incrementally (`since=`) while it is open.
+  Arrows on the Files page come from `Jobs.flows()`: `now` keys of running download jobs animate, `waits` keys are dotted. `Jobs.run(start, tick,
+  keys)` holds the keys as waiting from the click until the server lists the job, so the arrows react at once.
 
 ## Files, weeks and layout
 - **Weeks**: `domain.weeks.week_for` decides a file's week: a week token in the file or activity name, a leading lecture number (placing new files only),
@@ -119,8 +166,8 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
   every stored path when the study folder moves a level.
 - **Ordering**: natural sort (`tree.natural_key`; `natCmp`/`pathCmp` in core.js), folders first.
 - **Front end**: `Selectable` (core.js) is the only selection code (`data-sel` rows, `data-group` headings). `files.js` holds the shared actions (one list feeds the
-  bar, the menu and the keys); `organise.js` is the Files view and draws the arrows into one SVG from `/api/alloc` data (`drawArrows`), redrawn on a
-  `requestAnimationFrame` after anything that moves rows. `style.css` starts with tokens (colours, corners, type scale); nothing below uses a literal.
+  bar, the menu and the keys); the Files view is a Preact island (`ui/files/`, see *Front end: Preact islands*) that draws the arrows into one SVG
+  from `/api/alloc` data. `style.css` starts with tokens (colours, corners, type scale); nothing below uses a literal.
   `#main` scrolls with a stable scrollbar gutter so re-renders never shift the page; full-window pages (Study, Chat, Files on wide screens) are made
   non-scrolling in CSS (`#main:has(...)`), never by page code setting styles. Files panes fit their content up to the window height. The Moodle pane
   groups each course by section number either way; `files.group_by` (sent as `group_by` in `/api/alloc`) only picks the heading (`section`: the
@@ -158,7 +205,7 @@ during a model call.
   `audio_script`, section by section) writes `Notes/Audio/<name> - script.md`; `speak_job` cuts it into pieces of ≤1500 characters by paragraph, caches each
   piece (resume after cancel) and joins them. Both follow the manifest rules (new, kept, overwrite, refresh). The time estimate is audio minutes × a per-engine
   factor (mean of the last 20 runs, `tts_factor`). Shared flow: `audioGuide` in core.js; paths come from each page so the `LLM_ALLOW` scan holds.
-- **Study** (`editor.js`, route `#/edit/<rel>`): four sections `secs[0..3]` each `{tabs, on}`, the shared store `App.S.docs`, splits kept in `sessionStorage`;
+- **Study** (`editor.js` for state and actions, `ui/study/` for the side list, tiles and thread; route `#/edit/<rel>`): four sections `secs[0..3]` each `{tabs, on}`, the shared store `App.S.docs`, splits kept in `sessionStorage`;
   `show(rel, side, at)` is the only way a file enters a section. The quick menu asks `/api/ai/week?rel=` about the focused file (no model) and offers one job
   each, planned through `/api/ai/plan`, confirmed, run through `/api/ai/notes`. The assistant posts to `/api/ai/chat` with the conversation, the files on screen
   and what you added; `AI.chat` reads through the text cache, caps the context at `notes.max_input_tokens` and returns what it used.

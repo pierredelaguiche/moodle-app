@@ -11,6 +11,9 @@ from ..services.context import Cancelled
 USER, BACKGROUND = 0, 1
 KEEP = 12
 LOG_CAP = 4000
+ITEM_CAP = 2000
+NOW_CAP = 64
+ITEM_STATES = ("waiting", "active", "done", "same", "skipped", "failed", "cancelled")
 
 _local = threading.local()
 
@@ -35,6 +38,12 @@ def progress(done, total):
     j = current()
     if j is not None:
         j.progress(done, total)
+
+
+def item(key, state, label=None):
+    j = current()
+    if j is not None:
+        j.item(key, state, label)
 
 
 def detail(text):
@@ -101,6 +110,7 @@ class Job:
         self.log, self.state, self.error = [], "queued", None
         self.created, self.started, self.finished = time.time(), None, None
         self.done, self.total, self.detail = 0, 0, ""
+        self.unit, self.items, self._ilock = "", {}, threading.Lock()
         self._cancel, self._over, self._yield = threading.Event(), threading.Event(), threading.Event()
 
     @property
@@ -125,11 +135,50 @@ class Job:
     def progress(self, done, total):
         self.done, self.total = int(done), int(total)
 
+    def declare(self, pairs, unit=""):
+        with self._ilock:
+            self.unit = unit or self.unit
+            for key, label in pairs:
+                if key not in self.items and len(self.items) < ITEM_CAP:
+                    self.items[str(key)] = {"key": str(key), "label": str(label or key)[:200], "state": "waiting"}
+
+    def item(self, key, state, label=None):
+        if state not in ITEM_STATES:
+            raise ValueError(f"unknown item state {state!r}")
+        key = str(key)
+        with self._ilock:
+            cur = self.items.get(key)
+            if cur is None:
+                if len(self.items) >= ITEM_CAP:
+                    return
+                cur = self.items[key] = {"key": key, "label": str(label or key)[:200], "state": state}
+            cur["state"] = state
+            if label:
+                cur["label"] = str(label)[:200]
+
+    def item_list(self):
+        with self._ilock:
+            return [dict(v) for v in self.items.values()]
+
+    def _settle_items(self, end):
+        with self._ilock:
+            for v in self.items.values():
+                if v["state"] in ("waiting", "active"):
+                    v["state"] = end
+
     def wait(self, timeout=None):
         return self._over.wait(timeout)
 
     def info(self):
-        return {"id": self.id, "n": getattr(self, "seq", 0), "name": self.name, "title": self.title, "state": self.state, "error": self.error,
+        with self._ilock:
+            counts = {}
+            now = []
+            for v in self.items.values():
+                counts[v["state"]] = counts.get(v["state"], 0) + 1
+                if v["state"] == "active" and len(now) < NOW_CAP:
+                    now.append(v["key"])
+            waiting = [v["key"] for v in self.items.values() if v["state"] == "waiting"][:NOW_CAP] if self.running else []
+        return {"unit": self.unit, "items": len(self.items), "counts": counts, "now": now, "waits": waiting, "id": self.id, "n": getattr(self, "seq", 0), "name": self.name, "title": self.title, "state": self.state, "error": self.error,
                 "done": self.done, "total": self.total, "detail": self.detail, "created": self.created, "started": self.started,
                 "finished": self.finished, "lines": len(self.log), "last": self.log[-1] if self.log else "",
                 "cancelling": self._cancel.is_set() and self.state == "running"}
@@ -141,7 +190,7 @@ class Jobs:
         self.all, self.queue, self.active, self.closing, self._seq = [], [], None, False, 0
 
 
-    def submit(self, name, fn, title="", priority=USER, coalesce=False):
+    def submit(self, name, fn, title="", priority=USER, coalesce=False, items=None, unit=""):
 
         with self.lock:
             if self.closing:
@@ -151,6 +200,8 @@ class Jobs:
                 if same is not None:
                     return same
             job = Job(name, fn, title, priority)
+            if items or unit:
+                job.declare(items or (), unit)
             self._seq += 1
             job.seq = self._seq
             self.all.append(job)
@@ -179,13 +230,16 @@ class Jobs:
             job.check()
             job.fn()
             job.state = "done"
+            job._settle_items("skipped")
         except Yielded:
             again = True
         except Cancelled:
             job.state = "cancelled"
+            job._settle_items("cancelled")
             job.log.append("Cancelled.")
         except Exception as e:
             job.state, job.error = "failed", str(e) or type(e).__name__
+            job._settle_items("failed")
             job.log.append(f"! {job.error}")
         finally:
             _local.job = None
@@ -195,12 +249,16 @@ class Jobs:
                 if again and not self.closing and not job._cancel.is_set():
                     job._yield.clear()
                     job.state, job.started, job.done, job.total, job.detail = "queued", None, 0, 0, ""
+                    with job._ilock:
+                        for v in job.items.values():
+                            v["state"] = "waiting"
                     job.log.append("Paused so your action could start first; it starts again after it.")
                     self.queue.append(job)
                     self.queue.sort(key=lambda j: (j.priority, j.seq))
                 else:
                     if again:
                         job.state = "cancelled"
+                        job._settle_items("cancelled")
                         job.log.append("Cancelled.")
                     job.finished = time.time()
                     again = False
@@ -236,6 +294,7 @@ class Jobs:
             if job in self.queue:
                 self.queue.remove(job)
                 job.state, job.finished = "cancelled", time.time()
+                job._settle_items("cancelled")
                 job.log.append("Cancelled before it started.")
                 job._over.set()
         return True
@@ -249,6 +308,7 @@ class Jobs:
             for j in waiting:
                 j._cancel.set()
                 j.state, j.finished = "cancelled", time.time()
+                j._settle_items("cancelled")
                 j._over.set()
             if running is not None:
                 running._cancel.set()

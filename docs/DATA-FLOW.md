@@ -21,6 +21,7 @@ Windows has no mode 0600: there the files rely on the permissions of your user p
 | Your Moodle | the token; requests that only read | Check Moodle, downloads, course list, sign-in |
 | The model you chose for a task | the text of the files or chat you confirmed | only after a confirm that names the model and says whether it is on this computer |
 | The voice engine you chose | the audio script | only after the same kind of confirm |
+| Hugging Face (`[audio]` only) | nothing of yours: it downloads the Kokoro voice model | the first audio guide made inside the app |
 | Nothing else | no telemetry, no update checks, no analytics | |
 
 A model or voice engine on this computer (`localhost`, or ticked *On this computer*) keeps the text here. Claude, OpenAI-compatible

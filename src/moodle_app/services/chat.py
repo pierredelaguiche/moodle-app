@@ -530,6 +530,6 @@ class Chat:
         target = self.ai.target("chat") if self.ai else {"error": "no model"}
         llm = task_config(self.x.settings.llm, "chat")
         return {"cli": exe, "engine": self.default_engine(), "engines": [{"id": k, "label": v} for k, v in ENGINES.items()], "target": target,
-                "suggest_claude": bool(exe) and (llm.get("provider") or "auto") in ("claude", "claude_cli"),
+                "docker": bool(os.environ.get("MOODLE_APP_CONTAINER")), "suggest_claude": bool(exe) and (llm.get("provider") or "auto") in ("claude", "claude_cli"),
                 "models": list(MODELS), "model": self.default_model(),
                 "modes": [{"id": k, "label": v[0], "tools": v[1]} for k, v in MODES.items()]}

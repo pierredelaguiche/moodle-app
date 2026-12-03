@@ -217,6 +217,12 @@ dialog label { display: block; margin: 10px 0 3px; font-size: var(--fs-xs); colo
 .jrow .spin { width: 12px; height: 12px; flex: none; } .jrow .bar2 { margin: 2px 6px 0 29px; } .jrow .err { margin: 4px 6px 0 29px; }
 .jlog { margin: 6px 0 4px 29px; max-height: 340px; overflow: auto; padding: 10px 12px; border-radius: var(--r); background: var(--bg); border: 1px solid var(--line2);
   font: var(--fs-xs)/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.jn { min-width: 2.2em; } .jcount { margin: 0 6px 0 29px; }
+.jitems { list-style: none; margin: 6px 0 0 29px; padding: 4px; max-height: 220px; overflow: auto; border: 1px solid var(--line2); border-radius: var(--r); }
+.ji { display: flex; align-items: center; gap: 8px; padding: 2px 6px; font-size: var(--fs-sm); } .ji .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jrow .ji .jst { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; } .ji .spin { width: 10px; height: 10px; flex: none; }
+.ji .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); flex: none; } .ji.i-waiting .dot { background: none; border: 1.5px solid var(--faint); }
+.ji.i-done .dot, .ji.i-same .dot { background: var(--ok); } .ji.i-failed .dot { background: var(--bad); } .jrow .ji.i-failed .jst { color: var(--bad); } .jrow .ji.i-active .jst { color: var(--accent); }
 .jlog .bad { color: var(--bad); } .jlog .ok { color: var(--ok); } .jlog .faint { color: var(--faint); }
 .hcard .bar { margin-bottom: 4px; }
 .bar2 { height: 3px; border-radius: var(--r-sm); background: var(--line2); margin-top: 5px; overflow: hidden; } .bar2 i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
@@ -467,6 +473,8 @@ li.dir.open > .frow .inc.total, li.dir:not(.open) > .frow .inc.direct:not(.solo)
 .arrows .ar.off { opacity: .2; } .arrows .ar.off.on { opacity: .75; }
 .arrows .ar.flow { opacity: 1; } .arrows .ar.flow .ln { stroke-width: 2.4; stroke-dasharray: 7 6; animation: flow .5s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -13; } }
+.arrows .ar.wait { opacity: .9; } .arrows .ar.wait .ln { stroke-dasharray: 3 5; }
+@media (prefers-reduced-motion: reduce) { .arrows .ar.flow .ln { animation-duration: 2s; } }
 .frow.arrive { animation: arrive 1.7s ease-out; }
 @keyframes arrive { 0%, 35% { background: var(--ok-bg); box-shadow: inset 3px 0 0 var(--ok); } 100% { background: transparent; box-shadow: inset 3px 0 0 transparent; } }
 .frow .chev { flex: none; } .frow.dir .name { min-width: 3ch; }

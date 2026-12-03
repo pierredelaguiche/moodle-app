@@ -256,3 +256,126 @@ def test_a_paused_check_keeps_the_new_files_list(web):  # noqa: F811
     finally:
         M.call = real
     assert set(web.ctx.pending) == keys
+
+
+def test_items_are_declared_on_submit_and_settle_with_the_job():
+    jobs, gate = J.Jobs(), threading.Event()
+    blocker = jobs.submit("first", lambda: gate.wait(5))
+
+    def work():
+        J.item("a", "active")
+        J.item("a", "done")
+        J.item("b", "failed")
+        J.item("x", "active", "Extra")
+    job = jobs.submit("download", work, items=[("a", "A.pdf"), ("b", "B.pdf"), ("c", "C.pdf")], unit="download")
+    info = job.info()
+    assert info["unit"] == "download" and info["items"] == 3 and info["counts"] == {"waiting": 3} and info["waits"] == ["a", "b", "c"]
+    gate.set()
+    wait(blocker), wait(job)
+    got = {i["key"]: (i["label"], i["state"]) for i in job.item_list()}
+    assert got == {"a": ("A.pdf", "done"), "b": ("B.pdf", "failed"), "c": ("C.pdf", "skipped"), "x": ("Extra", "skipped")}
+    assert job.info()["now"] == [] and job.info()["waits"] == []
+    with pytest.raises(ValueError):
+        job.item("a", "nonsense")
+
+
+def test_items_show_what_runs_now_and_become_cancelled_or_failed_when_the_job_stops():
+    jobs, go, hit = J.Jobs(), threading.Event(), threading.Event()
+
+    def work():
+        J.item("a", "done")
+        J.item("b", "active")
+        hit.set()
+        go.wait(5)
+        J.check()
+    job = jobs.submit("download", work, items=[("a", "A"), ("b", "B"), ("c", "C")], unit="download")
+    assert hit.wait(5)
+    info = job.info()
+    assert info["now"] == ["b"] and info["waits"] == ["c"] and info["counts"] == {"done": 1, "active": 1, "waiting": 1}
+    jobs.cancel(job.id)
+    go.set()
+    wait(job)
+    assert [i["state"] for i in job.item_list()] == ["done", "cancelled", "cancelled"]
+    queued_gate = threading.Event()
+    first = jobs.submit("first", lambda: queued_gate.wait(5))
+    queued = jobs.submit("download", lambda: None, items=[("q", "Q")], unit="download")
+    assert jobs.cancel(queued.id)
+    queued_gate.set()
+    wait(first)
+    assert queued.item_list()[0]["state"] == "cancelled"
+    bad = jobs.submit("download", lambda: (J.item("z", "active"), 1 / 0), items=[("z", "Z"), ("y", "Y")], unit="download")
+    wait(bad)
+    assert bad.state == "failed" and [i["state"] for i in bad.item_list()] == ["failed", "failed"]
+
+
+def test_a_paused_job_starts_its_items_again_from_waiting():
+    jobs, gate, runs = J.Jobs(), threading.Event(), []
+
+    def check():
+        runs.append(1)
+        J.item("k", "active")
+        if len(runs) == 1:
+            gate.set()
+            for _ in range(200):
+                time.sleep(0.01)
+                J.check()
+        J.item("k", "done")
+    bg = jobs.submit("refresh", check, priority=J.BACKGROUND, coalesce=True, items=[("k", "K")], unit="file")
+    assert gate.wait(5)
+    mine = jobs.submit("download", lambda: None)
+    for _ in range(300):
+        if bg.state == "queued" or len(runs) > 1:
+            break
+        time.sleep(0.01)
+    if bg.state == "queued":
+        assert bg.item_list()[0]["state"] == "waiting"
+    wait(mine), wait(bg)
+    assert bg.state == "done" and bg.item_list()[0]["state"] == "done"
+
+
+def test_a_download_reports_each_file_and_skips_keys_it_cannot_fetch(web, monkeypatch):  # noqa: F811
+    web.ctx.settings.sync["parallel_downloads"] = 1
+    pend = list(web.ctx.pending.values())
+    assert len(pend) >= 2
+    one, two = pend[0].item.key, pend[1].item.key
+    real, seen = Moodle.download, []
+
+    def slow(self, url, dest):
+        job = web.app.jobs.latest()
+        seen.append(job.info()["now"])
+        time.sleep(0.1)
+        real(self, url, dest)
+    monkeypatch.setattr(Moodle, "download", slow)
+    s, r = req(web, "/api/download", {"keys": [one, two, "missing:key", one]})
+    assert s == 200
+    job = wait(web.app.jobs.get(r["job"]))
+    assert job.state == "done" and job.unit == "download"
+    got = {i["key"]: i for i in job.item_list()}
+    assert list(got) == [one, two, "missing:key"]
+    assert got[one]["label"] == pend[0].item.filename and got[one]["state"] in ("done", "same") and got[two]["state"] in ("done", "same")
+    assert got["missing:key"]["state"] == "skipped"
+    assert seen[0] == [one] and two in seen[1] and len(seen[1]) <= 2
+    s, j = req(web, "/api/job?id=" + job.id)
+    assert [i["key"] for i in j["list"]] == [one, two, "missing:key"] and j["next"] == len(job.log) and j["items"] == 3
+
+
+def test_cancelling_a_download_keeps_the_file_in_flight_and_does_not_start_the_rest(web, monkeypatch):  # noqa: F811
+    web.ctx.settings.sync["parallel_downloads"] = 1
+    keys = [p.item.key for p in web.ctx.pending.values()][:2]
+    assert len(keys) == 2
+    real, started, calls = Moodle.download, threading.Event(), []
+
+    def slow(self, url, dest):
+        calls.append(url)
+        started.set()
+        time.sleep(0.4)
+        real(self, url, dest)
+    monkeypatch.setattr(Moodle, "download", slow)
+    job = web.app.download(keys)
+    assert started.wait(10)
+    assert job.info()["now"] == [keys[0]]
+    web.app.jobs.cancel(job.id)
+    wait(job)
+    states = [i["state"] for i in job.item_list()]
+    assert job.state == "cancelled" and len(calls) == 1 and states[0] in ("done", "same") and states[1] == "cancelled"
+    assert web.ctx.files.get(keys[0]).status == "downloaded"

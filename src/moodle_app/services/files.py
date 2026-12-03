@@ -17,6 +17,7 @@ from ..domain.weeks import is_divided, week_dir, week_dirs, week_for, week_name
 from ..moodle.fetch import FileItem
 from ..process_lock import process_lock
 from . import organization
+from .context import Cancelled
 
 
 def _week_in(base, week, style):
@@ -262,26 +263,39 @@ class FileService:
         tmps = [e.folder / f".moodle_download.{stamp}.{i}.tmp" for i, e in enumerate(entries)]
 
         def fetch(i):
+            x.check()
+            x.item(entries[i].item.key, "active")
             m.download(entries[i].item.fileurl, tmps[i])
             return i
 
         done = 0
         x.progress(0, len(entries))
         pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="download")
-        futures = {pool.submit(fetch, i): i for i in range(len(entries))}
+        run = x.bind(fetch)
+        futures = {pool.submit(run, i): i for i in range(len(entries))}
         try:
             for fut in as_completed(futures):
-                x.check()
                 i = futures[fut]
                 err = fut.exception()
+                if isinstance(err, Cancelled):
+                    x.check()
+                    continue
                 with hold:
                     if err is not None:
                         x.log(f"  ! {self._rel(entries[i])}: download failed ({err})")
                         counts["failed"] += 1
+                        x.item(entries[i].item.key, "failed")
                     else:
-                        self._place(entries[i], tmps[i], counts)
+                        same = counts["same"]
+                        try:
+                            self._place(entries[i], tmps[i], counts)
+                        except BaseException:
+                            x.item(entries[i].item.key, "failed")
+                            raise
+                        x.item(entries[i].item.key, "same" if counts["same"] > same else "done")
                 done += 1
                 x.progress(done, len(entries))
+                x.check()
         finally:
             for fut in futures:
                 fut.cancel()

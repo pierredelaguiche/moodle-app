@@ -113,6 +113,23 @@ def test_page_needs_the_run_token_and_is_not_cached(web):
     assert s == 200 and b"Moodle App" in body
 
 
+def test_front_end_modules_are_served_under_the_same_strict_csp(web):
+    import re
+    static = server.STATIC
+    mods = sorted(static.glob("ui/**/*.js")) + sorted(static.glob("vendor/*.js"))
+    assert mods and (static / "vendor" / "LICENSE-preact.txt").is_file() and (static / "vendor" / "LICENSE-htm.txt").is_file()
+    for f in mods + [static / "store.js"]:
+        s, body = req(web, "/static/" + f.relative_to(static).as_posix(), token=False)
+        assert s == 200 and body == f.read_bytes(), f
+        for imp in re.findall(r"""(?:from|import)\s*['"]([^'"]+)['"]""", f.read_text(encoding="utf-8")):
+            assert imp.startswith("./") or imp.startswith("../"), (f, imp)
+            assert (f.parent / imp).resolve().is_file(), (f, imp)
+        assert not re.search(r"\beval\(|new Function", f.read_text(encoding="utf-8")), f
+    for bad in ("/static/vendor/../core.js", "/static/ui/a/b/c.js", "/static/vendor/LICENSE-preact.txt", "/static/ui/../../server.py"):
+        assert req(web, bad, token=False)[0] in (403, 404), bad
+    assert "script-src 'self';" in server.CSP and "unsafe" not in server.CSP
+
+
 def test_tree_shows_new_files_at_future_folders(web):
     s, t = req(web, "/api/tree")
     files = {f["name"]: f for f in tree_files(t["root"])}

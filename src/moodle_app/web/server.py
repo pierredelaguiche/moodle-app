@@ -27,6 +27,10 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'se
        "frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 64
+
+
 class Handler(BaseHTTPRequestHandler):
     app = None
     port = 0
@@ -76,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
             if q.get("t", [""])[0] != a.token:
                 return self._send(403, b"Open the link printed in the terminal (it contains a one-time token).", "text/plain")
             return self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8", extra={"Content-Security-Policy": CSP, "Referrer-Policy": "no-referrer"})
-        m = re.fullmatch(r"/static/([a-z0-9_-]+\.(js|css))", u.path)
+        m = re.fullmatch(r"/static/((?:vendor/|ui/(?:[a-z0-9_-]+/)?)?[a-z0-9_-]+\.(js|css))", u.path)
         if m and (STATIC / m.group(1)).is_file():
             return self._send(200, (STATIC / m.group(1)).read_bytes(),
                               "text/javascript; charset=utf-8" if m.group(2) == "js" else "text/css; charset=utf-8")
@@ -112,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
                 since = max(0, int(q.get("since", ["0"])[0]))
                 if not j:
                     return self._send(200, {"id": None, "running": False, "lines": [], "next": 0})
-                return self._send(200, {**j.info(), "running": j.running, "lines": j.log[since:], "next": len(j.log)})
+                return self._send(200, {**j.info(), "running": j.running, "list": j.item_list(), "lines": j.log[since:], "next": len(j.log)})
             if u.path == "/api/deadlines":
                 return self._send(200, a.deadlines())
             if u.path == "/api/announcements":
@@ -272,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/ai/plan":
                 return self._send(200, a.ai.plan(body.get("module", ""), body.get("what"), body.get("week"), list(body.get("rels", [])), bool(body.get("force")), body.get("exclude"), body.get("group") or None))
             elif path == "/api/ai/notes":
-                j = a.start("notes", a.ai.notes_job(body.get("module", ""), body.get("what"), body.get("week"), list(body.get("rels", [])), bool(body.get("force")), body.get("select"), body.get("exclude"), body.get("group") or None))
+                j = a.start("notes", a.ai.notes_job(body.get("module", ""), body.get("what"), body.get("week"), list(body.get("rels", [])), bool(body.get("force")), body.get("select"), body.get("exclude"), body.get("group") or None), unit="note")
             elif path == "/api/ai/audio/plan":
                 return self._send(200, a.ai.audio.plan(str(body.get("rel", "")), body.get("minutes"), bool(body.get("force"))))
             elif path == "/api/ai/audio/state":
@@ -411,7 +415,7 @@ def make_server(ctx, port=0, bridge=None, check_first=True):
     app.clean_previews()
     extract.prune_cache()
     Handler.app = app
-    srv = ThreadingHTTPServer((bind_address(), port), Handler)
+    srv = Server((bind_address(), port), Handler)
     Handler.port = srv.server_address[1]
     return app, srv
 

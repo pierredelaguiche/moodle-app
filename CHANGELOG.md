@@ -1,6 +1,22 @@
 # Changelog
 
 ## Unreleased
+### Front end
+- **The sidebar, the Files page and parts of Study now use Preact** (vendored, no build step, same strict CSP). They redraw from shared state
+  (`store.js`) instead of rebuilding by hand. Looks and keys are unchanged. Rebuild Docker (`docker compose up -d --build`).
+- Files with 2,000 Moodle files: reloading after a download or check takes about 120 ms instead of 280 ms; opening the page, toggling a group,
+  filtering and selecting take as long as before.
+- Study: switching tabs in one section no longer recreates the editors in the other sections, which lost their undo history. A new assistant answer
+  no longer re-typesets every earlier one (the 13th message ran KaTeX 15 times instead of 375).
+- The roadmap is rewritten: open items only, plus the plan for *Chat* and *Agent* with more agent harnesses.
+
+### Docker and optional parts
+- **Claude Code is no longer in the Docker image by default** (`INSTALL_CLAUDE=0`; it added about 380 MB and most of the build time). If you use
+  Claude Code, the native install uses your own `claude`; in Docker, notes and *Model chat* work with an API key or a model server. To keep it:
+  `INSTALL_CLAUDE=1` in `.env`, then rebuild (`docker compose up -d --build`). The Chat page says so when it is missing in Docker.
+- README *Optional parts*: what each extra needs and how to add it to the `start.py` install, including Kokoro's Python 3.10 to 3.12 limit, PyTorch,
+  its first-use model download, and `ffmpeg` for MP3. The voice server can be started while the app runs.
+
 ### Deadlines
 - **No more done deadlines showing as overdue.** A quiz you finished on Moodle now counts as submitted (`mod_quiz_get_user_attempts`). A quiz or
   activity Moodle does not open to you, such as another group's, is marked *Not for you* and is never overdue. Deadlines that look identical (same
@@ -37,6 +53,11 @@
   not deadlines and announcements.
 - **Activity page.** The sidebar line opens *Activity*: every process with its live log (saved files in green, problems in red) and *Cancel*, above
   the changes recent checks found. The *Processes* pop-up and the terminal inside the sidebar are gone.
+- **Per-file progress.** Download and notes processes are numbered and count their files (*#2 · 5 downloads · 3 saved*); open one to see each file
+  waiting, in progress, saved, skipped or failed. On the Files page an arrow animates only while its own file downloads and is dotted while it
+  waits; leaving the page and coming back keeps this, since it now comes from the server. Needs `docker compose up -d --build`.
+- **Cancel keeps finished files.** A file that had finished downloading when you pressed *Cancel* is now saved instead of thrown away, and no new
+  file starts after it.
 
 ### Settings and organization
 - Docker finds a study folder saved as a Mac path inside the `STUDY_DIR` mount, and saves picked folders as Mac paths, so native and Docker

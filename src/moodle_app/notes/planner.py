@@ -690,27 +690,35 @@ def _generate(job, plan, provider, totals, log):
     return text, input_hash
 
 
-def execute(plan, provider, store, log=print, force=False, check=None):
+def execute(plan, provider, store, log=print, force=False, check=None, item=None):
 
     totals = {"in": 0, "out": 0, "cached": 0, "written": 0, "failed": 0, "skipped": 0}
     manifest = store.all()
     ordered = sorted(plan.jobs, key=lambda j: KIND_ORDER.index(j.kind))
+    mark = item or (lambda key, state, label=None: None)
+    base = plan.root or plan.module.parent
+    for job in ordered:
+        if job.runs:
+            mark(job.out.relative_to(base).as_posix(), "waiting", job.out.name)
     for job in ordered:
         if not job.runs:
             continue
         if check:
             check()
-        rel = job.out.relative_to(plan.root or plan.module.parent).as_posix()
+        rel = job.out.relative_to(base).as_posix()
+        mark(rel, "active")
         if job.kind == "study_guide":
             items = guide_inputs(plan.module, plan.out_root)
             if not items:
                 log(f"  - {rel}: no notes to condense, skipped")
                 totals["skipped"] += 1
+                mark(rel, "skipped")
                 continue
             st = _decide(job, sha(job.version + "\0" + "\n".join(items)), manifest, rel, force)
             if st in ("fresh", "kept"):
                 log(f"  = {rel}: {'up to date' if st == 'fresh' else 'kept (edited by you)'}")
                 totals["skipped"] += 1
+                mark(rel, "same")
                 continue
             job.status = st
         log(f"  > {rel}")
@@ -719,12 +727,15 @@ def execute(plan, provider, store, log=print, force=False, check=None):
         except LLMLimit as e:
             log(f"  ! {e}")
             totals["stopped"] = str(e)
+            mark(rel, "failed")
             break
         except (LLMError, RuntimeError, OSError) as e:
             log(f"  ! {rel}: {e}")
             totals["failed"] += 1
+            mark(rel, "failed")
             continue
         if out is None:
+            mark(rel, "skipped")
             continue
         text, input_hash = out
         if job.out.exists() and (job.status == "overwrite" or force):
@@ -735,4 +746,5 @@ def execute(plan, provider, store, log=print, force=False, check=None):
             store.put(rel, input_hash, job.version, file_hash(job.out), time.strftime("%Y-%m-%dT%H:%M:%S"))
         manifest[rel] = store.get(rel)
         totals["written"] += 1
+        mark(rel, "done")
     return totals

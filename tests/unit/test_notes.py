@@ -498,3 +498,22 @@ def test_a_forced_rewrite_asks_the_model_again_instead_of_the_answer_cache(modul
     assert len(log.read_text().splitlines()) == 1
     notes_cli.run(*args, what="lectures", week=1, yes=True, force=True, log=lambda *_: None)
     assert len(log.read_text().splitlines()) == 2
+
+
+def test_each_note_file_is_reported_as_it_is_written(module):
+    marks = []
+    ctx = _ctx(module.parent, {}, lambda *_: None)
+    ctx.item = lambda key, state, label=None: marks.append((key, state, label))
+    assert notes_service.run_notes(ctx, "CSCI.999", yes=True, provider=Fake()) == 0
+    waiting = [k for k, s, _ in marks if s == "waiting"]
+    assert waiting and all(lbl for _, s, lbl in marks if s == "waiting")
+    final = {}
+    for k, s, _ in marks:
+        final[k] = s
+    assert set(final) == set(waiting) and set(final.values()) <= {"done", "same", "skipped"}
+    assert "CSCI.999 Test Module/Notes/Study guide.md" in final and final["CSCI.999 Test Module/Notes/Study guide.md"] == "done"
+    order = [s for k, s, _ in marks if k == waiting[0]]
+    assert order[:2] == ["waiting", "active"]
+    marks.clear()
+    notes_service.run_notes(ctx, "CSCI.999", yes=True, provider=Fake())
+    assert all(s != "done" for _, s, _ in marks)

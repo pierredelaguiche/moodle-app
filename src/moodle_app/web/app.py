@@ -43,6 +43,7 @@ class App:
         self._editor = None
         ctx.log = self._log
         ctx.check, ctx.progress, ctx.detail = jobs.check, jobs.progress, jobs.detail
+        ctx.item, ctx.bind = jobs.item, jobs.bound
 
     def _log(self, msg):
         print(msg)
@@ -50,10 +51,22 @@ class App:
 
     TITLES = {"refresh": "Checking Moodle", "download": "Downloading", "notes": "Writing notes", "audio": "Audio guide"}
 
-    def start(self, name, fn, title=None):
+    def start(self, name, fn, title=None, items=None, unit=""):
 
         background = name == "refresh"
-        return self.jobs.submit(name, fn, title or self.TITLES.get(name, name), priority=BACKGROUND if background else USER, coalesce=background)
+        return self.jobs.submit(name, fn, title or self.TITLES.get(name, name), priority=BACKGROUND if background else USER, coalesce=background,
+                                items=items, unit=unit)
+
+    def _labels(self, keys, records=False):
+        out = []
+        for k in keys:
+            p = self.x.pending.get(k)
+            name = p.item.filename if p is not None else ""
+            if not name and records:
+                r = self.x.files.get(k)
+                name = getattr(r, "filename", "") if r else ""
+            out.append((k, name or k))
+        return out
 
     @property
     def job(self):
@@ -121,6 +134,10 @@ class App:
         def work():
             with self.lock:
                 chosen = [self.x.pending[k] for k in keys if k in self.x.pending]
+            have = {e.item.key for e in chosen}
+            for k in keys:
+                if k not in have:
+                    jobs.item(k, "skipped")
             if not chosen:
                 print("Nothing to download.")
                 return
@@ -130,7 +147,8 @@ class App:
             jobs.check()
             print("Checking the files on Moodle again...")
             self.refresh(what={"files"})
-        return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}")
+        keys = list(dict.fromkeys(keys))
+        return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}", items=self._labels(keys), unit="download")
 
     def place(self, keys, dir_rel, download=True):
 
@@ -143,6 +161,7 @@ class App:
             raise ValueError("no Moodle files to place")
 
         def work():
+            here = set()
             with self.lock:
                 need_check = False
                 with self.x.conn:
@@ -151,6 +170,8 @@ class App:
                         if not r:
                             continue
                         if r.status == "downloaded" and r.rel_path and (self.x.root / r.rel_path).exists():
+                            jobs.item(k, "same")
+                            here.add(k)
                             continue
                         self.x.targets.set(k, dir_rel)
                         if r.status == "ignored":
@@ -169,13 +190,19 @@ class App:
                 self.refresh(what={"files"})
             with self.lock:
                 chosen = [self.x.pending[k] for k in keys if k in self.x.pending and self.x.pending[k].kind == "NEW"]
+            have = {e.item.key for e in chosen}
+            for k in keys:
+                if k not in have and k not in here:
+                    jobs.item(k, "skipped")
             if not chosen:
                 print("Nothing to download (Moodle did not list them, or they are already here).")
                 return
             print(f"Downloading {len(chosen)} file(s) into {dir_rel or 'the study folder'}...")
             c = self.files.download(chosen, lock=self.lock)
             print(f"Done: {c['new']} new, {c['same']} identical to existing, {c['failed']} failed.")
-        return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}" if download else "Saving the destination")
+        if not download:
+            return self.start("download", work, "Saving the destination")
+        return self.start("download", work, f"Downloading {len(keys)} file{'s' if len(keys) != 1 else ''}", items=self._labels(keys, records=True), unit="download")
 
 
     @property

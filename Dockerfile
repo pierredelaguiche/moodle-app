@@ -1,13 +1,13 @@
 # moodle-app in a container: the app, PDF reading, and (optionally) Claude Code for the Chat page.
 # Build and run with compose.yaml (README, "Run with Docker"); it mounts your study folder and keeps the data folder outside.
 #
-#   INSTALL_CLAUDE=1  installs Claude Code with Anthropic's native installer (the claude.ai install script). Set 0 for an
-#                     image without it: notes and the assistant still work with an API key or a local model.
+#   INSTALL_CLAUDE=0  the default: no Claude Code (it adds about 380 MB). Notes, Model chat and the assistant work with an
+#                     API key or a local model. Set 1 to add it with Anthropic's native installer (the claude.ai install script).
 #   APP_UID/APP_GID   the user the app runs as. Files it writes into your study folder get this owner on Linux;
 #                     Docker Desktop and Colima on macOS map ownership to your user whatever it is.
 FROM python:3.12-slim
 
-ARG INSTALL_CLAUDE=1
+ARG INSTALL_CLAUDE=0
 ARG APP_UID=1000
 ARG APP_GID=1000
 

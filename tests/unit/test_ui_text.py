@@ -8,12 +8,14 @@ MAX_INTRO = 110
 PROSE = {"guide.js"}
 SVG_PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz0-9 .,-]+")
 NAME = re.compile(r"[A-Za-z_$][\w$]*")
+TAG = re.compile(r"<[^<>]*>")
+ATTR = re.compile(r"""=(["'])(.*?)\1""")
 INTRO = re.compile(r"h\('p', \{ class: '(?:muted|hint|faint)[^']*'")
 
 
 def literals(src):
 
-    out, i, n, line, prev = [], 0, len(src), 1, ""
+    out, i, n, line, prev, name = [], 0, len(src), 1, "", ""
     while i < n:
         c = src[i]
         if c == "\n":
@@ -53,14 +55,19 @@ def literals(src):
                     line += src[j] == "\n"
                     buf.append(src[j])
                     j += 1
-            out.append((i, j + 1, start, "".join(buf)))
-            i, prev = j + 1, "x"
+            text = "".join(buf)
+            if c == "`" and name == "html":
+                out += [(i, j + 1, start, t.strip()) for t in TAG.split(text) if t.strip()]
+                out += [(i, j + 1, start, m.group(2)) for t in TAG.findall(text) for m in ATTR.finditer(t)]
+            else:
+                out.append((i, j + 1, start, text))
+            i, prev, name = j + 1, "x", ""
         else:
             m = NAME.match(src, i)
             if m:
-                prev, i = ("kw" if m.group() in ("return", "typeof", "case", "in", "of") else "x"), m.end()
+                prev, i, name = ("kw" if m.group() in ("return", "typeof", "case", "in", "of") else "x"), m.end(), m.group()
             else:
-                prev, i = c, i + 1
+                prev, i, name = c, i + 1, ""
     return out
 
 
@@ -92,7 +99,7 @@ def intro_lengths(src):
 
 
 def scripts():
-    return sorted(f for f in server.STATIC.glob("*.js") if f.name not in PROSE)
+    return sorted(f for f in [*server.STATIC.glob("*.js"), *server.STATIC.glob("ui/**/*.js")] if f.name not in PROSE)
 
 
 def test_the_scanner_reads_strings_templates_comments_and_regexes():
@@ -100,6 +107,8 @@ def test_the_scanner_reads_strings_templates_comments_and_regexes():
     assert [x[3] for x in literals(src)] == ["it's", "x … y", "p", "muted", "ab", "c…", "kid"]
     assert [x[2] for x in literals(src)][:2] == [1, 2]
     assert intro_lengths(src) == [(2, 4)]
+    tpl = "html`<p class=\"muted\" title=${t}>Short text</p><b>${n} more</b>`"
+    assert [x[3] for x in literals(tpl)] == ["Short text", "… more", "muted"]
 
 
 def test_no_long_ui_string_outside_the_help_page():

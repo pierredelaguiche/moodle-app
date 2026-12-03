@@ -123,7 +123,7 @@ def run_notes(ctx, module_name, what="all", week=None, yes=False, force=False, d
             log(f"Slide images: {seen} described, {failed} failed.")
             plan = planner.build_plan(module, kinds, week, s.notes, ctx.notes_manifest.all(), force=force, log=log, only=only, select=select,
                                       week_hint=week_hints(ctx), exclude=exclude, root=ctx.root, group=group)
-        totals = planner.execute(plan, pick, ctx.notes_manifest, log=log, force=force, check=getattr(ctx, "check", None))
+        totals = planner.execute(plan, pick, ctx.notes_manifest, log=log, force=force, check=getattr(ctx, "check", None), item=getattr(ctx, "item", None))
     except BaseException as e:
         with ctx.conn:
             ctx.history.finish(run_id, ctx.ts(), False, str(e) or type(e).__name__.lower(), {})

@@ -112,11 +112,22 @@
   }
   async function jFill(pre, id) {
     let lines; try { lines = await Jobs.log(id); } catch (e) { lines = [e.message]; }
+    iFill(pre.parentNode && pre.parentNode.querySelector('ul.jitems'), id);
     if (!pre.isConnected || String(lines.length) === pre.dataset.n) return;
     const stick = !pre.dataset.n || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
     clear(pre).append(...(lines.length ? lines : ['(nothing printed yet)']).map((l) => h('span', { class: lineCls(l), text: l + '\n' })));
     pre.dataset.n = String(lines.length);
     if (stick) pre.scrollTop = pre.scrollHeight;
+  }
+  const ISAY = { waiting: 'waiting', active: 'in progress', done: 'saved', same: 'already here', skipped: 'skipped', failed: 'failed', cancelled: 'stopped' };
+  function iFill(ul, id) {
+    if (!ul || !ul.isConnected) return;
+    const list = Jobs.items.get(id) || [], note = ul.dataset.unit === 'note', key = list.map((i) => i.key + i.state).join('|');
+    if (ul.dataset.sig === key) return;
+    ul.dataset.sig = key;
+    clear(ul).append(...list.map((i) => h('li', { class: 'ji i-' + i.state, title: i.key },
+      i.state === 'active' ? h('span', { class: 'spin' }) : h('span', { class: 'dot' }), h('span', { class: 'grow', text: i.label }),
+      h('span', { class: 'jst', text: note && i.state === 'done' ? 'written' : note && i.state === 'same' ? 'up to date' : ISAY[i.state] || i.state }))));
   }
   function jRow(j) {
     const on = Jobs.active(j), open = jOpen.has(j.id), id = 'jlog-' + j.id;
@@ -125,13 +136,15 @@
     const row = h('div', { class: 'jrow s-' + j.state, dataset: { job: j.id } },
       h('div', { class: 'jtop' },
         h('button', { class: 'jhead', 'aria-expanded': String(open), 'aria-controls': id, onclick: toggle },
-          icon('chev'), j.state === 'running' ? h('span', { class: 'spin' }) : h('span', { class: 'dot' }), h('b', { class: 'grow', text: j.title }),
+          icon('chev'), j.state === 'running' ? h('span', { class: 'spin' }) : h('span', { class: 'dot' }), h('span', { class: 'faint num jn', text: '#' + j.n }), h('b', { class: 'grow', text: j.title }),
           h('span', { class: 'jst', text: Jobs.say(j) }), h('span', { class: 'faint num', text: when })),
         on ? h('button', { class: 'ghost', text: j.cancelling ? 'Stopping…' : 'Cancel', disabled: !!j.cancelling, title: j.state === 'queued' ? 'Remove it from the queue' : 'Stops at the next safe point; what is already saved stays', onclick: safe(() => Jobs.cancel(j.id)) }) : null),
       on && j.total ? h('div', { class: 'bar2' }, h('i', { style: { width: Math.round(100 * j.done / j.total) + '%' } })) : null,
+      Jobs.count(j) ? h('div', { class: 'jcount sm muted', text: Jobs.count(j) }) : null,
       j.state === 'failed' && j.error ? h('div', { class: 'err sm', text: j.error }) : null,
+      open && j.items && j.unit ? h('ul', { class: 'jitems', dataset: { unit: j.unit }, 'aria-label': 'Each ' + j.unit }) : null,
       open ? h('pre', { class: 'jlog', id, 'aria-label': 'What ' + j.title + ' printed', tabindex: '0' }) : null);
-    if (open) jFill(row.querySelector('pre'), j.id);
+    if (open) { iFill(row.querySelector('ul.jitems'), j.id); jFill(row.querySelector('pre'), j.id); }
     return row;
   }
   function jDraw() {
@@ -140,7 +153,9 @@
     if (run && !jSeen.has(run.id)) { jSeen.add(run.id); jOpen.add(run.id); }
     const keep = {}, olds = {};
     jHost.querySelectorAll('pre.jlog').forEach((p) => { keep[p.id] = p.scrollTop; olds[p.id] = p; });
+    const lists = {}; jHost.querySelectorAll('ul.jitems').forEach((u) => { const r = u.closest('.jrow'); if (r) lists[r.dataset.job] = [u, u.scrollTop]; });
     clear(jHost).append(jobs.length ? jobs.map(jRow) : h('p', { class: 'muted', text: 'Nothing has run since the app started.' }));
+    jHost.querySelectorAll('ul.jitems').forEach((u) => { const r = u.closest('.jrow'), o = r && lists[r.dataset.job]; if (o) { u.replaceWith(o[0]); o[0].scrollTop = o[1]; iFill(o[0], r.dataset.job); } });
     jHost.querySelectorAll('pre.jlog').forEach((p) => { const o = olds[p.id]; if (o && !p.dataset.n) { p.replaceWith(o); o.scrollTop = keep[p.id]; jFill(o, p.id.slice(5)); } });
   }
   async function hDraw() {

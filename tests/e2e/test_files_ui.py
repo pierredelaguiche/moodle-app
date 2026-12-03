@@ -789,10 +789,12 @@ def test_downloads_run_in_the_background_and_activity_shows_each_process_with_it
     assert box["y"] + box["height"] <= page.locator(".sync").bounding_box()["y"] + 1
     assert page.locator("#dlall").is_disabled()
     page.wait_for_selector(".arrows .ar.flow")
+    page.wait_for_function("() => { const f = document.querySelectorAll('.arrows .ar.flow').length; return f >= 1 && f <= 2; }")
     page.keyboard.press("Escape")
     page.locator(".pane.left .frow.lf", has_text="Lecture 1.0.pdf").click()
     page.locator("#selbar").get_by_role("button", name="Download 1").click()
     page.wait_for_function("() => /1 waiting/.test(document.querySelector('#activity .t').textContent)")
+    page.wait_for_selector(".arrows .ar.wait")
     act.click()
     page.wait_for_selector("h1:has-text('Activity')")
     assert page.url.endswith("#/history/" + act.get_attribute("data-job"))
@@ -800,6 +802,10 @@ def test_downloads_run_in_the_background_and_activity_shows_each_process_with_it
     assert rows_.count() >= 2
     running = page.locator(".jrow.s-running")
     assert "Downloading 4 files" in running.inner_text() and running.locator(".jhead").get_attribute("aria-expanded") == "true"
+    assert re.search(r"#\d+", running.locator(".jn").inner_text())
+    page.wait_for_function("() => /^4 downloads/.test((document.querySelector('.jrow.s-running .jcount') || {}).textContent || '')")
+    page.wait_for_function("() => document.querySelectorAll('.jrow.s-running ul.jitems li').length === 4")
+    page.wait_for_function("() => document.querySelectorAll('.jrow.s-running ul.jitems li.i-active').length >= 1")
     page.wait_for_function("() => (document.querySelector('.jrow.s-running pre.jlog') || {}).textContent && document.querySelector('.jrow.s-running pre.jlog').textContent.includes('Downloading 4')")
     waiting = page.locator(".jrow.s-queued")
     assert "Downloading 1 file" in waiting.inner_text() and "waiting" in waiting.inner_text()
@@ -809,6 +815,13 @@ def test_downloads_run_in_the_background_and_activity_shows_each_process_with_it
     page.wait_for_selector(".jrow.s-done")
     done = page.locator(".jrow.s-done").first
     assert "Downloading 4 files" in done.inner_text()
+    page.wait_for_function("() => /4 downloads · 4 saved/.test(document.querySelector('.jrow.s-done .jcount').textContent)")
+    assert page.locator(".jrow.s-done ul.jitems li.i-done").count() == 4
+    assert re.search(r"1 download · 1 stopped", page.locator(".jrow.s-cancelled .jcount").inner_text())
+    go_files(fui)
+    assert page.locator(".arrows .ar.flow, .arrows .ar.wait").count() == 0
+    page.goto(page.url.split("#")[0] + "#/history")
+    page.wait_for_selector("h1:has-text('Activity')")
     page.wait_for_function("() => [...document.querySelectorAll('pre.jlog .ok')].some((e) => e.textContent.includes('saved'))")
     assert page.locator(".hcard h2", has_text="Changes").count() == 1 and page.locator(".hist").count() > 0
     assert len(list(fui.folder.rglob("*.pdf"))) == 1 + 4

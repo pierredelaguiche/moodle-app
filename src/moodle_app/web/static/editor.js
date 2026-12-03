@@ -4,9 +4,10 @@
   const F = App.Files, docs = App.S.docs, MAX_TABS = 8, SEC = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
   const studyApi = (path, body) => api(path, body, { 'X-Page': 'study' });
   let shut = null, host = null, saving = false, focus = 0, mod = '', tree = null, fq = '', refs = [], dragRel = null;
+  let threadOff = null, sideOff = null, mainOff = null;
   let noteQuery = '', noteCourse = '*', noteSearch = null, noteSearchError = '';
   let secs = SEC.map(() => ({ tabs: [], on: 0 })), split = { row: 50, c0: 50, c1: 50 };
-  let replaceBtns = [];
+  const pts = new WeakMap();
   let chat = [], pins = [], useOpen = true, aiOpen = true, busy = false, aiTarget = null, about = null, quickKey = null;
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('study.' + k); localStorage.setItem('study.' + k, v); } catch (e) {} return null; };
 
@@ -112,17 +113,15 @@
     const m = modOf(d.rel); if (m && m !== mod) { mod = m; ls('mod', mod); }
     keep(); setUrl(); draw();
   }
+  const bump = (k) => Store.update('study.' + k, (v) => (v || 0) + 1);
+  let wantFocus = false;
   function startDrag(e, rel) { dragRel = rel; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', F.base(rel)); setTimeout(() => { if (host && dragRel) host.classList.add('arranging'); }, 0); }
   function endDrag() { dragRel = null; if (host) { host.classList.remove('arranging'); $$('.st-drop .zone.over', host).forEach((z) => z.classList.remove('over')); } }
-  function dropZones() {
-    return h('div', { class: 'st-drop', 'aria-hidden': 'true' }, SEC.map((name, i) => {
-      const z = h('div', { class: 'zone', dataset: { zone: i } }, h('b', { text: name }), h('span', { text: secs[i].tabs.length ? `${secs[i].tabs.length} open here` : 'empty' }));
-      z.addEventListener('dragover', (e) => { if (!dragRel) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; z.classList.add('over'); });
-      z.addEventListener('dragleave', () => z.classList.remove('over'));
-      z.addEventListener('drop', (e) => { e.preventDefault(); const rel = dragRel; endDrag(); if (rel) show(rel, false, i); });
-      return z;
-    }));
-  }
+  const zone = (i) => ({
+    over: (e) => { if (!dragRel) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; e.currentTarget.classList.add('over'); },
+    leave: (e) => e.currentTarget.classList.remove('over'),
+    drop: (e) => { e.preventDefault(); const rel = dragRel; endDrag(); if (rel) show(rel, false, i); },
+  });
   function arrangeMenu(e, rel, si) {
     e.preventDefault(); e.stopPropagation();
     const here = si !== undefined && si >= 0, s = here ? secs[si] : null, r = e.currentTarget.getBoundingClientRect(), x = e.clientX || r.left, y = e.clientY || r.bottom;
@@ -141,32 +140,34 @@
     if (host) host.style.setProperty('--' + p.v, w + 'px');
     return w;
   }
-  function paneGrip(k) {
-    const p = PANE[k], el = h('div', { class: 'st-grip ' + k, role: 'separator', 'aria-orientation': 'vertical', tabindex: '0', 'aria-label': k === 'l' ? 'Width of the file list' : 'Width of the assistant', title: 'Drag to resize. Double-click: default width. Arrow keys: 16px.' });
-    const cur = () => parseInt(getComputedStyle(host).getPropertyValue('--' + p.v), 10) || p.def;
-    el.addEventListener('dblclick', () => { ls(p.v, String(paneWidth(k, p.def))); });
-    el.addEventListener('keydown', (e) => { const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (!d) return; e.preventDefault(); ls(p.v, String(paneWidth(k, cur() + (k === 'l' ? d : -d)))); });
-    el.addEventListener('pointerdown', (e) => {
-      if (e.button) return; e.preventDefault(); el.setPointerCapture(e.pointerId); host.classList.add('resizing'); el.classList.add('on');
-      const x0 = e.clientX, w0 = cur();
-      const move = (ev) => paneWidth(k, w0 + (k === 'l' ? ev.clientX - x0 : x0 - ev.clientX));
-      const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.classList.remove('on'); if (host) { host.classList.remove('resizing'); ls(p.v, String(cur())); } };
-      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    });
-    return el;
+  function grip(k) {
+    const p = PANE[k], cur = () => parseInt(getComputedStyle(host).getPropertyValue('--' + p.v), 10) || p.def;
+    return {
+      attrs: { class: 'st-grip ' + k, role: 'separator', 'aria-orientation': 'vertical', tabindex: '0', 'aria-label': k === 'l' ? 'Width of the file list' : 'Width of the assistant', title: 'Drag to resize. Double-click: default width. Arrow keys: 16px.' },
+      dbl: () => { ls(p.v, String(paneWidth(k, p.def))); },
+      key: (e) => { const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (!d) return; e.preventDefault(); ls(p.v, String(paneWidth(k, cur() + (k === 'l' ? d : -d)))); },
+      down: (e) => {
+        const el = e.currentTarget; if (e.button) return; e.preventDefault(); el.setPointerCapture(e.pointerId); host.classList.add('resizing'); el.classList.add('on');
+        const x0 = e.clientX, w0 = cur();
+        const move = (ev) => paneWidth(k, w0 + (k === 'l' ? ev.clientX - x0 : x0 - ev.clientX));
+        const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.classList.remove('on'); if (host) { host.classList.remove('resizing'); ls(p.v, String(cur())); } };
+        el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+      },
+    };
   }
-  function splitter(kind, ri) {
+  function paneGrip(k) { const g = grip(k); return h('div', { ...g.attrs, ondblclick: g.dbl, onkeydown: g.key, onpointerdown: g.down }); }
+  function splitDown(kind, ri) {
     const key = kind === 'v' ? 'c' + ri : 'row';
-    const el = h('div', { class: 'st-split ' + kind, role: 'separator', 'aria-orientation': kind === 'v' ? 'vertical' : 'horizontal', title: 'Drag to resize. Double-click: equal halves.' });
-    el.addEventListener('dblclick', () => { split[key] = 50; keep(); draw(); });
-    el.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); el.setPointerCapture(e.pointerId); host.classList.add('resizing');
-      const box = (kind === 'v' ? el.parentElement : $('.st-tiles', host)).getBoundingClientRect(), a = el.previousElementSibling, b = el.nextElementSibling;
-      const move = (ev) => { const part = kind === 'v' ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height, v = Math.round(Math.max(18, Math.min(82, part * 100))); split[key] = v; a.style.flexGrow = v; b.style.flexGrow = 100 - v; };
-      const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (host) host.classList.remove('resizing'); keep(); };
-      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    });
-    return el;
+    return {
+      dbl: () => { split[key] = 50; keep(); draw(); },
+      down: (e) => {
+        const el = e.currentTarget; e.preventDefault(); el.setPointerCapture(e.pointerId); host.classList.add('resizing');
+        const box = (kind === 'v' ? el.parentElement : $('.st-tiles', host)).getBoundingClientRect(), a = el.previousElementSibling, b = el.nextElementSibling;
+        const move = (ev) => { const part = kind === 'v' ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height, v = Math.round(Math.max(18, Math.min(82, part * 100))); split[key] = v; a.style.flexGrow = v; b.style.flexGrow = 100 - v; };
+        const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (host) host.classList.remove('resizing'); keep(); };
+        el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+      },
+    };
   }
   const save = safe(async (d, force) => {
     if (saving || !d || !d.editable) return; saving = true;
@@ -198,15 +199,15 @@
     dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); });
     document.body.append(dlg); dlg.showModal();
   }
-  const revert = (d) => { d.text = d.orig; d.dirty = false; draw(); refreshReplace(); };
-  async function reload(d) { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); d.text = d.orig = r.text || ''; d.sha = r.sha; d.eol = r.eol; d.dirty = false; d.conflict = false; draw(); refreshReplace(); }
+  const revert = (d) => { d.text = d.orig; d.dirty = false; d.rev = (d.rev || 0) + 1; draw(); refreshReplace(); };
+  async function reload(d) { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); d.text = d.orig = r.text || ''; d.sha = r.sha; d.eol = r.eol; d.dirty = false; d.conflict = false; d.rev = (d.rev || 0) + 1; draw(); refreshReplace(); }
   async function checkDisk() {
-    if (saving) return; let redraw = false;
+    if (saving) return; let changed = false;
     for (const rel of openRels()) {
       const d = docs.get(rel); if (!d || d.kind !== 'text') continue;
-      try { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); if (r.sha && r.sha !== d.sha) { if (!d.dirty) { d.text = d.orig = r.text; d.sha = r.sha; d.eol = r.eol; redraw = true; } else d.conflict = true; } } catch (e) {}
+      try { const r = await api('/api/file?rel=' + encodeURIComponent(d.rel)); if (r.sha && r.sha !== d.sha) { if (!d.dirty) { d.text = d.orig = r.text; d.sha = r.sha; d.eol = r.eol; d.rev = (d.rev || 0) + 1; changed = true; } else d.conflict = true; } } catch (e) {}
     }
-    if (redraw) { toast('Reloaded: a file changed on disk', { ms: 2500 }); draw(); } else chrome();
+    if (changed) { toast('Reloaded: a file changed on disk', { ms: 2500 }); draw(); } else chrome();
   }
 
   const YEAR = /^(y|yr|year)[\s_-]*0*\d{1,2}$/i;
@@ -219,79 +220,12 @@
     (function w(n) { if (n.type === 'file') { if (!['new', 'ignored', 'missing', 'archived'].includes(n.status) && F.inEditor(n.name)) out.push(n); } else n.kids.forEach(w); })(m || { type: 'dir', kids: [] });
     return out;
   }
-  function drawSide() {
-    const side = $('.st-side', host); if (!side) return;
-    if (!shut) { try { shut = new Set(JSON.parse(ls('shut') || '[]')); } catch (e) { shut = new Set(); } }
-    const files = moduleFiles().filter((f) => !fq || f.rel.toLowerCase().includes(fq)), groups = new Map();
-    files.forEach((f) => { const g = dirIn(f.rel); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(f); });
-    const dirs = new Set(['']);
-    groups.forEach((_, g) => { const p = g.split('/'); for (let i = 1; i <= p.length; i++) dirs.add(p.slice(0, i).join('/')); });
-    dirs.delete('');
-    const inside = (d, top) => d === top || d.startsWith(top + '/'), key = (d) => mod + '\0' + d;
-    const count = (d) => files.filter((f) => inside(dirIn(f.rel), d)).length;
-    const hidden = (d) => !fq && [...shut].some((k) => k.startsWith(mod + '\0') && d.startsWith(k.slice(mod.length + 1) + '/'));
-    const flip = (d, alt) => {
-      const all = [...dirs].filter((x) => inside(x, d));
-      if (shut.has(key(d))) { shut.delete(key(d)); if (alt) all.forEach((x) => shut.delete(key(x))); }
-      else all.forEach((x) => shut.add(key(x)));
-      ls('shut', JSON.stringify([...shut])); drawSide();
-    };
-    const fileRow = (f, depth) => h('div', { class: 'st-file' + (openRels().includes(f.rel) ? ' open' : ''), role: 'listitem', style: { 'padding-left': 6 + (depth + 1) * 14 + 'px' }, draggable: 'true', title: f.rel + '\nClick: open as a tab · Alt-click: in a section of its own · Drag: onto the section you want', dataset: { rel: f.rel },
-      onclick: (e) => show(f.rel, e.altKey || e.metaKey || e.ctrlKey), ondragstart: (e) => startDrag(e, f.rel), oncontextmenu: (e) => arrangeMenu(e, f.rel) },
-      h('span', { class: 'fic s-' + (F.ext(f.name) === 'pdf' ? 'update' : f.status === 'generated' ? 'new' : 'local') }, icon('file')), h('span', { class: 'name', text: f.name }),
-      h('button', { class: 'ghost st-own', title: 'Open in a section of its own', 'aria-label': 'Open ' + f.name + ' beside', text: '⧉', onclick: (e) => { e.stopPropagation(); show(f.rel, true); } }));
-    const list = h('div', { class: 'st-files', role: 'list', 'aria-label': 'Files of ' + mod });
-    const rootFiles = groups.get('') || [];
-    if (rootFiles.length) {
-      const k = key(''), closed = !fq && shut.has(k);
-      list.append(h('button', { class: 'st-folder ghost', 'aria-expanded': String(!closed), title: closed ? 'Show the files' : 'Hide the files', onclick: () => { closed ? shut.delete(k) : shut.add(k); ls('shut', JSON.stringify([...shut])); drawSide(); } },
-        h('span', { class: 'st-caret', text: closed ? '▸' : '▾' }), 'Module folder', closed ? h('span', { class: 'muted', text: ` (${rootFiles.length})` }) : null), closed ? [] : rootFiles.map((f) => fileRow(f, 0)));
-    }
-    [...dirs].sort(pathCmp).filter((d) => !hidden(d)).forEach((d) => {
-      const closed = !fq && shut.has(key(d)), depth = d.split('/').length - 1, own = groups.get(d) || [];
-      list.append(h('button', { class: 'st-folder ghost', style: { 'padding-left': 6 + depth * 14 + 'px' }, 'aria-expanded': String(!closed), title: (closed ? 'Show' : 'Hide') + ' this folder and what is in it (Alt-click when showing: open every level below too)', onclick: (e) => flip(d, e.altKey) },
-        h('span', { class: 'st-caret', text: closed ? '▸' : '▾' }), d.split('/').pop(), closed ? h('span', { class: 'muted', text: ` (${count(d)})` }) : null), closed ? [] : own.map((f) => fileRow(f, depth)));
-    });
-    if (!files.length) list.append(h('div', { class: 'muted st-none', text: !modules().length ? 'No module folder yet. Set the study folder under Settings.' : fq ? 'Nothing matches.' : 'No notes, PDFs or text files in this module yet.' }));
-    const pick = h('select', { 'aria-label': 'Module', onchange: (e) => { mod = e.target.value; ls('mod', mod); fq = ''; drawSide(); quickMenu(); } }, modules().map((m) => h('option', { value: m, text: m, selected: m === mod })));
-    const search = h('input', { type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files', value: fq, oninput: (e) => { fq = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; drawSide(); const i = $('.st-side input[aria-label="Filter files"]', host); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
-    const courseOpts = [['*', 'All courses'], ...modules().map((m) => [m, m])];
-    const course = h('select', { 'aria-label': 'Search course', onchange: (e) => { noteCourse = e.target.value; } },
-      courseOpts.map(([v, label]) => h('option', { value: v, text: label, selected: v === noteCourse })));
-    const query = h('input', { type: 'search', placeholder: 'Search note contents', 'aria-label': 'Search note contents', value: noteQuery,
-      oninput: (e) => { noteQuery = e.target.value; } });
-    const results = h('div', { class: 'st-note-results', 'aria-live': 'polite' });
-    const paintResults = () => {
-      clear(results);
-      if (noteSearchError) return results.append(h('p', { class: 'err', text: noteSearchError }));
-      if (!noteSearch) return;
-      if (!noteSearch.total) return results.append(h('p', { class: 'muted', text: 'No matching notes.' }));
-      results.append(h('p', { class: 'muted', text: `${noteSearch.total} match${noteSearch.total === 1 ? '' : 'es'}${noteSearch.truncated ? ' (first 100 shown)' : ''}` }));
-      noteSearch.results.forEach((result) => results.append(h('button', { class: 'st-note-result', title: result.rel, onclick: () => show(result.rel, false) },
-        h('b', { text: result.name }), h('span', { class: 'muted', text: result.module }), h('span', { class: 'st-note-snippet', text: result.snippet }))));
-    };
-    paintResults();
-    const searchNotes = async (e) => {
-      e.preventDefault();
-      noteSearch = null; noteSearchError = '';
-      try {
-        noteSearch = await api('/api/notes/search?q=' + encodeURIComponent(noteQuery) + '&module=' + encodeURIComponent(noteCourse));
-      } catch (error) { noteSearchError = error.message; }
-      paintResults();
-    };
-    const noteForm = h('form', { class: 'st-note-search', onsubmit: safe(searchNotes) }, query, course, h('button', { text: 'Search notes' }), results);
-    clear(side).append(paneGrip('l'), h('div', { class: 'st-pick' }, pick, h('button', { class: 'primary', id: 'newfile', text: 'New file', title: 'Create a note or another text file in this module', disabled: !mod, onclick: () => newFile() })), search, noteForm, list);
-  }
-
   const modeOf = (d) => (d.lang !== 'markdown' ? 'edit' : d.mode || (used() === 1 ? 'both' : d.text.trim() ? 'preview' : 'edit'));
-  function chrome() {
-    if (!host) return;
-    refs.forEach((r, i) => {
-      const d = docs.get(shownRel(i)); if (!d || !r) return;
-      r.el.classList.toggle('focus', i === focus); r.dots.forEach((dot, rel) => { const x = docs.get(rel); dot.hidden = !(x && x.dirty); });
-      if (r.save) r.save.disabled = !d.dirty; if (r.rev) r.rev.hidden = !d.dirty; if (r.compile) r.compile.disabled = d.dirty; r.warn.hidden = !d.conflict; r.rel.hidden = !d.conflict;
-    });
+  function chrome() { if (host) bump('tiles'); }
+  function afterDraw() {
     status(); ctxLine(); quickMenu();
+    if (!wantFocus) return; wantFocus = false;
+    const ta = refs[focus] && refs[focus].ta; if (ta && !document.querySelector('dialog[open]') && !(document.activeElement && document.activeElement.closest('.st-ai, .st-side'))) ta.focus({ preventScroll: true });
   }
   function status() {
     const el = host && $('.edbar', host); if (!el) return; const d = cur(); clear(el); if (!d) return;
@@ -301,72 +235,31 @@
     el.append(h('span', { text: d.rel.split('/').join(' › ') }), ta ? h('span', { text: `Ln ${ln}, Col ${col}` }) : null, h('span', { text: `${words} words` }), h('span', { class: 'sp' }), h('span', { text: d.dirty ? 'Unsaved changes' : d.savedAt ? 'Saved ' + d.savedAt.toLocaleTimeString() : 'Up to date' }));
   }
   function setFocus(i) { if (i === focus || !secs[i].tabs.length) return; focus = i; keep(); setUrl(); chrome(); }
-  function section(i) {
-    const s = secs[i], rel = s.tabs[s.on], d = docs.get(rel), r = { ta: null, prev: null, dots: new Map() }; refs[i] = r;
-    const mode = modeOf(d), body = h('div', { class: 'edbody' + (mode === 'both' ? ' split' : '') });
-    r.warn = h('span', { class: 'stt s-update', text: 'Changed on disk', hidden: !d.conflict }); r.rel = h('button', { text: 'Reload', hidden: !d.conflict, onclick: () => reload(d) });
-    r.rev = d.editable ? h('button', { class: 'ghost', text: 'Revert', hidden: !d.dirty, title: 'Back to the saved text', onclick: () => revert(d) }) : null;
-    r.save = d.editable ? h('button', { class: 'primary save', 'aria-label': 'Save', title: 'Save (Ctrl/Cmd S)', disabled: !d.dirty, onclick: () => save(d) }, icon('save'), h('span', { class: 'l', text: 'Save' })) : null;
-    r.compile = d.kind === 'text' && d.rel.toLowerCase().endsWith('.tex')
-      ? h('button', { class: 'ghost', text: 'Compile PDF', title: d.dirty ? 'Save before compiling' : 'Compile with local pdflatex; output stays temporary', disabled: d.dirty, onclick: safe(() => compileLatex(d)) })
-      : null;
-    const modes = d.kind === 'text' && d.lang === 'markdown' ? h('div', { class: 'seg sm', role: 'group', 'aria-label': 'View of ' + d.name }, [['preview', 'Read', 'eye'], ['edit', 'Edit', 'edit'], ['both', 'Both', 'columns']].map(([k, l, ic], n, all) => h('button', { 'aria-label': l, title: l, 'aria-pressed': String(mode === k),
-      onclick: (e) => {
-        const alone = mode === k && [...e.currentTarget.parentElement.children].every((b) => b === e.currentTarget || !b.offsetWidth);
-        d.mode = alone ? all[(n + 1) % all.length][0] : k; focus = i; draw();
-      } }, icon(ic), h('span', { class: 'l', text: l })))) : null;
-    const tabs = h('div', { class: 'sec-tabs', role: 'tablist', 'aria-label': SEC[i] }, s.tabs.map((t) => {
-      const td = docs.get(t), dot = h('span', { class: 'dot', title: 'Unsaved', hidden: !td.dirty }); r.dots.set(t, dot);
-      return h('div', { class: 'sec-tab' + (t === rel ? ' on' : ''), role: 'tab', 'aria-selected': String(t === rel), draggable: 'true', title: td.rel + '\nDrag onto another section to move it · right-click for more', dataset: { rel: t },
-        onclick: () => { if (t !== rel || focus !== i) { s.on = s.tabs.indexOf(t); focus = i; keep(); setUrl(); draw(); } }, ondragstart: (e) => startDrag(e, t), oncontextmenu: (e) => arrangeMenu(e, t, i) },
-        dot, h('span', { class: 'name', text: td.name }), h('button', { class: 'ghost x', 'aria-label': 'Close ' + td.name, title: 'Close', text: '×', onclick: (e) => { e.stopPropagation(); closeTab(i, t); } }));
-    }));
-    tabs.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tabs.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-    r.tab = h('header', { class: 'edtab', title: SEC[i] }, tabs, h('div', { class: 'sec-tools' }, r.warn, r.rel, modes, r.rev, r.save, r.compile,
-      d.url ? h('button', { class: 'ghost newtab', text: 'New tab', title: 'Open in a browser tab', onclick: () => window.open(d.url, '_blank', 'noopener') }) : null,
-      h('button', { class: 'ghost icon arr', 'aria-label': 'Arrange ' + d.name, title: 'Move to another section', onclick: (e) => arrangeMenu(e, rel, i) }, icon('more'))));
-    if (d.kind === 'pdf') body.append(h('iframe', { src: d.url, title: d.name }));
-    else if (d.kind === 'image') body.append(h('img', { src: d.url, alt: d.name }));
-    else if (d.kind === 'audio') body.append(h('audio', { src: d.url, controls: true, title: d.name, style: { margin: 'auto', width: 'min(32rem, 90%)' } }));
-    else if (d.kind !== 'text') body.append(h('div', { class: 'empty', style: { margin: 'auto' } }, h('b', { text: 'This file cannot be shown here' }), d.note || (d.kind === 'toolarge' ? 'It is larger than 2 MB.' : 'Only text files, PDFs, images and audio open here.')));
+  function body(i, d, mode, box) {
+    const r = { ta: null, prev: null }; refs[i] = r;
+    if (d.kind === 'pdf') box.append(h('iframe', { src: d.url, title: d.name }));
+    else if (d.kind === 'image') box.append(h('img', { src: d.url, alt: d.name }));
+    else if (d.kind === 'audio') box.append(h('audio', { src: d.url, controls: true, title: d.name, style: { margin: 'auto', width: 'min(32rem, 90%)' } }));
+    else if (d.kind !== 'text') box.append(h('div', { class: 'empty', style: { margin: 'auto' } }, h('b', { text: 'This file cannot be shown here' }), d.note || (d.kind === 'toolarge' ? 'It is larger than 2 MB.' : 'Only text files, PDFs, images and audio open here.')));
     else {
       if (mode !== 'preview') {
         const ta = r.ta = h('textarea', { spellcheck: 'false', 'aria-label': 'Editing ' + d.name, wrap: d.wrap ? 'soft' : 'off', style: { 'white-space': d.wrap ? 'pre-wrap' : 'pre' } }); ta.value = d.text;
         ta.addEventListener('input', () => { d.text = ta.value; refreshReplace(); const was = d.dirty; d.dirty = d.text !== d.orig; if (was !== d.dirty) chrome(); else status(); if (r.prev) renderPrev(d, r); });
         ta.addEventListener('keyup', status); ta.addEventListener('click', status); ta.addEventListener('keydown', (e) => onKey(e, d, ta));
         ta.addEventListener('blur', () => { d.pos = ta.selectionStart; d.end = ta.selectionEnd; d.scroll = ta.scrollTop; });
-        body.append(ta);
+        box.append(ta);
         if (d.pos) { ta.selectionStart = ta.selectionEnd = d.pos; ta.scrollTop = d.scroll || 0; }
       }
       if (mode !== 'edit') {
-        r.prev = h('div', { class: 'md', 'aria-label': 'Preview of ' + d.name }); body.append(r.prev); clear(r.prev).append(markdown(d.text));
+        r.prev = h('div', { class: 'md', 'aria-label': 'Preview of ' + d.name }); box.append(r.prev); clear(r.prev).append(markdown(d.text));
         if (r.ta) { let lock = false; r.ta.addEventListener('scroll', () => { if (lock) return; lock = true; r.prev.scrollTop = (r.ta.scrollTop / Math.max(1, r.ta.scrollHeight - r.ta.clientHeight)) * (r.prev.scrollHeight - r.prev.clientHeight); requestAnimationFrame(() => lock = false); }); }
       }
     }
-    r.el = h('article', { class: 'tile' + (i === focus ? ' focus' : ''), dataset: { i }, 'aria-label': SEC[i] + ': ' + d.name }, r.tab, body);
-    r.el.addEventListener('focusin', () => setFocus(i)); r.el.addEventListener('mousedown', () => setFocus(i));
-    return r.el;
+    return () => { if (r.ta) { d.pos = r.ta.selectionStart; d.end = r.ta.selectionEnd; d.scroll = r.ta.scrollTop; } clearTimeout(pts.get(r)); clear(box); if (refs[i] === r) refs[i] = null; };
   }
-  function draw() {
-    if (!host) return; refs = []; tidy();
-    const grid = clear($('.st-tiles', host)), n = used(); grid.dataset.n = n;
-    if (!n) grid.append(h('div', { class: 'empty st-empty' }, h('b', { text: 'Nothing open' }), h('p', { text: 'Pick a file on the left, or drag one onto a section. Alt-click opens it in a new section.' }), h('button', { text: 'Create a new file', onclick: () => newFile() })));
-    else {
-      const rows = [[0, 1], [2, 3]].map((ids) => ids.filter((i) => secs[i].tabs.length));
-      const els = rows.map((ids, ri) => {
-        if (!ids.length) return null;
-        const row = h('div', { class: 'st-row', style: { 'flex-grow': rows[0].length && rows[1].length ? (ri ? 100 - split.row : split.row) : 1 } });
-        ids.forEach((i, k) => { if (k) row.append(splitter('v', ri)); const el = section(i); el.style.flexGrow = ids.length === 2 ? (k ? 100 - split['c' + ri] : split['c' + ri]) : 1; row.append(el); });
-        return row;
-      });
-      if (els[0]) grid.append(els[0]); if (els[0] && els[1]) grid.append(splitter('h')); if (els[1]) grid.append(els[1]);
-    }
-    grid.append(dropZones());
-    $$('.sec-tab.on', grid).forEach((t) => { const strip = t.parentElement; if (t.offsetLeft < strip.scrollLeft || t.offsetLeft + t.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = t.offsetLeft - 8; });
-    drawSide(); chrome();
-    const ta = refs[focus] && refs[focus].ta; if (ta && !document.querySelector('dialog[open]') && !(document.activeElement && document.activeElement.closest('.st-ai, .st-side'))) ta.focus({ preventScroll: true });
-  }
-  const pts = new WeakMap(); function renderPrev(d, r) { clearTimeout(pts.get(r)); pts.set(r, setTimeout(() => { if (r.prev) clear(r.prev).append(markdown(d.text)); }, 120)); }
+  function draw() { if (!host) return; tidy(); wantFocus = true; bump('tiles'); bump('side'); }
+  const drawSide = () => bump('side');
+  function renderPrev(d, r) { clearTimeout(pts.get(r)); pts.set(r, setTimeout(() => { if (r.prev) clear(r.prev).append(markdown(d.text)); }, 120)); }
   function onKey(e, d, ta) {
     const k = e.key; if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 's') { e.preventDefault(); save(d); return; }
     d.pos = ta.selectionStart; d.scroll = ta.scrollTop;
@@ -442,7 +335,7 @@
   function insert(text, replace) {
     const d = cur(); if (!d || d.kind !== 'text' || !d.editable) return toast('Click into a text tile first', { err: true });
     if (replace) d.text = text; else { const at = typeof d.pos === 'number' ? Math.min(d.pos, d.text.length) : d.text.length; d.text = d.text.slice(0, at) + (at && d.text[at - 1] !== '\n' ? '\n' : '') + text + '\n' + d.text.slice(at); }
-    d.dirty = d.text !== d.orig; if (d.lang === 'markdown' && modeOf(d) === 'preview') d.mode = 'both'; draw(); refreshReplace();
+    d.dirty = d.text !== d.orig; d.rev = (d.rev || 0) + 1; if (d.lang === 'markdown' && modeOf(d) === 'preview') d.mode = 'both'; draw(); refreshReplace();
     toast(replace ? `Replaced the text of ${d.name}. Not saved yet: Revert undoes it.` : `Inserted into ${d.name}. Not saved yet.`, { ms: 4500 });
   }
   function diffText(before, after) {
@@ -475,7 +368,7 @@
             return toast('The source changed after this proposal was generated. Reload or reopen it, then ask the assistant again.', { err: true });
           }
           d.text = message.text;
-          d.dirty = d.text !== d.orig;
+          d.dirty = d.text !== d.orig; d.rev = (d.rev || 0) + 1;
           if (d.lang === 'markdown' && modeOf(d) === 'preview') d.mode = 'both';
           dlg.close('yes');
           draw(); refreshReplace();
@@ -485,27 +378,8 @@
     document.body.append(dlg); dlg.showModal();
   }
   const replaceable = (m) => { const d = m.source && docs.get(m.source.rel); return !!(d && d.editable && d.text === m.source.text); };
-  function refreshReplace() { replaceBtns.forEach(([b, m]) => { b.disabled = !replaceable(m); }); }
-  function drawThread() {
-    const box = host && $('.st-thread', host); if (!box) return;
-    clear(box); replaceBtns = [];
-    if (!chat.length) box.append(h('div', { class: 'muted st-hello' }, h('b', { text: 'Ask about what is open' }), 'Tidy notes, get an explanation, hints or a quiz. Answers can be inserted into the file or saved as a note.'));
-    chat.forEach((m) => {
-      if (m.role === 'user') return box.append(h('div', { class: 'msg me' }, h('div', { class: 'mtext', text: m.text }), m.ctx && m.ctx.length ? h('div', { class: 'mctx', text: 'with ' + m.ctx.join(', ') }) : null));
-      const d = cur(), can = !!(d && d.kind === 'text' && d.editable), sourceDoc = m.source && docs.get(m.source.rel);
-      const canReplace = replaceable(m), body = h('div', { class: 'md' }, markdown(m.text));
-      const rep = h('button', { class: 'ghost', text: 'Replace file', disabled: !canReplace, title: sourceDoc ? 'Review a diff and confirm before replacing ' + sourceDoc.name + '; the source must be unchanged since this answer' : 'Open the source file, unchanged since this answer, to replace it', onclick: () => replaceWithDiff(m) });
-      if (m.source) replaceBtns.push([rep, m]);
-      box.append(h('div', { class: 'msg ai' + (m.err ? ' err' : '') }, body, m.err ? null : h('div', { class: 'macts' },
-        h('button', { class: 'ghost', text: 'Copy', onclick: async () => { try { await navigator.clipboard.writeText(m.text); toast('Copied', { ms: 1500 }); } catch (e) { toast('Could not copy', { err: true }); } } }),
-        h('button', { class: 'ghost', text: 'Insert', disabled: !can, title: can ? 'Insert at the cursor of ' + d.name : 'Click into a text tile first', onclick: () => insert(m.text, false) }),
-        rep,
-        h('button', { class: 'ghost', text: 'Save as note', title: 'Create a new note with this answer', onclick: () => newFile({ text: m.text.endsWith('\n') ? m.text : m.text + '\n' }) }),
-        m.info ? h('span', { class: 'faint minfo', text: m.info }) : null)));
-    });
-    if (busy) box.append(h('div', { class: 'msg ai wait' }, h('span', { class: 'spin' }), ' Thinking…'));
-    box.scrollTop = box.scrollHeight;
-  }
+  function refreshReplace() { bump('thread'); }
+  function drawThread() { bump('thread'); }
   const send = async (text) => {
     text = (text || '').trim(); if (!text || busy) return;
     aiTarget = await api('/api/ai/target', { task: 'chat' });
@@ -579,7 +453,8 @@
   }
   function drawAi() {
     const el = host && $('.st-ai', host); if (!el) return;
-    host.classList.toggle('noai', !aiOpen); $('#aitoggle', host).setAttribute('aria-pressed', String(aiOpen));
+    host.classList.toggle('noai', !aiOpen); bump('tiles');
+    if (threadOff) { threadOff(); threadOff = null; }
     if (!aiOpen) return void clear(el);
     const box = h('textarea', { rows: 3, placeholder: 'Ask about the open files…  (Ctrl/Cmd Enter sends)', 'aria-label': 'Message to the assistant' });
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(box.value); } });
@@ -592,21 +467,40 @@
       h('div', { class: 'st-thread', 'aria-live': 'polite' }),
       h('div', { class: 'st-quick' }, quick.map(([l, t]) => h('button', { class: 'chip', text: l, title: t, onclick: () => send(t) }))),
       h('div', { class: 'st-ask' }, box, h('button', { class: 'primary', text: 'Send', onclick: () => send(box.value) })));
-    quickKey = null; ctxLine(); drawThread(); quickMenu();
+    threadOff = mountPreact($('.st-thread', el), App.ui.StudyThread, { box: $('.st-thread', el) });
+    quickKey = null; ctxLine(); quickMenu();
     if (!aiTarget) api('/api/ai/target', { task: 'chat' }).then((t) => { aiTarget = t; showTarget(); }).catch(() => {});
   }
+
+  App.Study = {
+    get: () => ({ secs, focus, split, mod, tree, fq, shut, chat, busy, aiOpen, noteQuery, noteCourse, noteSearch, noteSearchError, dragging: !!dragRel, SEC }),
+    docs, cur, used, modeOf, openRels, modules, moduleFiles, dirIn, show, closeTab, setFocus, arrangeMenu, startDrag, zone, revert, reload, save, compileLatex, grip, splitDown, newFile, body, afterDraw,
+    replaceable, insert, replaceWithDiff, draw, keep, setUrl,
+    pickTab(i, t) { const s = secs[i]; if (t !== s.tabs[s.on] || focus !== i) { s.on = s.tabs.indexOf(t); focus = i; keep(); setUrl(); draw(); } },
+    setMode(d, i, k) { d.mode = k; focus = i; draw(); },
+    toggleAi() { aiOpen = !aiOpen; ls('ai', aiOpen ? '1' : '0'); drawAi(); },
+    setMod(m) { mod = m; ls('mod', mod); fq = ''; drawSide(); quickMenu(); },
+    setFq(q) { fq = q; drawSide(); },
+    shutSet() { if (!shut) { try { shut = new Set(JSON.parse(ls('shut') || '[]')); } catch (e) { shut = new Set(); } } return shut; },
+    saveShut() { ls('shut', JSON.stringify([...shut])); drawSide(); },
+    setNoteQuery(v) { noteQuery = v; }, setNoteCourse(v) { noteCourse = v; },
+    async searchNotes() {
+      noteSearch = null; noteSearchError = '';
+      try { noteSearch = await api('/api/notes/search?q=' + encodeURIComponent(noteQuery) + '&module=' + encodeURIComponent(noteCourse)); } catch (error) { noteSearchError = error.message; }
+      drawSide();
+    },
+    clearChat() { chat = []; drawThread(); },
+  };
 
   App.pages.edit = { title: 'Study', async mount(el, arg) {
     host = h('div', { class: 'study' },
       h('aside', { class: 'st-side', 'aria-label': 'Module files' }),
-      h('section', { class: 'st-main' },
-        h('div', { class: 'st-bar' }, h('h1', { text: 'Study' }), h('span', { class: 'sp' }),
-          h('button', { class: 'chip', id: 'aitoggle', text: 'Assistant', title: 'Show or hide the assistant', 'aria-pressed': String(aiOpen), onclick: () => { aiOpen = !aiOpen; ls('ai', aiOpen ? '1' : '0'); drawAi(); } })),
-        h('div', { class: 'st-tiles', 'aria-label': 'Open files, in four sections' }), h('div', { class: 'edbar' })),
+      h('section', { class: 'st-main' }),
       h('aside', { class: 'st-ai', 'aria-label': 'Assistant' }));
     el.append(host);
     paneWidth('l', +ls(PANE.l.v) || PANE.l.def); paneWidth('r', +ls(PANE.r.v) || PANE.r.def);
     aiOpen = ls('ai') !== '0';
+    sideOff = mountPreact($('.st-side', host), App.ui.StudySide); mainOff = mountPreact($('.st-main', host), App.ui.StudyMain);
     try { tree = App.S.tree = await api('/api/tree'); } catch (e) { tree = App.S.tree; }
     const rel = arg ? decodeURIComponent(arg) : null;
     if (!openRels().length) {
@@ -626,7 +520,7 @@
     const onFocus = () => { if (document.visibilityState === 'visible') checkDisk(); }; document.addEventListener('visibilitychange', onFocus); addEventListener('focus', onFocus);
     const onSave = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && host && !e.target.closest('textarea')) { const d = cur(); if (d && d.editable) { e.preventDefault(); save(d); } } };
     addEventListener('keydown', onSave);
-    return () => { refs.forEach((r, i) => { const d = docs.get(shownRel(i)); if (d && r && r.ta) { d.pos = r.ta.selectionStart; d.scroll = r.ta.scrollTop; } }); host = null; refs = []; document.removeEventListener('visibilitychange', onFocus); removeEventListener('focus', onFocus); removeEventListener('keydown', onSave); };
+    return () => { [threadOff, mainOff, sideOff].forEach((f) => f && f()); threadOff = mainOff = sideOff = null; host = null; refs = []; document.removeEventListener('visibilitychange', onFocus); removeEventListener('focus', onFocus); removeEventListener('keydown', onSave); };
   } };
   App.pages.study = App.pages.edit;
   App.markdown = markdown;

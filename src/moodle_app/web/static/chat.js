@@ -121,7 +121,7 @@
           ? [h('p', { class: 'muted', text: 'Add files, then ask. Only those files and your messages reach the model.' }),
              st.suggest_claude && st.cli ? h('p', { class: 'muted' }, 'Use Claude Code? It can work inside your project folders. ', h('button', { class: 'ghost', text: 'Switch', onclick: () => { ls('engine', 'claude_code'); conv = null; drawSide(); drawMain(); } })) : null]
           : [h('p', { class: 'muted', text: 'Claude Code reads this folder to answer. Choose below what else it may do.' }),
-             !st.cli ? h('p', { class: 'ch-err', text: 'Claude Code was not found. Run `claude` once in Terminal, set a token in Settings, or use Model chat.' }) : null]));
+             !st.cli ? h('p', { class: 'ch-err', text: st.docker ? 'Claude Code is not in this image. Rebuild with INSTALL_CLAUDE=1, or use Model chat.' : 'Claude Code was not found. Run `claude` once in Terminal, set a token in Settings, or use Model chat.' }) : null]));
     } else conv.messages.forEach((m, i) => { const el = message(m, i === conv.messages.length - 1); $$('details', el).forEach((d, j) => { d.dataset.k = i + ':' + j; if (open.has(d.dataset.k)) d.open = true; }); th.append(el); });
     shownV = conv ? conv.v : -1;
     const t = $('.ch-bar h1', host); if (t) t.textContent = conv && conv.title ? conv.title : 'Chat';

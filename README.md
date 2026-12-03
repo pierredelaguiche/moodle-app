@@ -18,6 +18,19 @@ Extra arguments go to `serve`, e.g. `python3 start.py --port 9000 --open none`. 
 To install it yourself: `python3 -m pip install -e ".[pdf]"`, then `moodle-app serve`. Releases also ship a ready-to-run folder per system (no Python
 needed; see its `README.txt`) and, once published to PyPI, `pipx install "moodle-app[pdf]"`.
 
+### Optional parts
+Everything below is optional; the app says what is missing when you use a feature that needs it. `start.py` installs into `.venv`, so add extras with
+that Python: `.venv/bin/python -m pip install -e ".[audio]"` (Windows: `.venv\Scripts\python -m pip install -e ".[audio]"`).
+
+| Part | For | Install | Notes |
+|---|---|---|---|
+| `[pdf]` (pymupdf) | reading PDFs for notes, slide images | installed by `start.py` | without it, notes use text files only |
+| Claude Code | Chat with Claude Code; notes on your Claude plan | [Anthropic's installer](https://docs.anthropic.com/en/docs/claude-code), then run `claude` once to sign in | or use an API key / another model instead |
+| Model server | notes, chat, assistant on this computer | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp | address `http://localhost:<port>/v1` |
+| Voice server (Kokoro) | audio guides | `docker run -d -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu` | set *Settings › Voice › Voice server address* to `http://localhost:8880/v1`; about 1.5 GB of memory |
+| `[audio]` (Kokoro in the app) | audio guides, no server | the pip command above | Python **3.10 to 3.12** only; installs PyTorch (large; on Linux install the CPU build first: `pip install torch --index-url https://download.pytorch.org/whl/cpu`); downloads the voice model (about 330 MB, Hugging Face) on first use; Japanese and Chinese also need `pip install "misaki[ja]"` or `"misaki[zh]"` |
+| `ffmpeg` | MP3 audio from `[audio]` | `brew install ffmpeg`, `apt install ffmpeg`, `winget install ffmpeg` | without it, audio is saved as WAV |
+
 ### Docker
 Needs Docker Compose 2.24 or newer.
 
@@ -32,12 +45,16 @@ Needs Docker Compose 2.24 or newer.
 - The study folder stays a Mac/host path in settings. Inside Docker it is found under the `STUDY_DIR` mount, so native and Docker share it.
   If it is outside `STUDY_DIR`, *Settings › Connections* offers *Let Docker see your home folder*: a command that writes `compose.override.yaml`
   (mounts `$HOME` at `/host`, git-ignored). Opt-in: the container can then reach your whole home folder.
-- **Claude Code** has no browser to sign in inside the container: run `claude setup-token` on your computer and put the token in `.env`
-  (`CLAUDE_CODE_OAUTH_TOKEN`) or paste it in *Settings › Connections › AI model › Claude token…*; *Test Claude Code* shows the real error if it fails.
-  `ANTHROPIC_API_KEY` works too. `INSTALL_CLAUDE=0` builds without Claude Code.
+- **Claude Code is not in the image** (it adds about 380 MB). If you use Claude Code, the native install is the better fit: it uses the `claude`
+  you already have, signed in. Without it, Docker works with an API key (`ANTHROPIC_API_KEY` in `.env`), a model server, and *Model chat*.
+  To add it anyway: `INSTALL_CLAUDE=1` in `.env`, then `docker compose up -d --build` (a rebuild; the app restarts). It has no browser to sign in:
+  run `claude setup-token` on your computer and put the token in `.env` (`CLAUDE_CODE_OAUTH_TOKEN`) or paste it in *Settings › Connections ›
+  AI model › Claude token…*; *Test Claude Code* shows the real error if it fails.
 - A model server on your computer (Ollama, LM Studio, llama.cpp) is `http://host.docker.internal:<port>/v1`; tick *On this computer* for it.
 - **Voice** for audio guides: `docker compose --profile voice up -d` starts Kokoro, which only the app can reach (`COMPOSE_PROFILES=voice` in `.env` keeps it on).
-  Without Docker: `pip install ".[audio]"` runs Kokoro inside the app. Kokoro needs about 1.5 GB: on Colima, start the VM with `--memory 4`.
+  It can be started while the app runs, with no rebuild or restart: the app looks for it each time (*Test voice*), once it has loaded (under a minute;
+  the first start also downloads the image). `docker compose stop kokoro` stops it. Kokoro needs about 1.5 GB of memory: on Colima, start the VM
+  with `--memory 4`.
 - Run either Docker or the native app on one data folder, not both: the second one refuses to start and says where the other runs.
 - Not available in the container: *Open in Finder/Explorer* and the system Trash (deleted files go to `data/trash`).
 
@@ -82,6 +99,8 @@ by the API or written to `config.json`. What leaves your computer and when: [doc
 Browser tests (`tests/e2e`) need Playwright (`pip install playwright && playwright install chromium`) and are skipped without it. CI runs unit tests on
 Linux, macOS and Windows, the browser tests on Linux, and builds the Docker image. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md),
 [docs/ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md). Maths uses [KaTeX](https://katex.org) (MIT), bundled in `web/static/katex`.
+The front end is plain JS with [Preact](https://preactjs.com) (MIT) and [htm](https://github.com/developit/htm) (Apache-2.0) for some pages, vendored in
+`web/static/vendor`; there is still no build step.
 
 ## Licence
 MIT, see [LICENSE](LICENSE).

@@ -103,6 +103,24 @@ def drag_to_zone(page, src, zone):
     page.wait_for_timeout(250)
 
 
+def test_a_tab_change_in_one_section_keeps_the_editor_of_another(ui):
+    (ui.folder / "Notes" / "a.md").write_text("# a\n\ntext\n")
+    goto(ui, "study")
+    page = ui.page
+    page.wait_for_selector(".st-file")
+    page.locator(".st-file", has_text="todo.txt").click()
+    page.locator(".st-file", has_text="week1.md").click()
+    page.locator(".st-file", has_text="a.md").click(modifiers=["Alt"])
+    page.wait_for_selector(".tile[data-i='1'] .sec-tab.on >> text=a.md")
+    page.locator(".tile[data-i='1'] .seg button:visible").click()
+    page.locator(".tile[data-i='1'] textarea").type(" more")
+    page.evaluate("window.keepTa = document.querySelector(\".tile[data-i='1'] textarea\")")
+    page.locator(".tile[data-i='0'] .sec-tab", has_text="todo.txt").click()
+    page.wait_for_selector(".tile[data-i='0'] .sec-tab.on >> text=todo.txt")
+    assert page.evaluate("window.keepTa.isConnected && window.keepTa.value.includes(' more')")
+    clean(ui)
+
+
 def test_four_sections_are_arranged_by_dragging_files_and_tabs(ui):
     for n in ("a.md", "b.md", "c.md"):
         (ui.folder / "Notes" / n).write_text(f"# {n}\n")

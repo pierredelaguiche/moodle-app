@@ -34,7 +34,9 @@ saving. Folders sort naturally (`Week 2` before `Week 10`).
 selects all, Esc clears; long-press on touch screens. The bottom bar and the right-click menu offer the same actions; undoable ones offer *Undo*.
 
 **Background work.** Checking Moodle, downloads and AI jobs run in the background. The line above *Check Moodle* shows what runs; click it to open
-*Activity*, which lists every process with its live log (newest first, with *Cancel*) above the changes recent checks found. Jobs run one at a time: an
+*Activity*, which lists every process with its live log (newest first, with *Cancel*) above the changes recent checks found. A download or notes
+process is numbered and counts its files (*#3 · 5 downloads · 2 saved · 1 in progress · 2 waiting*); open it to see each file's state. On the Files
+page an arrow moves only while its own file downloads, and is dotted while the file waits. Jobs run one at a time: an
 action you start goes first, and a Moodle check already running pauses for it and starts again afterwards. Downloads fetch several files at once
 (*Settings › Sync*); cancelling or quitting stops at the next safe point: saved files stay, partial ones are removed.
 
@@ -100,7 +102,9 @@ Ask. PDFs are turned into text once per version, only when needed, and kept in `
 - **Create › Audio guide**: two visible steps. First a spoken script of a note or guide (task `audio_script`; maths read in words; in the language of
   *Settings › Voice*), saved as `<module>/Notes/Audio/<name> - script.md` (edit it before it is spoken). Then speech, saved as `.mp3` or `.wav` beside it.
   Long scripts are cut into pieces and cached, so a cancelled run resumes. The time shown beforehand is measured per engine (*Test voice* updates it).
-  Voice: Kokoro (container, or in-process with `pip install ".[audio]"`); voice, speed, language and length are in *Settings › Voice*.
+  Voice: Kokoro, as a server (Docker: `docker compose --profile voice up -d`, also while the app runs) or inside the app (the `[audio]` extra:
+  Python 3.10 to 3.12, `ffmpeg` for MP3); install details are in the README (*Optional parts*). Voice, speed, language and length are in
+  *Settings › Voice*.
 - **Chat with the course**: the Study assistant on the AI page. **Library** lists what was generated, plays audio and removes calendar deadlines.
   **Prompts** has selectable per-task generation templates that can be edited (kept in `<data dir>/prompts/`; *Reset* restores the built-in). The Study
   assistant also offers *Tidy*, *Explain*, *Quiz me* and *Hints* prompt presets.
