@@ -28,10 +28,13 @@ def ensure_installed():
         venv.EnvBuilder(with_pip=True).create(VENV)
     if STAMP.exists() and STAMP.read_text() == wanted_stamp():
         return
+    print("→ Updating pip")
+    if subprocess.run([str(PY), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--upgrade", "pip"]).returncode:
+        print("→ Could not update pip; trying with the one this Python has")
     print("→ Installing studyhall")
-    r = subprocess.run([str(PY), "-m", "pip", "install", "-e", f"{ROOT}[pdf]"])
+    r = subprocess.run([str(PY), "-m", "pip", "install", "--disable-pip-version-check", "-e", f"{ROOT}[pdf]"])
     if r.returncode:
-        print("→ Retrying without PDF support (pymupdf could not be installed)")
+        print("→ Retrying without PDF support")
         r = subprocess.run([str(PY), "-m", "pip", "install", "-e", str(ROOT)])
         if r.returncode:
             fail("installation failed.")

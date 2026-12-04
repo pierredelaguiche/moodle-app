@@ -3,6 +3,10 @@
 ## 2.0.0 beta 1
 The first version meant for sharing: everything below and in 1.1.0 beta 1 works end to end, with rough edges.
 
+### Install
+- `start.py` updates pip inside `.venv` before installing. The Python that comes with macOS (3.9, pip 21.2) could not install the
+  app at all ("setup.py or setup.cfg not found"); it now works.
+
 ### New name: Studyhall
 - `moodle-app` is now **Studyhall**: package `studyhall`, command `studyhall` (`moodle-app` stays as an alias), Docker image and compose project
   `studyhall`, environment `STUDYHALL_*` (`MOODLE_APP_*` is still read). New installs keep data in a `studyhall` folder and `studyhall.db`; an
