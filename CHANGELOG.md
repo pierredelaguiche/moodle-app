@@ -1,11 +1,35 @@
 # Changelog
 
 ## Unreleased
+### App
+- **Setup wizard.** A first launch (or any launch while setup is incomplete, as reported by `/api/setup`, not a per-browser flag) opens
+  *Welcome* (`#/welcome`): University → Sign in → Study folder → Ready. Help's quick start is now a checklist that links to it; *Settings ›
+  Guided setup…* opens it too.
+- **Sign in with your password manager.** The Mac app's sign-in window cannot run browser extensions. The wizard offers *Use my browser instead*
+  (Moodle opens in your default browser, where your password manager works; you paste the `moodlemobile://` address back) and a hint for app
+  autofill (1Password: ⌘\). Needs the new Mac app build.
+- **Local AI** in *Settings › Add-ons* is one card with a row each for Ollama, LM Studio and llama.cpp (`llama-server`, port 8080): running or
+  not, *Use* a model, or a link to get it.
+- **Stopping closes the tab.** *Stop Studyhall*, or the app going away, closes the browser tab when the browser allows it, and otherwise shows
+  *Studyhall has stopped*.
+- **Zip files.** A downloaded `.zip` whose folder of the same name exists (beside it, or up to four levels down in the course folder) shows as
+  *Extracted* and counts as downloaded. *Extract here* (a job) unpacks a zip next to itself, refusing paths that leave the folder and archives over
+  20,000 files or 4 GB, into a new folder (*name 2* if taken). New settings: `files.zip_extracted` (on) and `files.zip_search_depth` (4).
+- The wizard's folder step suggests `~/Documents/Studyhall` and creates the folder if it is missing (`/api/setup/places` takes `create`;
+  `/api/setup` returns `root_suggest`). The Claude Code add-on says it needs a paid Claude plan or an API key.
+- **Changing the study folder needs no restart.**
+- **Nothing left running.** Quitting the Mac app, or *Stop Studyhall*, ends the server, the Kokoro voice server and the window together; no crash
+  report on quit. *Skip for now* in the wizard is remembered per data folder. Needs the new Mac app build.
+- *Extract here* is offered for `.zip` files only.
+- Rebuild Docker to get these (`docker compose up -d --build`).
+
 ### Docs
 - Install steps for the unsigned Mac app cover macOS 15 and later (*System Settings › Privacy & Security › Open Anyway*; right-click ›
   *Open* no longer works there), and say how to see whether a Mac has Apple silicon. Also in the ready-to-run folder's `README.txt`.
 - GUIDE: *If you get stuck*: which Mac you have, opening an unsigned app (macOS 15+: Privacy & Security › Open Anyway), a university not in
   the list, the study folder, browser sign-in, whether Moodle is changed, what AI costs, where files and settings live, updating and removing.
+- GUIDE: *Getting started* follows the setup wizard, with light and dark screenshots; Local AI, zip files and stopping are described.
+- GUIDE cut to a third of its length: short task steps first, power-user detail (models, config keys, optional parts, commands) in *Reference*.
 
 ## 2.0.0 beta 2
 ### Desktop app

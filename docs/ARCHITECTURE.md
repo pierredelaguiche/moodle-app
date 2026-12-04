@@ -453,11 +453,14 @@ last stderr lines. The main window's navigation and new-window hooks allow only 
 hook stops at `moodlemobile://…`, POSTs it to `/api/setup/token` with the token and Host header like the page would (the passport from
 `/api/setup/begin` is already pending), closes, and reloads the main window. On exit the shell sends SIGTERM to the server's process group, then
 SIGKILL after 8 s; a server it did not start (`owned` false) is left running. The shell also sets `STUDYHALL_STOP_ON_EOF=1` and keeps the
-server's stdin open: if the shell dies without quitting, stdin closes and `serve` shuts down cleanly. `tauri-plugin-single-instance` focuses the open window on a second
+server's stdin open: if the shell dies without quitting, stdin closes and `serve` shuts down cleanly (the watcher uses `os.read`, not a buffered
+read). The shell quits when its server ends; *Stop Studyhall* in the shell navigates to `studyhall://quit`, which quits it even when it is attached to
+a server it did not start. `serve` installs its SIGTERM handler before printing the ready line. `tauri-plugin-single-instance` focuses the open window on a second
 launch. The mock Moodle (`tests/mock_moodle.py`) serves `launch.php` and a login link that redirects to a valid `moodlemobile://token=…`, so the
 flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app; `release.yml` runs it on macOS for the `.dmg`.
-The shell sets `STUDYHALL_DESKTOP=1` on the server, which `/api/setup` reports as `desktop`: the quick start then hides the paste steps (they stay
-under a disclosure). A refused token (`MoodleError.code` `invalidtoken` or `accessexception`) sets `App.signed_out`, shown in badges and
+The shell sets `STUDYHALL_DESKTOP=1` on the server, which `/api/setup` reports as `desktop`: the wizard then hides the paste steps (they stay
+under a disclosure). A `launch.php` address with the fragment `#in-browser` (*Use my browser instead*) is not treated as sign-in, so it opens in
+the system browser, where password-manager extensions work; the user pastes the `moodlemobile://` address back as in a browser. A refused token (`MoodleError.code` `invalidtoken` or `accessexception`) sets `App.signed_out`, shown in badges and
 connections until the next good check or a new token; `signIn()` in core.js runs begin + `window.open` from the sidebar, Settings and Help.
 
 ## Add-ons (`services/addons.py`)
@@ -468,9 +471,25 @@ scripts are fetched with urllib (any URL, `file://` in tests) and run with `sh` 
 - Kokoro: uv (on PATH, else installed by `addons.uv_installer` into `addons/bin`), `uv venv --python 3.12 addons/kokoro`, `uv pip install`
   `addons.kokoro_packages`; Python goes to `addons/python`, the model to `addons/hf` (`HF_HOME`), so *Remove* deletes four folders. The install
   ends by starting the server once and making one sentence (downloads the model), then writes `.studyhall-ready`.
-- The voice server is `tts/kokoro_server.py`, run with the add-on's Python on `127.0.0.1:<free port>` in its own process group: `GET
+- The voice server is `tts/kokoro_server.py`, run with the add-on's Python in its own process group; it binds `127.0.0.1` port 0 and reports
+  the port on its `KOKORO_READY <port>` line: `GET
   /v1/audio/voices`, `POST /v1/audio/speech` (WAV, or MP3 through `lameenc`), the same API as the Kokoro container, so `tts.ContainerEngine`
   talks to it. `Addons.voice_cfg` fills in its address when no voice server is configured (provider auto or container, no `TTS_BASE_URL`) and
-  `addons.voice_autostart` is on, starting it on first use; `App.stop` and `atexit` stop it. Connections shows it as ready without starting it.
-- Local models: `llm.providers.local_servers` asks each `addons.local_servers` address for `/models`; the app bundles or commands in `APPS` say
-  whether one is installed but not running.
+  `addons.voice_autostart` is on, starting it on first use; `App.stop` and `atexit` stop it, and it runs with `--stop-on-eof` on a piped stdin so it
+  also ends if the app dies. Connections shows it as ready without starting it.
+- Local models: `llm.providers.local_servers` asks each `addons.local_servers` address (Ollama 11434, LM Studio 1234, llama.cpp 8080) for
+  `/models`; the app bundles or commands in `APPS` say whether one is installed but not running. The Add-ons page shows them as one *Local AI* card.
+
+## Setup wizard (`web/static/onboarding.js`)
+`#/welcome` has four steps (University, Sign in, Study folder, Ready) over the existing `/api/setup` routes. On a bare launch the app opens it
+whenever `/api/setup` says `complete` is false; this is server state, so a new data folder always gets the wizard (the old `guide.seen`
+localStorage flag was per browser). *Skip for now* stores the data folder in localStorage `setup.skip`, so a skipped wizard stays closed
+for that folder only. `signIn()` sends an unfinished setup to the right step. When the server stops (*Stop Studyhall* or lost
+contact), the page calls `window.close()` and, where the browser refuses (tabs it did not open by script), replaces itself with a *stopped* page.
+
+## Zip archives (`services/archives.py`)
+`extracted(root, records, course_folders)` marks a Moodle `.zip` as extracted when a folder with its name sits beside the downloaded file or within
+four levels of the course folder; the tree shows it as *Extracted* and counts it as downloaded. `extract(root, rel)` (job `extract`, `POST
+/api/files/extract`) only reads a `.zip` inside the study folder, skips `__MACOSX` and `.DS_Store`, refuses absolute or `..` paths and archives
+over `MAX_FILES` (20,000) or `MAX_BYTES` (4 GB), writes into a temporary folder and renames it into place (`name 2`, … on a collision).
+`files.zip_extracted` (default on) turns the *Extracted* status off; `files.zip_search_depth` (0–10, default 4) sets how deep it looks.

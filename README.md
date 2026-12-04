@@ -49,7 +49,7 @@ Claude Code (for AI notes) and the Kokoro voice (for audio guides) install from 
 - `git clone https://github.com/pierredelaguiche/studyhall`, then `python3 start.py` (`py start.py` on Windows). The first run creates `.venv` and
   installs the app; it reinstalls when `pyproject.toml` changes. Extra arguments go to `serve`: `python3 start.py --port 9000 --open none`.
 - Or install it yourself: `python3 -m pip install -e ".[pdf]"`, then `studyhall serve`. Once on PyPI: `pipx install "studyhall[pdf]"`.
-- Optional parts for source installs (`[audio]`, a voice server, a model server, ffmpeg): [GUIDE › Optional parts](docs/GUIDE.md#optional-parts).
+- Optional parts for source installs (`[audio]`, a voice server, a model server, ffmpeg): [GUIDE › Optional parts](docs/GUIDE.md#optional-parts-code-version).
 - The Mac app is `desktop/`, a Tauri window around the same server: `desktop/build.sh` builds it (needs Python 3.9+, Node, and Rust from
   [rustup](https://rustup.rs)) into `desktop/src-tauri/target/release/bundle/macos/Studyhall.app`. All versions use the same data folder.
 
@@ -81,10 +81,10 @@ Needs Docker Compose 2.24 or newer.
 - Not available in the container: *Open in Finder/Explorer* and the system Trash (deleted files go to `data/trash`).
 
 ### First run
-`serve` (or the Mac app) opens the app; the first time it opens **Help**, whose quick start has three steps: (1) your university (from the list, any Moodle
-page, or even the student portal: the app finds the real address) and study folder (one folder per module), (2) *Sign in to Moodle*: the Mac app
-catches the token itself; in a browser, paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) press
-*Check Moodle* and tick files to fetch. Connecting a model is optional. The terminal equivalents are `studyhall init`, `token` and `courses`.
+`serve` (or the Mac app) opens the setup wizard until setup is complete: (1) your university (from the list, any Moodle page, or even the
+student portal: the app finds the real address), (2) *Sign in to Moodle*: the Mac app catches the token itself; in a browser, or with *Use my
+browser instead* for a password manager, paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) your study
+folder (one folder per module), (4) done: press *Check Moodle* and tick files to fetch. Connecting a model is optional. The terminal equivalents are `studyhall init`, `token` and `courses`.
 Data lives in `~/Library/Application Support/studyhall` (macOS), `~/.local/share/studyhall` (Linux) or `%APPDATA%\studyhall` (Windows);
 override with `STUDYHALL_HOME` or `--home`. Keep it out of git and treat it like a password store.
 
