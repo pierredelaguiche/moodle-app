@@ -22,8 +22,7 @@ echo "uv $@"
 if [ "$1" = venv ]; then
   for last; do :; done
   mkdir -p "$last/bin"
-  printf '#!/bin/sh\nPYTHONPATH="%s" exec "%s" "$@"\n' "$FAKE_KOKORO" "$REAL_PY" > "$last/bin/python"
-  chmod +x "$last/bin/python"
+  ln -sf "$REAL_PY" "$last/bin/python"
 fi
 UVEOF
 chmod +x "$UV_INSTALL_DIR/uv"
@@ -42,8 +41,8 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "claude.sh").write_text(CLAUDE)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    monkeypatch.setenv("FAKE_KOKORO", str(FAKE_KOKORO))
     monkeypatch.setenv("REAL_PY", sys.executable)
+    monkeypatch.setenv("PYTHONPATH", str(FAKE_KOKORO))
     monkeypatch.delenv("TTS_BASE_URL", raising=False)
     s = SimpleNamespace(home=tmp_path / "data", addons={"uv_installer": (tmp_path / "uv.sh").as_uri(), "claude_installer": (tmp_path / "claude.sh").as_uri(),
                                                          "local_servers": []})

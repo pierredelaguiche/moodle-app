@@ -700,7 +700,7 @@ def test_add_ons_install_and_remove_the_kokoro_voice(ui, tmp_path, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "unit"))
     from test_addons import FAKE_KOKORO, UV
     (tmp_path / "uv.sh").write_text(UV)
-    monkeypatch.setenv("FAKE_KOKORO", str(FAKE_KOKORO))
+    monkeypatch.setenv("PYTHONPATH", str(FAKE_KOKORO))
     monkeypatch.setenv("REAL_PY", sys.executable)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     ui.app.x.settings.addons = {"uv_installer": (tmp_path / "uv.sh").as_uri(), "local_servers": [["Ollama", "http://127.0.0.1:9/v1"]]}

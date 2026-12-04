@@ -173,7 +173,7 @@ class Addons:
             shutil.rmtree(p, ignore_errors=True)
         return {"removed": "kokoro"}
 
-    def start_voice(self, wait=30):
+    def start_voice(self, wait=60):
         with self.lock:
             if self.proc is not None and self.proc.poll() is None:
                 return self.url
