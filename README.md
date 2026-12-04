@@ -26,7 +26,7 @@ Step-by-step pictures: [Getting started](docs/GUIDE.md#getting-started).
 
 ### Mac app
 1. Download `studyhall-desktop-macos-arm64.dmg` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest).
-2. Open it and drag **Studyhall** to **Applications**.
+2. Open it and drag **Studyhall** to **Applications** (newer macOS may offer *Install this app?* instead: press **Install**).
 3. Open Studyhall. It is not signed yet, so the first time macOS refuses to open it. On macOS 15 or later: open *System Settings › Privacy &
    Security*, scroll down and press **Open Anyway**. On macOS 14 or earlier: right-click Studyhall in Applications, choose **Open**, then **Open** again.
 4. Pick your university, press **Sign in to Moodle** and log in as usual, then choose your study folder.
@@ -51,7 +51,7 @@ Claude Code (for AI notes) and the Kokoro voice (for audio guides) install from 
 - Or install it yourself: `python3 -m pip install -e ".[pdf]"`, then `studyhall serve`. Once on PyPI: `pipx install "studyhall[pdf]"`.
 - Optional parts for source installs (`[audio]`, a voice server, a model server, ffmpeg): [GUIDE › Optional parts](docs/GUIDE.md#optional-parts-code-version).
 - The Mac app is `desktop/`, a Tauri window around the same server: `desktop/build.sh` builds it (needs Python 3.9+, Node, and Rust from
-  [rustup](https://rustup.rs)) into `desktop/src-tauri/target/release/bundle/macos/Studyhall.app`. All versions use the same data folder.
+  [rustup](https://rustup.rs)) into `desktop/src-tauri/target/release/bundle/macos/Studyhall.app`; `--bundles app,dmg` also makes the `.dmg` in `bundle/dmg/`. All versions use the same data folder.
 
 ### Docker (advanced)
 Needs Docker Compose 2.24 or newer.

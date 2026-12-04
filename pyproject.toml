@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,9 +7,9 @@ name = "studyhall"
 version = "2.0.0b2"
 description = "Studyhall: a local Moodle companion for files, deadlines, announcements and on-request study notes."
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
 keywords = ["moodle", "study", "notes", "deadlines"]
-classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License", "Topic :: Education", "Development Status :: 4 - Beta"]
+classifiers = ["Programming Language :: Python :: 3", "Topic :: Education", "Development Status :: 4 - Beta"]
 requires-python = ">=3.9"
 dependencies = ["tzdata; platform_system == 'Windows'"]
 

@@ -21,6 +21,7 @@
 - **Nothing left running.** Quitting the Mac app, or *Stop Studyhall*, ends the server, the Kokoro voice server and the window together; no crash
   report on quit. *Skip for now* in the wizard is remembered per data folder. Needs the new Mac app build.
 - *Extract here* is offered for `.zip` files only.
+- **Mac installer window.** The `.dmg` opens with a background that says to drag Studyhall into Applications, and how to open it the first time.
 - Rebuild Docker to get these (`docker compose up -d --build`).
 
 ### Docs

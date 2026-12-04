@@ -1,6 +1,7 @@
 {
   "name": "studyhall-desktop",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "tauri": "tauri"
   },

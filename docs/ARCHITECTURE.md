@@ -457,7 +457,9 @@ server's stdin open: if the shell dies without quitting, stdin closes and `serve
 read). The shell quits when its server ends; *Stop Studyhall* in the shell navigates to `studyhall://quit`, which quits it even when it is attached to
 a server it did not start. `serve` installs its SIGTERM handler before printing the ready line. `tauri-plugin-single-instance` focuses the open window on a second
 launch. The mock Moodle (`tests/mock_moodle.py`) serves `launch.php` and a login link that redirects to a valid `moodlemobile://token=…`, so the
-flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app; `release.yml` runs it on macOS for the `.dmg`.
+flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app; `release.yml` runs it on macOS for the `.dmg`. With `dmg` in `--bundles` the script
+builds only the app with Tauri and makes the `.dmg` with `dmgbuild` (`desktop/dmg/settings.py`, background `desktop/dmg/background.tiff`, 1x
+and 2x): it writes Finder's window settings directly, where Tauri's AppleScript step lost the background on current macOS.
 The shell sets `STUDYHALL_DESKTOP=1` on the server, which `/api/setup` reports as `desktop`: the wizard then hides the paste steps (they stay
 under a disclosure). A `launch.php` address with the fragment `#in-browser` (*Use my browser instead*) is not treated as sign-in, so it opens in
 the system browser, where password-manager extensions work; the user pastes the `moodlemobile://` address back as in a browser. A refused token (`MoodleError.code` `invalidtoken` or `accessexception`) sets `App.signed_out`, shown in badges and

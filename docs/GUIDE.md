@@ -65,7 +65,7 @@ sign-in stay. **Remove:** remove add-ons in *Settings › Add-ons*, then delete 
 - **Safe by default.** A file you already have is not downloaded again. Files you move are followed. A changed file keeps its old version in
   `_old_versions/`. Changing a setting never moves existing files.
 - **Zip files.** A zip whose folder already exists counts as downloaded. Right-click a zip › *Extract here* to unpack it beside the zip.
-- **Organize** (top of Files) tidies folders you already have. Select modules, press *Plan*, check the arrows, untick what should stay, press
+- **Organize** (top of Files) tidies folders you already have. Press *Plan all modules* (or select some and *Plan selected*), check the arrows, untick what should stay, press
   *Apply*. *Undo last organize* reverses all of it.
 - **Week numbers.** "Week 3" in a file name beats the Moodle section it was put in. `studyhall audit` lists files in the wrong week folder.
 - Right-click anything for more. `p` previews a file. Delete sends one file to the trash.
