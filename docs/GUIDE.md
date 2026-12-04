@@ -32,6 +32,43 @@ guides), and finds Ollama or LM Studio if you have them. Each shows its size and
 
 If Moodle later signs you out (a password change, an expired sign-in), the sidebar says *Moodle signed you out*: press *Sign in again*.
 
+## If you get stuck
+**Which Mac do I have?** Apple menu › *About This Mac*. If *Chip* says Apple M1, M2, M3 or newer, use the Mac app. If it says *Processor* and
+Intel, use the version from the code (see the README).
+
+**macOS will not open the app.** It is not signed by Apple yet, so macOS blocks it the first time. Try to open it once, then go to *System
+Settings › Privacy & Security*, scroll down and press *Open Anyway* next to Studyhall. On older macOS (14 and earlier), right-click the app,
+choose *Open*, then *Open* again. You only do this once.
+
+**My university is not in the list.** Open your Moodle in your browser, copy the address from the address bar (any page works), and paste it
+instead. The app finds the right address and tells you if it is not Moodle.
+
+**The study folder is "not found".** The folder must already exist. Make one first (for example *University* in *Documents*), then choose it with
+*Browse…*. Put your existing module folders inside it if you have them: files you already have are recognised and not downloaded again.
+
+**Signing in, in a browser (Windows, Linux, the code version).** After you log in, Moodle tries to open an address starting `moodlemobile://`.
+Your browser cannot open it; that is expected. Copy that address and paste it in the app. If you cannot find it, use *I cannot find that
+address* in the app for the step-by-step way. The Mac app does this for you.
+
+**Does it change anything on Moodle?** No. It only reads, like the Moodle phone app. It never submits, posts or marks anything.
+
+**Does AI cost money?** The app itself is free. AI notes need either a Claude plan (Pro or higher) with Claude Code signed in, or an Anthropic
+API key, which is billed per use; or a free model on your computer (Ollama, LM Studio), which is slower and needs a recent computer. Check your
+university's rules before sending course material to an online model. The Kokoro voice is free and runs on your computer.
+
+**Where are my files and settings?** Your downloaded files are in your study folder. The app's database and settings are in
+`~/Library/Application Support/studyhall` (Mac), `%APPDATA%\studyhall` (Windows) or `~/.local/share/studyhall` (Linux). *Settings › App* shows
+the exact place. Deleting the app never deletes either.
+
+**How do I update?** Download the new version from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest) and replace
+the old app (on a Mac, drag it to Applications and choose *Replace*). Your files, settings and sign-in stay.
+
+**How do I remove it?** Remove add-ons first in *Settings › Add-ons* if you installed any, then delete the app. To remove your data as well, delete
+the data folder named above. Your study folder is yours and is never touched.
+
+**Still stuck?** In the app, *Help › If something goes wrong*. Or [report the problem](https://github.com/pierredelaguiche/studyhall/issues) with
+what you pressed and what the app said.
+
 ## Desktop app (macOS)
 `Studyhall.app` (the `.dmg` on the releases page, or built from `desktop/`) is the same app in its own window. Quitting the window stops it; opening
 it again while it runs brings the window back. *Sign in to Moodle* opens a sign-in window: log in as usual and the app connects by itself, with
