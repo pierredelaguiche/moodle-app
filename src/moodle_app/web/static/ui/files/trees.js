@@ -85,3 +85,23 @@ export const RightTree = memo(function RightTree({ top, open, q, hl, lock, dest,
     ${top ? html`<${RightDir} n=${top} p=${p} isRoot=${top.rel === ''} open=${open} hl=${hl} sig=${dirSig(top, open, hl)} />` : null}
   </ul>`;
 });
+
+const levelOf = (li) => { let n = 0; for (let p = li.parentElement.closest('li.dir'); p; p = p.parentElement.closest('li.dir')) if (!p.classList.contains('root')) n++; return n; };
+const dirsIn = (body) => $$('li.dir:not(.root)', body).filter((li) => li.dataset.open !== undefined).map((li) => ({ id: li.dataset.open, lv: levelOf(li), on: li.classList.contains('open') }));
+
+export function stepLevels(body, dir) {
+  const ds = body ? dirsIn(body) : [];
+  if (dir > 0) { const shut = ds.filter((d) => !d.on); if (!shut.length) return null; const at = Math.min(...shut.map((d) => d.lv)); return { open: ds.filter((d) => d.lv <= at).map((d) => d.id), shut: [] }; }
+  const open = ds.filter((d) => d.on); if (!open.length) return null; const at = Math.max(...open.map((d) => d.lv));
+  return { open: [], shut: ds.filter((d) => d.lv >= at).map((d) => d.id) };
+}
+
+export function fitLevels(body) {
+  if (!body) return null;
+  const ds = dirsIn(body), row = [...body.querySelectorAll('.frow')].find((r) => r.offsetHeight), h = row ? row.offsetHeight : 30, room = body.clientHeight - 12;
+  const lv = $$('li.dir, li.file', body).map((li) => (li.classList.contains('root') ? -1 : levelOf(li)));
+  const deepest = ds.reduce((m, d) => Math.max(m, d.lv + 1), 0);
+  let best = 0;
+  for (let d = 1; d <= deepest; d++) { if (lv.filter((l) => l <= d).length * h <= room) best = d; else break; }
+  return { open: ds.filter((d) => d.lv < best).map((d) => d.id), shut: ds.filter((d) => d.lv >= best).map((d) => d.id) };
+}

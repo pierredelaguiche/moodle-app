@@ -38,7 +38,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
     LLM_ALLOW = {"/api/ai/check": {"ai", "settings"}, "/api/ai/plan": {"ai", "study"}, "/api/ai/notes": {"ai", "study"},
-                 "/api/ai/ask": {"ai"}, "/api/ai/chat": {"ai", "study"},
+                 "/api/ai/ask": {"ai"}, "/api/organize/suggest": {"files"}, "/api/ai/chat": {"ai", "study"},
 
                  "/api/ai/audio/script": {"ai", "study"}, "/api/ai/audio/speak": {"ai", "study"}, "/api/ai/tts/check": {"ai", "settings"},
 
@@ -254,14 +254,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/organization/reset":
                 a.reset_course_organization(body["course_id"])
                 return self._send(200, {"ok": True})
-            elif path == "/api/organization/preview":
-                return self._send(200, a.organization_preview(body["course_id"]))
-            elif path == "/api/organization/apply":
-                return self._send(200, a.apply_organization(body["course_id"], body.get("moves"), body.get("folders")))
-            elif path == "/api/organization/preview-all":
-                return self._send(200, a.organization_preview_all())
-            elif path == "/api/organization/apply-all":
-                return self._send(200, a.apply_organization_all(body.get("plans")))
+            elif path == "/api/organize/plan":
+                return self._send(200, a.organize_plan(body.get("paths") or [], body.get("options")))
+            elif path == "/api/organize/apply":
+                return self._send(200, a.organize_apply(body))
+            elif path == "/api/organize/suggest":
+                return self._send(200, a.organize_suggest(body["course_id"], body.get("paths") or [], body.get("options"), body.get("scope")))
             elif path == "/api/ai/generated":
                 return self._send(200, a.ai.generated())
             elif path == "/api/ai/deadline/remove":

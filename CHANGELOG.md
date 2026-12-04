@@ -1,7 +1,21 @@
 # Changelog
 
 ## 1.1.0 beta 1
+### Organize
+- **Files › Organize**, a second mode of the Files page. Your folders slide to the left and a planner takes the right: pick folders, make a plan,
+  review it as the module's tree after the plan, with arrows from where each file is now, apply it, undo it in one step. It plans every file in the module folder, including files you added yourself (by week or keyword in the
+  name or folder), renames folders and files to the name styles, flags conflicts and unplaced files, and removes folders the plan empties. An optional
+  *Ask* step sends only the unplaced file names to your *Quick questions* model, after the usual confirm. New settings: `files.organize_own` and
+  `files.organize_remove_empty` (both on).
+- Organize uses the same layout as Download: the plan pane has the same header, the page header holds *Layout*, *Names* and *Apply*, and the
+  splitter works in both modes with one saved width. Plan the folders or files you select (several modules at once), the focused folder, or every
+  module; *Apply* and *Undo* cover them all. Change the plan like a download destination: right-click a file (*Change destination…*, *Type a
+  path…*, *Keep where it is*, *Back to the plan*) or drag it onto a folder of the plan; files the plan left alone can be moved too. The Files page now always fills the window height. Rebuild Docker (`docker compose up -d --build`).
+- *Settings › Organization* now only decides where downloads go. Its course preview is replaced by *Organize this course in Files*.
+
 ### Front end
+- **Expand and Collapse, one level per press.** *Expand* opens the next level, *Collapse* closes the deepest open one, on both Files panes and
+  the plan. The first view opens as many levels as fit without scrolling; after that the open folders are remembered (now across restarts).
 - **Colours, Zen style.** *Settings › App › Appearance*: eight accent presets plus a custom colour, a *Tint* slider that carries the accent into
   backgrounds, lines, selection and muted text, and an optional *Gradient* with a second colour. Light and dark are both derived from the one colour.
   The default (blue, tint 0) looks as before. Static files only; Docker picks it up on rebuild (`docker compose up -d --build`).
@@ -11,7 +25,7 @@
   filtering and selecting take as long as before.
 - Study: switching tabs in one section no longer recreates the editors in the other sections, which lost their undo history. A new assistant answer
   no longer re-typesets every earlier one (the 13th message ran KaTeX 15 times instead of 375).
-- The roadmap is rewritten: open items only, plus the plan for *Chat* and *Agent* with more agent harnesses.
+- The roadmap lists only planned work; what shipped is here in the changelog.
 
 ### Docker and optional parts
 - **Claude Code is no longer in the Docker image by default** (`INSTALL_CLAUDE=0`; it added about 380 MB and most of the build time). If you use

@@ -6,7 +6,7 @@ from moodle_app.moodle.fetch import FileItem
 from moodle_app.services.context import Ctx
 from moodle_app.services.files import FileService
 from moodle_app.services.layout import Layout
-from moodle_app.services import organization
+from moodle_app.services import organization, reorganize
 
 
 def test_layout_inference_uses_existing_structure_before_moodle_names(tmp_path):
@@ -54,6 +54,12 @@ def ctx(tmp_path):
     conn.close()
 
 
+def apply_plan(ctx, plan, layout, folders=None, moves=None):
+    body = {"course_id": 5, "moves": plan["moves"] if moves is None else moves, "empty": plan["empty"],
+            "folders": [{"from": r["from"], "to": r["to"]} for r in plan["folders"]] if folders is None else folders}
+    return reorganize.apply(ctx, body, layout)
+
+
 def item(cmid, section, activity, filename, modname="resource"):
     return FileItem(5, cmid, modname, activity, section[0], section[1], "/", filename, 4, 1,
                     f"https://example.invalid/{filename}")
@@ -99,7 +105,7 @@ def test_nonstandard_course_uses_moodle_structure_and_explicit_targets_win(ctx):
     assert ctx.pending[new.key].dest == ctx.root / "Course Without a Module Code/Professor's folder/unusual handout.pdf"
 
 
-def test_tracked_move_preview_apply_and_undo_preserve_records(ctx):
+def test_tracked_move_plan_apply_and_undo_preserve_records(ctx):
     course = ctx.courses.get(5)
     old = "Course Without a Module Code/Week 01/Lecture.pdf"
     source = ctx.root / old
@@ -111,11 +117,11 @@ def test_tracked_move_preview_apply_and_undo_preserve_records(ctx):
     ctx.structure.replace_course(5, [{"section_no": 1, "name": "Week 1"}],
                                  [{"cmid": 11, "section_no": 1, "modname": "resource", "name": "Lecture"}], 1)
     ctx.settings.organization["layout"] = "flat"
-    plan = organization.preview(ctx, 5)
+    plan = reorganize.plan(ctx, 5)
     assert plan["moves"][0]["from"] == old
     assert plan["moves"][0]["to"] == "Course Without a Module Code/Lecture.pdf"
     layout = Layout(ctx)
-    result = organization.apply(ctx, 5, plan["moves"], layout)
+    result = apply_plan(ctx, plan, layout)
     assert (ctx.root / plan["moves"][0]["to"]).is_file()
     assert ctx.files.get("5:11:/Lecture.pdf").rel_path == plan["moves"][0]["to"]
     undone = layout.undo(result["moved"], result["created"])
@@ -156,7 +162,7 @@ def test_manual_folder_move_keeps_targets_notes_and_explicit_destinations_in_syn
     assert f"{base}/Notes.md" in ctx.notes_manifest.all()
 
 
-def test_preview_flags_duplicate_filenames_even_when_targets_do_not_exist(ctx):
+def test_plan_flags_duplicate_filenames_even_when_targets_do_not_exist(ctx):
     folder = ctx.root / "Course Without a Module Code"
     paths = ["Week 01/Lecture.pdf", "Week 02/Lecture.pdf"]
     with ctx.conn:
@@ -169,13 +175,13 @@ def test_preview_flags_duplicate_filenames_even_when_targets_do_not_exist(ctx):
                                            f"Week {index}", "Lecture", "Lecture.pdf", False, 7, 1, 7,
                                            None, None, 1, 1))
     ctx.settings.organization["layout"] = "flat"
-    plan = organization.preview(ctx, 5)
+    plan = reorganize.plan(ctx, 5)
     assert len(plan["moves"]) == 2
     assert all(row["collision"] for row in plan["moves"])
     assert plan["conflicts"] == 2
 
 
-def test_organization_apply_refuses_collisions_and_untracked_sources(ctx):
+def test_organize_apply_refuses_collisions(ctx):
     course = ctx.courses.get(5)
     folder = ctx.root / course["folder_rel"]
     (folder / "Week 01").mkdir()
@@ -187,10 +193,11 @@ def test_organization_apply_refuses_collisions_and_untracked_sources(ctx):
                                       f"{course['folder_rel']}/Week 01/Lecture.pdf",
                                       11, 1, "Week 1", "Lecture", "Lecture.pdf", False, 7, 1, 7, None, None, 1, 1))
     ctx.settings.organization["layout"] = "flat"
-    plan = organization.preview(ctx, 5)
+    plan = reorganize.plan(ctx, 5)
     assert plan["moves"][0]["collision"]
-    with pytest.raises(ValueError, match="destination already exists"):
-        organization.apply(ctx, 5, plan["moves"], Layout(ctx))
+    assert not plan["moves"][0]["checked"]
+    with pytest.raises(ValueError, match="already exists"):
+        apply_plan(ctx, plan, Layout(ctx), moves=[{**plan["moves"][0], "checked": True}])
 
 
 def test_keep_existing_structure_never_adds_category_or_week_folders(ctx):
@@ -228,20 +235,18 @@ def _downloaded(ctx, rel, cmid, name):
                                       name, False, len(name), 1, len(name), None, None, 1, 1))
 
 
-def test_organize_all_renames_folders_and_files_in_one_undoable_step(ctx):
+def test_organize_renames_folders_and_files_in_one_undoable_step(ctx):
     _downloaded(ctx, "Course Without a Module Code/Lecture Slides/Week 1 Intro.pdf", 11, "Week 1 Intro.pdf")
     _downloaded(ctx, "Course Without a Module Code/Lecture Slides/More Notes.pdf", 12, "More Notes.pdf")
     (ctx.root / "Course Without a Module Code/Notes").mkdir()
     ctx.settings.organization.update({"layout": "existing", "folder_style": "snake", "file_style": "kebab"})
-    preview = organization.preview_all(ctx)
-    assert preview["folders"] == 1 and preview["files"] == 2 and preview["conflicts"] == 0
-    plan = preview["plans"][0]
+    plan = reorganize.plan(ctx, 5)
+    assert len(plan["folders"]) == 1 and len(plan["moves"]) == 2 and plan["conflicts"] == 0 and plan["empty"] == []
     assert plan["folders"][0]["to"] == "Course Without a Module Code/lecture_slides"
     assert {m["to"] for m in plan["moves"]} == {"Course Without a Module Code/lecture_slides/week-1-intro.pdf",
                                                  "Course Without a Module Code/lecture_slides/more-notes.pdf"}
-    body = [{"course_id": 5, "folders": [{"from": r["from"], "to": r["to"]} for r in plan["folders"]], "moves": plan["moves"]}]
     layout = Layout(ctx)
-    result = organization.apply_all(ctx, body, layout)
+    result = apply_plan(ctx, plan, layout)
     course = ctx.root / "Course Without a Module Code"
     assert sorted(p.name for p in course.iterdir()) == ["Notes", "lecture_slides"]
     assert sorted(p.name for p in (course / "lecture_slides").iterdir()) == ["more-notes.pdf", "week-1-intro.pdf"]
@@ -249,18 +254,18 @@ def test_organize_all_renames_folders_and_files_in_one_undoable_step(ctx):
     layout.undo(result["moved"], result["created"])
     assert sorted(p.name for p in (course / "Lecture Slides").iterdir()) == ["More Notes.pdf", "Week 1 Intro.pdf"]
     assert ctx.files.get("5:11:/Week 1 Intro.pdf").rel_path == "Course Without a Module Code/Lecture Slides/Week 1 Intro.pdf"
-    assert organization.preview_all(ctx)["files"] == 2
+    assert len(reorganize.plan(ctx, 5)["moves"]) == 2
 
 
-def test_case_only_renames_work_and_stale_previews_are_refused(ctx):
+def test_case_only_renames_work_and_stale_plans_are_refused(ctx):
     _downloaded(ctx, "Course Without a Module Code/Lectures/Slides.pdf", 11, "Slides.pdf")
     ctx.settings.organization.update({"layout": "existing", "folder_style": "lower", "file_style": "lower"})
-    plan = organization.preview(ctx, 5)
+    plan = reorganize.plan(ctx, 5)
     assert plan["conflicts"] == 0 and plan["moves"][0]["to"] == "Course Without a Module Code/lectures/slides.pdf"
     stale = [{"from": "Course Without a Module Code/Other", "to": "Course Without a Module Code/other"}]
-    with pytest.raises(ValueError, match="fresh preview"):
-        organization.apply(ctx, 5, plan["moves"], Layout(ctx), stale)
-    organization.apply(ctx, 5, plan["moves"], Layout(ctx), [{"from": r["from"], "to": r["to"]} for r in plan["folders"]])
+    with pytest.raises(ValueError, match="fresh plan"):
+        apply_plan(ctx, plan, Layout(ctx), folders=stale)
+    apply_plan(ctx, plan, Layout(ctx))
     course = ctx.root / "Course Without a Module Code"
     assert [p.name for p in course.iterdir()] == ["lectures"]
     assert [p.name for p in (course / "lectures").iterdir()] == ["slides.pdf"]
@@ -307,11 +312,11 @@ def test_presets_only_name_known_fields_with_valid_values(tmp_path):
 def test_existing_week_folders_are_renamed_to_the_week_naming(ctx):
     _downloaded(ctx, "Course Without a Module Code/week_1/slides.pdf", 11, "slides.pdf")
     ctx.settings.organization.update({"layout": "week_only", "week_naming": "Week NN"})
-    plan = organization.preview(ctx, 5)
+    plan = reorganize.plan(ctx, 5)
     assert [(r["from"].rsplit("/", 1)[-1], r["to"].rsplit("/", 1)[-1]) for r in plan["folders"]] == [("week_1", "Week 01")]
     assert plan["moves"] == [] or all(m["to"].startswith("Course Without a Module Code/Week 01/") for m in plan["moves"])
-    organization.apply(ctx, 5, plan["moves"], Layout(ctx), [{"from": r["from"], "to": r["to"]} for r in plan["folders"]])
+    apply_plan(ctx, plan, Layout(ctx))
     course = ctx.root / "Course Without a Module Code"
     assert [p.name for p in course.iterdir()] == ["Week 01"] and (course / "Week 01/slides.pdf").is_file()
     ctx.settings.organization.update({"layout": "existing"})
-    assert organization.preview(ctx, 5)["folders"] == []
+    assert reorganize.plan(ctx, 5)["folders"] == []

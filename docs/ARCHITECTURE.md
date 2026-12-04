@@ -149,12 +149,28 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
   override (`course_organization`) > global `organization.*` > built-in default. `auto`/`existing` resolve only from the course's existing week folders
   (`existing_layout`); otherwise `existing` is `flat` and `auto` uses the built-in `category` layout (category folders, then `week_folders` threshold/divided-folder week subfolders in
   `files.reconcile`). `infer_layout` also reads Moodle section names, but that result is a per-course suggestion the user accepts, never applied silently.
-  `preview`/`apply` reorganize existing files through `Layout.move_plan`, which validates every move first and rolls back on failure; Undo restores paths and
-  explicit destinations. `domain.util.safe_name` suffixes Windows-reserved device names; `layout.clean_name` rejects them.
+  `services/reorganize.py` reorganizes files already on disk (Files › Organize). `plan_paths` turns selected paths (none means every module) into one
+  `plan` per followed course they touch; a path inside a module becomes that plan's `scope`, a path above it plans the whole module, and paths in no
+  module come back as `outside`. `apply_all` applies the plans in order and undoes the earlier ones if one fails. `plan` walks every file in the module
+  folder, or only under its `scope` (skipping `_skip_dir`
+  folders, dot files and symlinks) and places it: a tracked record through `organization._folder_for`; an untracked file whose `name_key` matches a Moodle
+  record through that record's section and activity; any other file by `_own_place`, which reads a week and a category from its name and folder path and
+  leaves it in place (`placed: false`) when the layout needs what it cannot find. Folder renames come first (`_folder_renames`, bottom-up), and file moves
+  are expressed in post-rename paths. Collisions are flagged and unticked. `_emptied` lists folders whose files all leave. `apply` recomputes the plan,
+  refuses stale folder renames or unknown sources, keeps every target inside the module folder with `safe_name` parts, runs `Layout.rename_dirs`, then
+  `Layout.move_plan` (validated first, rolled back on failure; Undo restores paths and explicit destinations), then `Layout.rmdir` on the emptied folders.
+  Undo needs no record of removed folders: moving a file back recreates its parent. In the browser, `useOrganize` in `ui/files/organize.js` holds the
+  plan; the page renders its header tools (`OrganizeTools`) and pane (`OrganizePane`) in the same grid as Download, where a second splitter in column 4
+  shares the saved `fsplit` ratio. Expand and Collapse are stateless (`stepLevels` in `ui/files/trees.js` reads the open folders from the DOM), and
+  `fitLevels` picks the first view's depth from the row height and pane height; open sets persist in `localStorage` (`oL`, `oR`). A plan row edited
+  by the menu, the pencil or a drop gets `kind: edit`; `apply` accepts a source the plan did not list when it is a real file inside the module. It builds one after-tree per module from the
+  `/api/tree` snapshot (`afterTree`: folder renames by original path, ticked rows to their target, emptied folders dropped) and `OrgArrows` draws
+  from each moved row's `data-now` in the folder tree (or its nearest open ancestor) to its row in the plan tree; a `MutationObserver` on the folder tree
+  redraws when folders open or close. `suggest` sends only unplaced file paths (relative to the module) and
+  folder names to the `ask` task model and keeps an answer only if it stays inside the module, uses safe names and keeps the extension; the route is in
+  `Handler.LLM_ALLOW` for the `files` page. `domain.util.safe_name` suffixes Windows-reserved device names; `layout.clean_name` rejects them.
   Name styles (`organization.folder_style`, `organization.file_style`; `domain/naming.py`) shape the folder parts `destination` builds and the downloaded file
-  name; `_existing` reuses a folder whose `name_key` matches, so a style never creates a near-duplicate. `preview` plans folder renames bottom-up
-  (`_folder_renames`), then file moves expressed in post-rename paths; `apply` recomputes the folder renames and refuses a stale preview, runs them through
-  `Layout.rename_dirs`, then the file moves. `preview_all`/`apply_all` do this for every followed course and undo everything if one course fails.
+  name; `_existing` reuses a folder whose `name_key` matches, so a style never creates a near-duplicate.
   Case-only renames go through a temporary name (`Layout._move_exact`) so they work on case-insensitive disks.
   `_folder_renames` also maps folders matching `WEEK_DIR` to `week_label(n, week_naming)` (skipped for `existing`), so `week_3` and `Week 03` never
   coexist. Global categories: once `organization.categories` is saved, `Settings.categories` returns it as is (`own_categories`); otherwise built-ins

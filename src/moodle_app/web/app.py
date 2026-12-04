@@ -19,6 +19,7 @@ from ..services import digest as digest_service
 from ..services import ics as ics_service
 from ..services import latex as latex_service
 from ..services import organization as organization_service
+from ..services import reorganize as reorganize_service
 from ..services import sync as sync_service
 from ..services import tracker as tracker_service
 from ..services.editor import MAX_BYTES, RAW_TYPES, TEXT_SUFFIXES, Editor
@@ -374,22 +375,19 @@ class App:
         with self.lock:
             organization_service.reset(self.x, course_id)
 
-    def organization_preview(self, course_id):
+    def organize_plan(self, paths=None, options=None):
         with self.lock:
-            return organization_service.preview(self.x, course_id)
+            out = reorganize_service.plan_paths(self.x, paths, options)
+        out["model"] = self.ai.target("ask")
+        return out
 
-    def apply_organization(self, course_id, moves, folders=None):
+    def organize_apply(self, body):
         with self.lock, self.x.conn:
-            return organization_service.apply(self.x, course_id, moves, self.layout, folders)
+            return reorganize_service.apply_all(self.x, body, self.layout)
 
-    def organization_preview_all(self):
+    def organize_suggest(self, course_id, rels, options=None, scope=None):
         with self.lock:
-            return organization_service.preview_all(self.x)
-
-    def apply_organization_all(self, plans):
-        with self.lock, self.x.conn:
-            return organization_service.apply_all(self.x, plans, self.layout)
-
+            return reorganize_service.suggest(self.x, self.ai, course_id, rels, options, scope)
 
     def courses(self):
         with self.lock:

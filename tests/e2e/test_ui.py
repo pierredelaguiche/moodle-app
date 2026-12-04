@@ -4,6 +4,7 @@ import re
 import time
 
 import pytest
+from playwright.sync_api import expect
 
 pw = pytest.importorskip("playwright.sync_api")
 from ui_seed import seed  # noqa: E402
@@ -508,39 +509,51 @@ def test_overdue_deadline_ticked_done_leaves_the_list(ui):
     assert page.locator(".overdue").count() == 0
 
 
-def test_organization_preview_apply_and_undo_moves_tracked_files(ui):
+def test_organize_mode_plans_moodle_and_own_files_applies_and_undoes(ui):
     from moodle_app.services.files import FileService
     FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1])
     before = {r.key: r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
     assert before and all("/Week" not in p for p in before.values())
+    module = next(c for c in ui.ctx.courses.tracked() if c["folder_rel"])["folder_rel"]
+    own = ui.ctx.root / module / "misc" / "week2 reading notes.txt"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_text("mine")
     page = ui.page
     goto(ui, "settings/Organization")
     page.wait_for_selector("text=Per-course organization")
     page.get_by_label("Course layout", exact=True).select_option("week_category")
-    assert page.get_by_role("button", name="Preview this course").is_disabled()
+    assert page.get_by_role("button", name="Organize this course in Files").is_disabled()
     page.get_by_role("button", name="Save changes").click()
     page.wait_for_selector(".toast >> text=Saved")
     page.locator(".set-save").wait_for(state="hidden")
     assert set(before.values()) == {r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
-    page.get_by_role("button", name="Preview this course").click()
-    page.wait_for_selector("text=Review proposed changes")
-    rows = page.locator("table tbody tr")
-    assert rows.count() == len(before)
-    targets = page.locator("table.org-moves tbody textarea").evaluate_all("els => els.map(e => e.value)")
-    assert len(targets) == len(before) and all("/Week 01/" in t for t in targets)
-    page.get_by_role("button", name=f"Apply: {len(before)} files").click()
+    page.get_by_role("button", name="Organize this course in Files").click()
+    page.wait_for_selector(".org.organizing > .pane.plan")
+    assert page.get_by_role("button", name="Organize", exact=True).get_attribute("aria-pressed") == "true"
+    assert page.evaluate("document.querySelector('.pane.left').inert") is True
+    page.locator("#oplan").click()
+    page.wait_for_selector(".pane.plan .otree")
+    dirs = page.locator(".otree .frow.dir .name").all_inner_texts()
+    assert "Week 01" in dirs and "Week 02" in dirs
+    assert page.locator('.otree .frow[data-now$="week2 reading notes.txt"] .otag.k-own').count() == 1
+    page.wait_for_function("document.querySelectorAll('.oarrows .ar').length > 0")
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_selector(".toast >> text=Organized")
     after = {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before}
     assert all("/Week 01/" in p and (ui.ctx.root / p).is_file() for p in after.values())
-    assert not any((ui.ctx.root / p).exists() for p in before.values())
-    page.get_by_role("button", name="Undo last organization").click()
-    page.wait_for_selector(".toast >> text=Organization undone")
+    moved = list((ui.ctx.root / module / "Week 02").rglob("week2 reading notes.txt"))
+    assert len(moved) == 1 and moved[0].read_text() == "mine" and not own.parent.exists()
+    page.get_by_role("button", name="Undo last organize").click()
+    page.wait_for_selector(".toast >> text=Organize undone")
     assert {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before} == before
-    assert all((ui.ctx.root / p).is_file() for p in before.values())
+    assert all((ui.ctx.root / p).is_file() for p in before.values()) and own.read_text() == "mine"
+    page.get_by_role("button", name="Download", exact=True).click()
+    page.wait_for_selector(".org:not(.organizing)")
+    assert page.evaluate("document.querySelector('.pane.plan').inert") is True
     assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
 
 
-def test_organize_all_modules_applies_name_styles_and_undoes(ui):
+def test_organize_mode_applies_name_styles_and_lets_you_edit_a_path(ui):
     from moodle_app.services.files import FileService
     FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1])
     before = {r.key: r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
@@ -550,19 +563,92 @@ def test_organize_all_modules_applies_name_styles_and_undoes(ui):
     page.get_by_label("File name style").select_option("kebab")
     page.get_by_role("button", name="Save changes").click()
     page.wait_for_selector(".toast >> text=Saved")
-    page.get_by_role("button", name="Preview all modules").click()
-    page.wait_for_selector("#org-all table.org-moves")
-    assert page.locator("#org-all .org-dir").count() >= 1
-    targets = page.locator("#org-all textarea").evaluate_all("els => els.map(e => e.value)")
-    assert len(targets) == len(before) and all(t.rsplit("/", 1)[-1] == t.rsplit("/", 1)[-1].lower() for t in targets)
-    page.locator("#org-all").get_by_role("button", name="Apply:").click()
+    goto(ui, "files")
+    page.get_by_role("button", name="Organize", exact=True).click()
+    page.get_by_role("button", name="Plan all modules").click()
+    page.wait_for_selector(".pane.plan .otree")
+    names = page.locator(".otree .frow.rf.mv .name").all_inner_texts()
+    assert len(names) == len(before) and all(n == n.lower() and " " not in n for n in names)
+    first = page.locator(".otree .frow.rf.mv").first
+    first.hover()
+    first.get_by_role("button", name="Edit path of").click()
+    page.locator(".pane.plan .opath").fill("Picked/renamed-by-me.pdf")
+    page.locator(".pane.plan .opath").press("Enter")
+    assert "Picked" in page.locator(".otree .frow.dir .name").all_inner_texts()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_selector(".toast >> text=Organized")
     after = {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before}
-    assert after != before and all((ui.ctx.root / p).is_file() for p in after.values())
+    assert any(p.endswith("/Picked/renamed-by-me.pdf") for p in after.values())
     assert all(" " not in p.split("/", 1)[1] for p in after.values())
-    page.get_by_role("button", name="Undo last organization").click()
-    page.wait_for_selector(".toast >> text=Organization undone")
+    page.get_by_role("button", name="Undo last organize").click()
+    page.wait_for_selector(".toast >> text=Organize undone")
     assert {r.key: r.rel_path for r in ui.ctx.files.all() if r.key in before} == before
+    assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
+
+
+def test_organize_plans_only_the_selection_and_shares_the_splitter(ui):
+    from moodle_app.services.files import FileService
+    module = next(c for c in ui.ctx.courses.tracked() if c["folder_rel"])["folder_rel"]
+    for d in ("loose", "other"):
+        (ui.ctx.root / module / d).mkdir(parents=True, exist_ok=True)
+        (ui.ctx.root / module / d / f"week3 {d}.txt").write_text(d)
+    FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1][:1])
+    page = ui.page
+    goto(ui, "files")
+    page.get_by_role("button", name="Organize", exact=True).click()
+    page.wait_for_selector(".org.organizing > .pane.plan")
+    page.locator(".org .splitter.s2").focus()
+    page.keyboard.press("ArrowLeft")
+    split = page.evaluate("localStorage.getItem('fsplit')")
+    assert split and abs(float(split) - 0.45) < 0.01
+    widths = page.evaluate("[...document.querySelectorAll('.org > .pane.right, .org > .pane.plan')].map((e) => e.getBoundingClientRect().width)")
+    assert widths[0] < widths[1]
+    page.locator(f'.pane.right .frow[data-sel="p:{module}/loose"] .name').click()
+    page.get_by_role("button", name="Plan selected (1)").click()
+    page.wait_for_selector(".pane.plan .otree")
+    moved = page.locator(".otree .frow.rf.mv").evaluate_all("(rs) => rs.map((r) => r.dataset.now)")
+    assert moved == [f"{module}/loose/week3 loose.txt"]
+    page.wait_for_function("document.querySelectorAll('.oarrows .ar').length > 0")
+    page.get_by_role("button", name="Discard plan").click()
+    page.get_by_role("button", name="Download", exact=True).click()
+    page.wait_for_selector(".org:not(.organizing)")
+    page.wait_for_timeout(700)
+    lw = page.evaluate("[...document.querySelectorAll('.org > .pane.left, .org > .pane.right')].map((e) => e.getBoundingClientRect().width)")
+    assert lw[0] < lw[1]
+    assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
+
+
+def test_organize_plan_can_be_changed_with_the_menu_and_by_dragging(ui):
+    module = next(c for c in ui.ctx.courses.tracked() if c["folder_rel"])["folder_rel"]
+    for d in ("loose", "other"):
+        (ui.ctx.root / module / d).mkdir(parents=True, exist_ok=True)
+        (ui.ctx.root / module / d / f"week3 {d}.txt").write_text(d)
+    (ui.ctx.root / module / "other" / "keep me.txt").write_text("k")
+    page = ui.page
+    goto(ui, "files")
+    page.get_by_role("button", name="Organize", exact=True).click()
+    page.get_by_role("button", name="Plan all modules").click()
+    page.wait_for_selector(".pane.plan .otree")
+    row = page.locator(f'.otree .frow.rf[data-now="{module}/loose/week3 loose.txt"]')
+    row.click(button="right")
+    page.get_by_role("menuitem", name="Change destination…").click()
+    dlg = page.locator("dialog.picker")
+    dlg.locator(f'li[data-dir="{module}/other"]').click()
+    dlg.get_by_role("button", name="Use this folder").click()
+    expect(row).to_have_attribute("data-to", f"{module}/other/week3 loose.txt")
+    expect(row.locator(".otag")).to_have_text("Your choice")
+    keep = page.locator(f'.otree .frow.rf[data-now="{module}/other/keep me.txt"]')
+    keep.drag_to(page.locator(f'.otree .frow.dir[data-to="{module}"]'))
+    expect(keep).to_have_attribute("data-to", f"{module}/keep me.txt")
+    row.click(button="right")
+    page.get_by_role("menuitem", name="Back to the plan").click()
+    expect(row).not_to_have_attribute("data-to", f"{module}/other/week3 loose.txt")
+    row.click(button="right")
+    page.get_by_role("menuitem", name="Keep where it is").click()
+    page.locator("#oapply").click()
+    page.wait_for_selector(".toast >> text=Organized")
+    assert (ui.ctx.root / module / "keep me.txt").read_text() == "k"
+    assert (ui.ctx.root / module / "loose" / "week3 loose.txt").read_text() == "loose"
     assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
 
 

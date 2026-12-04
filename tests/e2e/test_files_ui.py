@@ -55,6 +55,11 @@ def fui(ui):
     return ui
 
 
+def open_row(row):
+    if "open" not in (row.locator("xpath=..").get_attribute("class") or "").split():
+        row.locator(".chev").click()
+
+
 def finish(ui):
     ui.page.wait_for_timeout(400)
     assert [e for e in ui.page.errors if e[0] in ("pageerror", "error")] == [], ui.page.errors
@@ -65,9 +70,10 @@ def test_files_is_one_view_with_two_trees_and_no_native_checkboxes(fui):
     for route in ("files", "files/allocate", "files/organise"):
         goto(fui, route)
         fui.page.wait_for_selector(".org .pane.left .frow")
-        assert fui.page.locator(".org .pane").count() == 2 and fui.page.locator(".alloc, .fhead .seg").count() == 0
+        assert fui.page.locator(".org .pane:not(.plan)").count() == 2 and fui.page.locator(".alloc, .fhead .seg:not(.fmode)").count() == 0
+        assert fui.page.evaluate("document.querySelector('.pane.plan').inert") is True
     assert fui.page.get_by_role("button", name="Smart allocation").count() == 0
-    assert fui.page.locator(".org input[type=checkbox]").count() == 0
+    assert fui.page.locator(".org .pane:not(.plan) input[type=checkbox]").count() == 0
     assert fui.page.locator(".org .badge, .org .tag, .org .counts").count() == 0
     assert fui.page.locator("select.show option").count() == 6
     finish(fui)
@@ -160,7 +166,7 @@ def test_drag_a_moodle_file_onto_a_folder_downloads_it_there(fui):
     assert on_disk(fui, f"{MOD}/Notes/Workshop 1.1.pdf")
     fui.page.locator("select.show").select_option("all")
     assert fui.page.locator(".pane.left .frow.lf.st-downloaded", has_text="Workshop 1.1.pdf").count() == 1
-    fui.page.locator(".pane.right .frow.dir", has_text="Notes").locator(".chev").click()
+    open_row(fui.page.locator(".pane.right .frow.dir", has_text="Notes"))
     assert fui.page.locator(".pane.right .frow.rf", has_text="Workshop 1.1.pdf").count() == 1
     finish(fui)
 
@@ -208,7 +214,7 @@ def test_a_folder_cannot_be_dropped_into_itself_and_module_folder_is_fixed(fui):
     mod = right.locator(".frow.dir", has_text=MOD)
     assert mod.get_attribute("draggable") is None and mod.locator(".lockd").count() == 1
     notes = right.locator(".frow.dir", has_text="Notes").first
-    notes.locator(".chev").click()
+    open_row(notes)
     drag(fui, notes, notes)
     assert on_disk(fui, f"{MOD}/Notes/week1.md")
     finish(fui)
@@ -222,10 +228,10 @@ def test_new_folder_move_to_dialog_and_rename(fui):
     fui.page.locator("dialog").get_by_role("button", name="Create").click()
     fui.page.wait_for_timeout(500)
     assert on_disk(fui, f"{MOD}/Research/Tools")
-    fui.page.locator(".pane.right .frow.dir", has_text="Research").first.locator(".chev").click()
+    open_row(fui.page.locator(".pane.right .frow.dir", has_text="Research").first)
 
     notes = fui.page.locator(".pane.right .frow.dir", has_text="Notes").first
-    notes.locator(".chev").click()
+    open_row(notes)
     fui.page.locator(".pane.right .frow.rf", has_text="todo.txt").click()
     fui.page.locator(".pane.right .frow.rf", has_text="todo.txt").click(button="right")
     fui.page.get_by_role("menuitem", name=re.compile("^Move 1 to")).click()
@@ -296,7 +302,7 @@ def test_preview_of_a_moodle_file_saves_nothing_and_goes_away_with_the_page(fui)
 def test_preview_follows_the_selection_and_shows_local_text(fui):
     go_files(fui)
     right = fui.page.locator(".pane.right")
-    right.locator(".frow.dir", has_text="Notes").first.locator(".chev").click()
+    open_row(right.locator(".frow.dir", has_text="Notes").first)
     right.locator(".frow.rf", has_text="todo.txt").click()
     fui.page.keyboard.press("p")
     fui.page.wait_for_selector(".qlook .pvtext")
@@ -339,7 +345,7 @@ def test_pdf_text_is_not_offered_anywhere(fui):
 
     go_files(fui)
     right = fui.page.locator(".pane.right")
-    right.locator(".frow.dir", has_text="Notes").first.locator(".chev").click()
+    open_row(right.locator(".frow.dir", has_text="Notes").first)
     right.locator(".frow.rf", has_text="sheet.pdf").click()
     fui.page.keyboard.press("t")
     fui.page.wait_for_timeout(300)
@@ -601,12 +607,30 @@ def test_expand_and_collapse_on_the_moodle_side(fui):
     left = fui.page.locator(".pane.left")
     assert left.locator(".frow.lf:visible").count() == 10
     left.get_by_role("button", name="Collapse").click()
-    assert left.locator(".frow.lf:visible").count() == 0 and left.locator(".frow.lg:visible").count() == 1
+    assert left.locator(".frow.lf:visible").count() == 0 and left.locator(".frow.lg:visible").count() == 5
+    left.get_by_role("button", name="Collapse").click()
+    assert left.locator(".frow.lg:visible").count() == 1
+    left.get_by_role("button", name="Collapse").click()
+    assert left.locator(".frow.lg:visible").count() == 1
     left.get_by_role("button", name="Expand").click()
     assert left.locator(".frow.lf:visible").count() == 0 and left.locator(".frow.lg:visible").count() == 5
     fui.page.wait_for_function("() => document.querySelectorAll('.arrows .ar').length === 7")
     left.get_by_role("button", name="Expand").click()
     assert left.locator(".frow.lf:visible").count() == 10
+    left.get_by_role("button", name="Collapse").click()
+    go_files(fui)
+    assert left.locator(".frow.lf:visible").count() == 0 and left.locator(".frow.lg:visible").count() == 5
+
+
+def test_first_view_opens_only_the_levels_that_fit(fui):
+    fui.page.set_viewport_size({"width": 1300, "height": 420})
+    fui.page.evaluate("localStorage.removeItem('oL'); localStorage.removeItem('oR')")
+    go_files(fui)
+    body = fui.page.locator(".pane.left .pbody")
+    assert body.evaluate("(b) => b.scrollHeight <= b.clientHeight + 1")
+    assert fui.page.locator(".pane.left .frow.lg:visible").count() > 1
+    fui.page.set_viewport_size({"width": 1300, "height": 900})
+    finish(fui)
     finish(fui)
 
 
@@ -651,7 +675,7 @@ def test_a_folder_divided_by_weeks_gets_the_arrow_to_the_week(fui):
 
 def test_rows_keep_their_height_when_you_hover_them(fui):
     go_files(fui)
-    fui.page.locator(".pane.right .frow.dir", has_text="Notes").first.locator(".chev").click()
+    open_row(fui.page.locator(".pane.right .frow.dir", has_text="Notes").first)
     ys = lambda: fui.page.evaluate("() => [...document.querySelectorAll('.pane.right .frow')].filter(r => r.offsetParent).map(r => Math.round(r.getBoundingClientRect().y))")
     before = ys()
     assert len(before) > 5
@@ -914,7 +938,7 @@ def test_divider_resizes_panes_and_remembers(fui):
     p = fui.page
     w = lambda c: p.locator(f".org .pane.{c}").bounding_box()["width"]
     before = w("left")
-    sp = p.locator(".org .splitter")
+    sp = p.locator(".org .splitter:not(.s2)")
     b = sp.bounding_box()
     p.mouse.move(b["x"] + 6, b["y"] + 100); p.mouse.down(); p.mouse.move(b["x"] + 206, b["y"] + 100, steps=5); p.mouse.up()
     assert w("left") > before + 100

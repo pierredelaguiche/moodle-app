@@ -7,74 +7,9 @@
     ['moodle', 'Moodle structure'], ['flat', 'Flat'], ['existing', 'Keep existing structure'],
   ];
   const LABELS = Object.fromEntries(LAYOUTS.filter(([key]) => key).map(([key, label]) => [key, label]));
-  let data, selected = '', previewData = null, undoData = null, allData = null;
+  let data, selected = '';
 
-  function reviewRows(plan, withCourse) {
-    const folders = plan.folders.map((row) => h('tr', { class: 'org-dir' },
-      h('td', { class: 'org-kind', text: 'Folder', title: 'Folders follow the folder name style; set it to Keep to skip renaming' }),
-      h('td', { text: row.from }), h('td', { text: row.to }),
-      h('td', { class: row.collision ? 'hot' : '', text: row.collision ? row.collision_reason + ' Skipped.' : '' })));
-    const files = plan.moves.map((move) => {
-      const checked = h('input', { type: 'checkbox', checked: !move.collision, 'aria-label': `Move ${move.name}` });
-      const target = h('textarea', { rows: 2, title: move.to, 'aria-label': `New path for ${move.name}` });
-      target.value = move.to;
-      move.checkedInput = checked;
-      move.targetInput = target;
-      return h('tr', {}, h('td', {}, checked), h('td', { text: move.now || move.from }), h('td', {}, target),
-        h('td', { class: move.collision || move.ambiguous ? 'hot' : '', text: move.collision ? move.collision_reason : move.ambiguous ? 'Uncertain match; catch-all used.' : '' }));
-    });
-    const head = withCourse ? [h('tr', { class: 'org-course' }, h('th', { colspan: '4', text: plan.course }))] : [];
-    return [...head, ...folders, ...files];
-  }
-
-  function reviewTable(plans, withCourse) {
-    return h('div', { class: 'table-wrap' }, h('table', { class: 'org-moves' }, h('thead', {}, h('tr', {},
-      h('th', { text: 'Apply' }), h('th', { text: 'Now' }), h('th', { text: 'After (editable for files)' }), h('th', { text: 'Review' }))),
-      h('tbody', {}, plans.flatMap((plan) => reviewRows(plan, withCourse)))));
-  }
-
-  const planBody = (plan) => ({
-    course_id: plan.course_id,
-    folders: plan.folders.filter((row) => !row.collision).map((row) => ({ from: row.from, to: row.to })),
-    moves: plan.moves.map((move) => ({ from: move.from, to: move.targetInput.value.replace(/[\r\n]+/g, '').trim(), checked: move.checkedInput.checked })),
-  });
-
-  const countText = (files, folders) => [files ? `${files} file${files === 1 ? '' : 's'}` : '', folders ? `${folders} folder${folders === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
-
-  function undoButton(host) {
-    if (!undoData) return null;
-    return h('button', { text: 'Undo last organization', onclick: safe(async () => {
-      const result = await api('/api/fs/undo', { moved: undoData.moved, created: undoData.created });
-      toast(result.skipped.length ? `Undo restored ${result.restored.length}; ${result.skipped.length} could not be restored` : 'Organization undone',
-        result.skipped.length ? { err: true } : {});
-      undoData = null;
-      await load(host);
-    }) });
-  }
-
-  function allCard(host) {
-    const previewAll = h('button', { dataset: { clean: '1' }, class: allData ? '' : 'primary', text: allData ? 'Refresh preview' : 'Preview all modules', onclick: safe(async () => {
-      allData = await api('/api/organization/preview-all', {}); previewData = null; draw(host);
-    }) });
-    const kids = [h('h2', { text: 'Organize all modules' }),
-      h('p', { class: 'muted', text: 'Moves downloaded files into each course’s layout and applies the name styles. Review, then apply once.' })];
-    if (allData) {
-      const total = countText(allData.files, allData.folders);
-      if (!total) kids.push(h('p', { class: 'conn-line', text: 'Every module already matches its layout and name styles.' }));
-      else {
-        if (allData.conflicts) kids.push(h('p', { class: 'conn-line hot', text: `${allData.conflicts} collision(s): those rows are unchecked or skipped.` }));
-        kids.push(reviewTable(allData.plans, true));
-      }
-      const apply = total ? h('button', { dataset: { clean: '1' }, class: 'primary', text: `Apply: ${total}`, onclick: safe(async () => {
-        const result = await api('/api/organization/apply-all', { plans: allData.plans.map(planBody) });
-        undoData = result; allData = null;
-        toast(`Organized: ${result.moved.length} change${result.moved.length === 1 ? '' : 's'}`);
-        await load(host);
-      }) }) : null;
-      kids.push(h('div', { class: 'row org-actions' }, apply, previewAll, h('button', { text: 'Close', onclick: () => { allData = null; draw(host); } })));
-    } else kids.push(h('div', { class: 'row org-actions' }, previewAll, undoButton(host)));
-    return h('section', { class: 'card set-card', id: 'org-all' }, ...kids);
-  }
+  const organizeIn = (courseId) => { try { sessionStorage.setItem('fview', 'organize'); if (courseId) sessionStorage.setItem('forg', String(courseId)); } catch (e) {} go('files'); };
 
   function categoryEditor(categories) {
     let rows = Object.entries(categories).map(([name, words]) => ({ name, words: words.join(', ') }));
@@ -196,12 +131,14 @@
       sources.push(s);
       if (App.drafts) App.drafts.set(id, s);
     };
-    draft('org.global', globalValue, async () => { await api('/api/organization', { value: globalValue() }); previewData = null; allData = null; });
+    draft('org.global', globalValue, async () => { await api('/api/organization', { value: globalValue() }); });
     if (App.drafts) App.drafts.drop('org.course');
 
     const course = data.courses.find((item) => String(item.id) === selected);
     const parts = [
-      allCard(host),
+      h('section', { class: 'card set-card', id: 'org-all' }, h('h2', { text: 'Where downloads go' }),
+        h('p', { class: 'muted', text: 'These rules place new downloads. To tidy folders already on disk, use Organize in Files.' }),
+        h('div', { class: 'row org-actions' }, h('button', { dataset: { clean: '1' }, text: 'Open Files › Organize', onclick: () => organizeIn(course && course.id) }))),
       h('section', { class: 'card set-card' },
         h('h2', { text: 'Categories and keywords' }),
         h('p', { class: 'muted', text: 'First matching category wins. Use plain words; separate alternatives with commas.' }),
@@ -241,7 +178,7 @@
         categories: custom.checked ? courseEditor.value() : null,
         rules: custom.checked ? courseRules.value() : null,
       });
-      draft('org.course', courseValue, async () => { await api('/api/organization', { course_id: course.id, value: courseValue() }); previewData = null; undoData = null; });
+      draft('org.course', courseValue, async () => { await api('/api/organization', { course_id: course.id, value: courseValue() }); });
       const useSuggestion = h('button', { text: `Use suggestion: ${LABELS[course.suggestion] || course.suggestion}`, disabled: layout.value === course.suggestion,
         title: 'Selects the suggested layout; save to keep it' });
       useSuggestion.onclick = () => { layout.value = course.suggestion; layout.dispatchEvent(new Event('change', { bubbles: true })); useSuggestion.disabled = true; };
@@ -249,12 +186,10 @@
       reset.onclick = safe(async () => {
         if (!(await dialog({ title: 'Use global organization settings?', text: 'This removes this course’s overrides. No files are moved.', ok: 'Use global settings' }))) return;
         await api('/api/organization/reset', { course_id: course.id });
-        previewData = null;
         toast('Course now uses global settings');
         await load(host);
       });
-      const preview = h('button', { text: 'Preview this course', dataset: { clean: '1' } });
-      preview.onclick = safe(async () => { previewData = await api('/api/organization/preview', { course_id: course.id }); allData = null; draw(host); });
+      const preview = h('button', { text: 'Organize this course in Files', dataset: { clean: '1' }, onclick: () => organizeIn(course.id) });
       const courseControls = h('section', { class: 'card set-card' },
         h('h2', { text: `Course: ${course.name}` }),
         h('div', { class: 'conn-line muted', text: `Suggested from its folders and Moodle sections: ${LABELS[course.suggestion] || course.suggestion}` }),
@@ -267,33 +202,12 @@
         h('div', { class: 'row org-actions' }, useSuggestion, reset, preview));
       parts.push(courseControls);
 
-      if (previewData) {
-        const total = countText(previewData.moves.length, previewData.folders.length);
-        const apply = h('button', { dataset: { clean: '1' }, class: 'primary', text: total ? `Apply: ${total}` : 'Apply', disabled: !total });
-        apply.onclick = safe(async () => {
-          const result = await api('/api/organization/apply', planBody(previewData));
-          undoData = result;
-          previewData = null;
-          toast(`Organized: ${result.moved.length} change${result.moved.length === 1 ? '' : 's'}`);
-          await load(host);
-        });
-        parts.push(h('section', { class: 'card set-card' },
-          h('h2', { text: 'Review proposed changes' }),
-          previewData.conflicts ? h('p', { class: 'conn-line hot', text: `${previewData.conflicts} collision(s). Edit the new path or uncheck the row before applying.` }) : null,
-          total ? reviewTable([previewData], false) : h('p', { class: 'muted', text: 'Nothing needs to change in this course.' }),
-          h('div', { class: 'row org-actions' }, apply, undoButton(host))));
-      }
-
-      if (layout.value !== (course.override.layout || '')) layout.onchange = () => { previewData = null; };
-      [layout, weekDetection, weekNaming, fallback].forEach((input) => input.addEventListener('change', () => { previewData = null; }));
     } else {
       parts.push(h('section', { class: 'card set-card' }, h('p', { class: 'muted', text: 'Follow a course to tune its organization.' })));
     }
 
     const coursePicker = h('select', { 'aria-label': 'Course to organize', dataset: { clean: '1' }, onchange: (event) => {
       selected = event.target.value;
-      previewData = null;
-      undoData = null;
       draw(host);
     } }, data.courses.map((item) => h('option', { value: String(item.id), text: item.name, selected: String(item.id) === selected })));
     clear(host).append(

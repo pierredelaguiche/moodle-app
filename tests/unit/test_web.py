@@ -542,12 +542,13 @@ def test_llm_endpoints_only_answer_to_the_ai_page(web):
 
 
 
-    page_of = {"ai.js": "ai", "editor.js": "study", "settings.js": "settings"}
+    page_of = {"ai.js": "ai", "editor.js": "study", "settings.js": "settings", "organize.js": "files"}
     allowed = {f: {p for p, pages in server.Handler.LLM_ALLOW.items() if page in pages} for f, page in page_of.items()}
-    assert allowed == {"ai.js": set(server.Handler.LLM_PATHS) - {"/api/setup/claude-test"},
+    assert allowed == {"ai.js": set(server.Handler.LLM_PATHS) - {"/api/setup/claude-test", "/api/organize/suggest"},
+                       "organize.js": {"/api/organize/suggest"},
                        "editor.js": {"/api/ai/chat", "/api/ai/plan", "/api/ai/notes", "/api/ai/audio/script", "/api/ai/audio/speak"},
                        "settings.js": {"/api/ai/check", "/api/ai/tts/check", "/api/setup/claude-test"}}
-    for f in server.STATIC.glob("*.js"):
+    for f in [*server.STATIC.glob("*.js"), *server.STATIC.glob("ui/**/*.js")]:
         txt = f.read_text(encoding="utf-8")
         named = {p for p in server.Handler.LLM_PATHS if p in txt}
         assert named <= allowed.get(f.name, set()), (f.name, named)

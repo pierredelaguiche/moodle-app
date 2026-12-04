@@ -5,17 +5,28 @@
 ## Files
 Only files you tick are downloaded; the rest stay listed as *New*. *Show* lists one state at a time (New, Updated, Ignored, Deleted here,
 Downloaded, Everything; New by default), and module headings count new, updated and deleted files, never ignored ones. Drag the line between the two
-panes to resize them (arrow keys too; double-click resets; remembered). *Settings › Organization* chooses the default layout. Automatic follows a course's existing
+panes to resize them (arrow keys too; double-click resets; remembered). *Expand* opens one more level and *Collapse* closes the deepest open one; the first time, each side opens as many levels as fit without scrolling, and after that the open folders are remembered. *Settings › Organization* chooses the default layout. Automatic follows a course's existing
 week folders; otherwise it keeps category folders (week subfolders once `week_folders.threshold` files share a week) and shows a suggestion from the
 Moodle sections that you can accept for that course. *Keep existing structure* follows existing week folders and otherwise saves
 new files flat in the module. Choose Week only, Week then content type, Content type then week, Moodle structure, Flat or
 Keep existing structure; configure category names, keywords, readable matching rules, catch-all folder and week naming there. Unknown matches go to the
 catch-all rather than being guessed. A course can override the global layout and rules. Explicit per-file destinations take precedence. Changing a setting
-never moves existing files: review the course's old-to-new preview, resolve or skip collisions, then apply the tracked moves. Undo restores the previous
-paths. *Folder name style* and *File name style* (Title Case, snake_case, Snake_Title, kebab-case, PascalCase, camelCase…) apply to new downloads; an existing
-folder whose name differs only in style is reused. *Organize all modules* previews every course at once (folder renames, moves into the layout, file renames),
-then applies it in one step with one Undo. Organize also renames existing week folders (`week_3`, `Week 3`) to the *Week folder names*
-setting, except in *Keep existing structure*. Module folders, the notes folder and folders starting with `.` or `_` are never renamed. A copy already in the module is not downloaded again; files you move are followed; updated files keep the old copy in `_old_versions/`.
+never moves existing files. *Folder name style* and *File name style* (Title Case, snake_case, Snake_Title, kebab-case, PascalCase, camelCase…) apply to
+new downloads; an existing folder whose name differs only in style is reused. A copy already in the module is not downloaded again; files you move are followed; updated files keep the old copy in `_old_versions/`.
+
+**Organize.** *Download* and *Organize* at the top of Files switch modes. Organize slides your folders to the left and puts the plan on the right, with
+the same panes, splitter and saved width as Download. Select folders or files on the left (or focus one) and click *Plan selected*, or *Plan all
+modules*; *Plan organize* is also in the right-click menu. Selections outside a module folder are left out. Every file in what you picked gets a place,
+including files you added yourself. A file the app downloaded follows Moodle and your
+rules; a file with the same name as one on Moodle follows that one; your own files are placed by a week or a category keyword in their name or folder.
+*Layout* in the page header tries a different layout for this plan only; *Names: apply styles* also renames folders and files (and `week_3` to the *Week folder names*,
+except in *Keep existing structure*); changing either plans again. The plan shows each module as it will look after it, in the same tree as
+your folders, with an arrow from each file's place now to its new place (one colour per destination; point at a file to follow its arrow). Folders get
+*new* or *renamed*; each moved file says why it goes there; conflicts are unticked; files it could not place stay where they are, marked *Not placed*;
+folders the plan leaves empty are removed. Untick a row to keep it where it is. To change where a file goes, right-click it (*Change destination…*, *Type a path…*, *Keep where it is*, *Back to the plan*), use the pencil, or drag it onto any folder of the plan, new ones included; files the plan left alone can be moved the same way. *Ask*
+sends only the names of the unplaced files and the plan's folders to your *Quick questions* model, after the usual confirm, and fills in its suggestions
+for you to review. Nothing moves until *Apply* in the header; one *Undo last organize* reverses it all, across every module. Module folders, the notes folder and folders starting with `.`
+or `_` are never touched. `files.organize_own` and `files.organize_remove_empty` (Settings › Sync and files) turn off your own files and folder removal.
 
 **Which week?** A week in the file or activity name (`Week 3`, `w03Lab`) wins over Moodle's section, since lecturers often upload into the wrong one;
 then a leading lecture number (`03_…`), the section name, the section number. Once a file sits in a `Week N` folder, that folder decides, also for the
@@ -148,7 +159,7 @@ files and run commands* (no confirmation: use it on a folder you have a copy of)
 suggests Claude Code.
 
 ## Settings
-Settings is grouped by goal: Setup (connections and followed courses), Organization (layouts and per-course rules), Sync and files, AI and audio (models,
+Settings is grouped by goal: Setup (connections and followed courses), Organization (where downloads go: layouts and per-course rules), Sync and files, AI and audio (models,
 notes, chat and voice), and App (theme, accent colour, tint and gradient, text size, animations, menu, start page, startup options, version and data paths).
 Appearance choices apply at once and are kept in the browser. *Accent colour* offers eight presets or any colour; *Tint* carries it into backgrounds,
 lines, selection and muted text (0% is the plain look); *Gradient* blends a second colour across the window. *Reset colours* restores the defaults. Each section shows its common settings in cards; rarer ones sit under *Advanced* in the same

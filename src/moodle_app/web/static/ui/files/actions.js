@@ -89,8 +89,10 @@ export function makeActions(cur) {
   function buildR(ids) {
     const ns = rightNodes(ids), mv = ns.filter(movable), one = ns.length === 1 ? ns[0] : null, isFile = !!one && one.type === 'file' && one.status !== 'missing', isDir = !!one && one.type === 'dir';
     const rv = ns.filter((n) => n.type === 'file' && n.key && n.status !== 'missing'), notable = ns.filter((n) => n.status !== 'missing' && (n.type === 'dir' || /\.(pdf|txt|md)$/i.test(n.name)) && n.rel);
+    const plan = C().planSel;
     return [
-      { label: 'Open', cls: 'primary', hint: 'Enter', on: isFile, fn: () => F.openFile(one.rel) },
+      ...(plan ? [{ label: `Plan organize (${ns.length})`, cls: 'primary', on: !!ns.length, title: 'Plan a tidy-up of the selected folders and files', fn: () => plan(ns.map((n) => n.rel)) }] : []),
+      { label: 'Open', cls: plan ? undefined : 'primary', hint: 'Enter', on: isFile, fn: () => F.openFile(one.rel) },
       { label: 'Open with default program', menuOnly: true, on: isFile, fn: safe(async () => { await api('/api/open', { rel: one.rel }); }) },
       { label: 'Preview', key: 'p', on: isFile, title: 'Quick look (p)', fn: () => lookIds('r', ids) },
       { label: isDir ? 'New folder inside' : 'New folder', key: 'n', sep: true, on: true, menuOnly: true, fn: () => doNew(parentFor()) },
