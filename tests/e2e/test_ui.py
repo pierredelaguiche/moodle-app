@@ -27,7 +27,7 @@ def browser():
 def ui(browser, tmp_path):
     env = seed(tmp_path)
     ctx = browser.new_context(viewport={"width": 1360, "height": 860})
-    ctx.add_init_script("try { localStorage.setItem('guide.seen', '1') } catch (e) {}")
+    ctx.add_init_script("try { localStorage.setItem('guide.seen', '1'); localStorage.setItem('setup.skip', %s) } catch (e) {}" % json.dumps(str(env.app.x.settings.home)))
     page = ctx.new_page()
     page.errors = []
     page.on("console", lambda m: page.errors.append((m.type, m.text)) if m.type in ("error", "warning") else None)
@@ -467,9 +467,9 @@ def test_markdown_preview_typesets_maths(ui):
 def test_help_page_quick_start_and_sidebar_button(ui):
     ui.page.click("#helpbtn")
     ui.page.wait_for_selector("h2:has-text('Quick start')")
-    assert ui.page.locator(".gd-step").count() == 4
-    assert ui.page.locator(".gd-step.done").count() >= 2
-    for title in ("Files: downloading from Moodle", "AI notes", "Keyboard and mouse"):
+    assert ui.page.locator(".gd-check li").count() == 4
+    assert ui.page.locator(".gd-check li.ok").count() >= 2
+    for title in ("Files", "AI notes", "Keyboard and mouse"):
         assert ui.page.get_by_role("heading", name=title, exact=True).count() == 1
     ui.page.click("#more")
     names = ui.page.get_by_role("menuitem").all_inner_texts()
@@ -488,13 +488,23 @@ def test_signed_out_shows_sign_in_again_in_the_sidebar_and_settings(ui):
     ui.app.signed_out, ui.app.scan_error = False, None
 
 
-def test_quick_start_picks_a_university_from_the_list(ui):
-    goto(ui, "help/start")
-    field = ui.page.get_by_label("University or Moodle address")
-    assert ui.page.locator("#gd-unis option[value='Lancaster University']").count() == 1
-    assert ui.page.locator("#start ~ .gd-step button:has-text(\"Sign in\")").count() == 1
-    assert ui.page.locator(".gd-adv").count() == 1 and not ui.page.locator(".gd-adv").get_attribute("open")
-    assert field.input_value()
+def test_setup_wizard_walks_through_university_sign_in_folder_and_done(ui):
+    goto(ui, "welcome/uni")
+    body = ui.page.locator(".ob-body")
+    assert ui.page.locator("#ob-unis option[value='Lancaster University']").count() == 1
+    assert ui.page.get_by_label("University or Moodle address").input_value() == ui.mock.base
+    assert body.get_by_role("button", name="Continue").count() == 1
+    goto(ui, "welcome/signin")
+    signin = ui.page.locator(".ob-body[data-step=signin]")
+    if signin.count():
+        assert signin.locator(".ob-paste textarea").count() == 1
+    goto(ui, "welcome/folder")
+    ui.page.wait_for_selector(".ob-body")
+    goto(ui, "welcome/done")
+    ui.page.wait_for_selector(".ob-body[data-step=done]")
+    assert ui.page.locator(".ob-steps li.ok").count() >= 2
+    ui.page.get_by_role("button", name="Check Moodle and see my files").click()
+    ui.page.wait_for_url("**#/files*")
 
 
 def test_first_visit_opens_the_quick_start_when_setup_is_incomplete(ui):
@@ -502,11 +512,20 @@ def test_first_visit_opens_the_quick_start_when_setup_is_incomplete(ui):
     fresh = ui.page.context.browser.new_context(viewport={"width": 1200, "height": 800})
     page = fresh.new_page()
     page.goto(ui.url)
-    page.wait_for_selector("h2:has-text('Quick start')")
-    assert "#/help" in page.url
-    page.goto(ui.url + "#/")
+    page.wait_for_selector(".ob-body[data-step=signin]")
+    assert "#/welcome" in page.url
+    page.goto(ui.url + "#/files")
     page.wait_for_selector("#nav .navitem")
-    assert "#/help" not in page.url
+    page.reload()
+    page.wait_for_selector("#nav .navitem")
+    assert "#/welcome" not in page.url
+    page.goto(ui.url.split("#")[0])
+    page.wait_for_selector(".ob-body[data-step=signin]")
+    page.get_by_role("link", name="Skip for now").click()
+    page.goto(ui.url.split("#")[0] + "&again=1")
+    page.wait_for_selector("#nav .navitem")
+    page.wait_for_timeout(400)
+    assert "#/welcome" not in page.url
     fresh.close()
 
 
@@ -703,11 +722,13 @@ def test_add_ons_install_and_remove_the_kokoro_voice(ui, tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(FAKE_KOKORO))
     monkeypatch.setenv("REAL_PY", sys.executable)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    ui.app.x.settings.addons = {"uv_installer": (tmp_path / "uv.sh").as_uri(), "local_servers": [["Ollama", "http://127.0.0.1:9/v1"]]}
+    ui.app.x.settings.addons = {"uv_installer": (tmp_path / "uv.sh").as_uri(), "local_servers": [["Ollama", "http://127.0.0.1:9/v1"], ["llama.cpp", "http://127.0.0.1:8/v1"]]}
     goto(ui, "settings/Add-ons")
     card = ui.page.locator("[data-addon=kokoro]")
     expect(card).to_contain_text("Not installed")
-    assert ui.page.locator("[data-addon=local-Ollama] a", has_text="Get Ollama").count() == 1
+    local = ui.page.locator("[data-addon=local]")
+    assert local.count() == 1 and local.locator(".la-row").count() == 2
+    assert local.locator("[data-platform='llama.cpp']").count() == 1
     card.get_by_role("button", name="Install…").click()
     ui.page.get_by_role("button", name="Install", exact=True).click()
     expect(card).to_contain_text("Installed", timeout=20000)
@@ -717,3 +738,18 @@ def test_add_ons_install_and_remove_the_kokoro_voice(ui, tmp_path, monkeypatch):
     ui.page.get_by_role("button", name="Remove", exact=True).click()
     expect(card).to_contain_text("Not installed")
     ui.app.addons.stop_voice()
+
+
+def test_a_stopped_app_closes_its_tab_or_says_it_stopped(ui):
+    with ui.page.context.expect_page() as opened:
+        ui.page.evaluate("u => window.open(u)", ui.url)
+    page = opened.value
+    page.wait_for_selector("#nav .navitem")
+    assert page.evaluate("history.length") == 1
+    page.evaluate("stopped()")
+    page.wait_for_event("close", timeout=5000)
+    assert page.is_closed()
+    goto(ui, "files")
+    goto(ui, "settings")
+    ui.page.evaluate("history.pushState(null, '', location.href); stopped()")
+    ui.page.wait_for_selector(".stopped h2:has-text('Studyhall has stopped')")

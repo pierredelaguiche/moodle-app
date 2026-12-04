@@ -48,7 +48,7 @@
       const HOME_MOUNT = "printf 'services:\\n  app:\\n    volumes:\\n      - ${HOME}:/host\\n' > compose.override.yaml && docker compose up -d";
       function actions(c) {
         if (c.id === 'moodle') return [
-          !c.site ? h('button', { class: 'primary', text: 'Choose your university…', onclick: () => go('help', 'start') })
+          !c.site ? h('button', { class: 'primary', text: 'Choose your university…', onclick: () => go('welcome', 'uni') })
             : h('button', { class: c.state === 'todo' || c.signed_out ? 'primary' : '', text: c.state === 'todo' ? 'Sign in…' : 'Sign in again…', title: 'Opens the Moodle sign-in page', onclick: () => signIn() }),
           h('button', { text: 'Check Moodle now', disabled: c.state === 'todo', onclick: async () => { await checkMoodle(); reloadConn(); } }),
           h('button', { text: 'Courses…', disabled: c.state === 'todo', title: 'Which courses are followed; add more', onclick: () => pick('Setup') })];
@@ -280,8 +280,8 @@
         const out = [h('p', { class: 'muted', text: 'Optional parts the app can install and run for you. Each one can be removed again.' })];
         if (a.docker) out.push(h('p', { class: 'muted', text: 'In Docker, use the voice container and a Claude token instead (see Setup).' }));
         out.push(addonCard('claude', 'Claude Code', 'AI notes and chat with your Claude plan', c.installed, c.installed ? 'Installed' : 'Not installed',
-          [c.installed ? `${c.path} · ${mb(c.size)}` : `Anthropic's official installer · about ${mb(c.estimate)}`, c.installed ? 'Sign in once with your Claude account; or add an API key under Setup.' : ''],
-          [c.installed ? null : h('button', { class: 'primary', text: 'Install…', disabled: a.docker, onclick: install('claude', 'Install Claude Code?', `Runs the official installer from ${c.source}. It adds the claude command to your home folder (about ${mb(c.estimate)}).`) }),
+          [c.installed ? `${c.path} · ${mb(c.size)}` : `Anthropic's official installer · about ${mb(c.estimate)}`, 'Needs a paid Claude plan (Pro or Max) or an Anthropic API key. ' + (c.installed ? 'Sign in once, or add a key under Setup.' : 'Free accounts cannot use it.')],
+          [c.installed ? null : h('button', { class: 'primary', text: 'Install…', disabled: a.docker, onclick: install('claude', 'Install Claude Code?', `Runs the official installer from ${c.source}. It adds the claude command to your home folder (about ${mb(c.estimate)}). Needs a paid plan or API key.`) }),
             c.installed ? h('button', { text: 'Sign in…', title: a.mac ? 'Opens Terminal with claude; sign in there' : 'Run claude once in a terminal and sign in', onclick: safe(async () => { const r = await api('/api/addons/claude-sign-in', {}); toast(r.opened ? 'Sign in in the Terminal window, then press Test' : 'Run this in a terminal: ' + r.command, { ms: 8000 }); }) }) : null,
             c.installed ? h('button', { text: 'Test', title: 'One tiny call (no course text)', onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { await api('/api/setup/claude-test', {}, { 'X-Page': 'settings' }); toast('Claude Code works'); } finally { b.disabled = false; } }) }) : null,
             c.installed ? null : h('a', { class: 'btnlink', href: 'https://docs.anthropic.com/en/docs/claude-code/setup', target: '_blank', rel: 'noopener', text: 'About Claude Code' })]));
@@ -291,22 +291,30 @@
             k.installed ? h('button', { text: k.running ? 'Stop' : 'Start', onclick: safe(async () => { addons = await api('/api/addons/voice', { on: !k.running }); draw(); reloadConn(); }) }) : null,
             k.installed ? h('button', { text: 'Test voice', title: 'Speaks one sentence. Nothing is saved to your folder.', onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/ai/tts/check', {}, { 'X-Page': 'settings' }); toast(`Works: ${r.voice}, ${r.audio_seconds}s of audio made in ${r.took_seconds}s`); } finally { b.disabled = false; await loadAddons(); } }) }) : null,
             k.installed ? h('button', { class: 'danger', text: 'Remove…', onclick: safe(async () => { if (await dialog({ title: 'Remove the Kokoro voice?', text: `Deletes its folder (${mb(k.size)}). Audio guides you made stay.`, ok: 'Remove', danger: true })) { addons = await api('/api/addons/remove', { id: 'kokoro' }); toast('Kokoro removed'); draw(); reloadConn(); } }) }) : null]));
-        a.local.forEach((s) => {
-          const use = (m) => safe(async () => {
-            await api('/api/settings', { changes: { 'llm.provider': 'openai_compat', 'llm.base_url': s.base_url, 'llm.model': m, 'llm.local': true } });
-            data = await api('/api/settings'); toast(`AI notes now use ${m} on ${s.name}`); reloadConn();
-          });
-          out.push(addonCard('local-' + s.name, s.name, 'A model on this computer for notes and chat', s.running, s.running ? 'Running' : s.installed ? 'Installed, not running' : 'Not installed',
-            [s.running ? (s.models.length ? 'Models: ' + s.models.slice(0, 6).join(', ') + (s.models.length > 6 ? '…' : '') : 'No model downloaded yet.') : s.installed ? `Open ${s.name} to start it, then press Look again.` : `Free app; the text stays on this computer. Answers at ${s.base_url}.`],
-            [s.running && s.models.length ? h('button', { text: 'Use ' + s.models[0], title: 'Sets the default AI model (AI and audio › AI models)', onclick: use(s.models[0]) }) : null,
-              s.installed ? null : h('a', { class: 'btnlink', href: s.link, target: '_blank', rel: 'noopener', text: 'Get ' + s.name })]));
+        const use = (s, m) => safe(async () => {
+          await api('/api/settings', { changes: { 'llm.provider': 'openai_compat', 'llm.base_url': s.base_url, 'llm.model': m, 'llm.local': true } });
+          data = await api('/api/settings'); toast(`AI notes now use ${m} on ${s.name}`); reloadConn();
         });
+        const running = a.local.filter((s) => s.running), found = a.local.filter((s) => s.installed);
+        const rows = a.local.map((s) => h('div', { class: 'la-row', dataset: { platform: s.name } },
+          h('b', { text: s.name }),
+          h('span', { class: 'la-state ' + (s.running ? 'ok' : 'muted'), text: s.running ? (s.models.length ? 'Running: ' + s.models.slice(0, 4).join(', ') + (s.models.length > 4 ? '…' : '') : 'Running, no model yet') : s.installed ? 'Installed, not running' : 'Not installed' }),
+          h('span', { class: 'sp' }),
+          s.running && s.models.length ? h('button', { text: 'Use ' + s.models[0], title: 'Sets the default AI model (AI and audio › AI models)', onclick: use(s, s.models[0]) }) : null,
+          s.installed ? null : h('a', { class: 'btnlink', href: s.link, target: '_blank', rel: 'noopener', text: 'Get ' + s.name })));
+        out.push(h('section', { class: 'card conn s-' + (running.length ? 'ok' : 'off'), dataset: { addon: 'local' } },
+          h('div', { class: 'conn-ic' }, icon(running.length ? 'check' : 'download')),
+          h('div', { class: 'conn-main' },
+            h('div', { class: 'conn-head' }, h('h2', { text: 'Local AI' }), h('span', { class: 'conn-role', text: 'A model on this computer for notes and chat' }), h('span', { class: 'sp' }),
+              h('span', { class: 'conn-state', text: running.length ? 'Running: ' + running.map((s) => s.name).join(', ') : found.length ? 'Installed, not running' : 'Not installed' })),
+            h('div', { class: 'conn-line', text: 'Free apps; the text never leaves this computer. Start one, then press Look again.' }),
+            h('div', { class: 'la-rows' }, rows))));
         out.push(h('div', { class: 'row' }, h('button', { text: 'Look again', onclick: () => { addons = null; draw(); } })));
         return out;
       }
 
       function setupView() {
-        return [h('div', { class: 'row conn-acts' }, h('button', { class: 'primary', text: 'Guided setup…', onclick: () => help('start') })),
+        return [h('div', { class: 'row conn-acts' }, h('button', { class: 'primary', text: 'Guided setup…', onclick: () => go('welcome') })),
           h('h2', { text: 'Connections' }), ...connections(),
           h('h2', { id: 'set-courses', text: 'Courses' }), ...coursesView(),
           ...options(['Setup']), presetsCard()];

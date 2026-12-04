@@ -95,6 +95,8 @@ export function makeActions(cur) {
       { label: 'Open', cls: plan ? undefined : 'primary', hint: 'Enter', on: isFile, fn: () => F.openFile(one.rel) },
       { label: 'Open with default program', menuOnly: true, on: isFile, fn: safe(async () => { await api('/api/open', { rel: one.rel }); }) },
       { label: 'Preview', key: 'p', on: isFile, title: 'Quick look (p)', fn: () => lookIds('r', ids) },
+      ...(isFile && /\.zip$/i.test(one.name) ? [{ label: 'Extract here', menuOnly: true, on: true, title: 'Unpacks into a folder of the same name next to it; the .zip stays',
+        fn: safe(async () => { await Jobs.run(api('/api/files/extract', { rel: one.rel })); await F.changed(); }) }] : []),
       { label: isDir ? 'New folder inside' : 'New folder', key: 'n', sep: true, on: true, menuOnly: true, fn: () => doNew(parentFor()) },
       { label: 'New file here…', menuOnly: true, on: true, fn: () => doNewFile(parentFor()) },
       { label: 'Split by week', menuOnly: true, on: isDir, title: 'Move the files in this folder into one folder per week', fn: () => F.subdivide(one.rel) },

@@ -244,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/ai/files":
                 return self._send(200, {"files": a.ai.files(body.get("module", ""))})
             elif path == "/api/setup/places":
-                return self._send(200, a.setup.save_places(body.get("site_url"), body.get("dest_root")))
+                return self._send(200, a.setup.save_places(body.get("site_url"), body.get("dest_root"), bool(body.get("create"))))
             elif path == "/api/setup/begin":
                 return self._send(200, a.setup.begin())
             elif path == "/api/setup/token":
@@ -256,6 +256,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, a.setup.save_claude_token(body["token"]) if body.get("token") else a.setup.remove_claude_token())
             elif path == "/api/setup/claude-test":
                 return self._send(200, a.chat.test_claude())
+            elif path == "/api/files/extract":
+                j = a.extract_archive(str(body.get("rel", "")))
             elif path == "/api/addons/install":
                 j = a.install_addon(str(body.get("id", "")))
             elif path == "/api/addons/remove":
@@ -516,27 +518,29 @@ def run(ctx, port=0, open_browser=True, how=None):
     app.token = token
     url = f"http://127.0.0.1:{Handler.port}/?t={app.token}"
 
-    print(f"\nGUI running at:\n  {url}\n(Ctrl+C to stop; this address stays the same, so you can pin it)", flush=True)
-    _ready(Handler.port, url, True)
-    app.start("refresh", app.refresh)
-    _open(url, how)
-
     def on_term(*_):
         raise KeyboardInterrupt
-    if os.environ.get("STUDYHALL_STOP_ON_EOF") == "1":
-        def watch_parent():
-            try:
-                while sys.stdin.buffer.read(4096):
-                    pass
-            except (OSError, ValueError):
-                pass
-            srv.shutdown()
-        threading.Thread(target=watch_parent, daemon=True).start()
     try:
         signal.signal(signal.SIGTERM, on_term)
     except (ValueError, OSError, AttributeError):
         pass
+
     try:
+        print(f"\nGUI running at:\n  {url}\n(Ctrl+C to stop; this address stays the same, so you can pin it)", flush=True)
+        _ready(Handler.port, url, True)
+        app.start("refresh", app.refresh)
+        _open(url, how)
+
+        if os.environ.get("STUDYHALL_STOP_ON_EOF") == "1":
+            def watch_parent():
+                try:
+                    fd = sys.stdin.fileno()
+                    while os.read(fd, 4096):
+                        pass
+                except (OSError, ValueError):
+                    pass
+                srv.shutdown()
+            threading.Thread(target=watch_parent, daemon=True).start()
         srv.serve_forever()
     except KeyboardInterrupt:
         pass

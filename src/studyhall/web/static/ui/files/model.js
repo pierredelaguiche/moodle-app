@@ -1,5 +1,5 @@
 export const SHOW = [['new', 'New'], ['update', 'Updated'], ['ignored', 'Ignored'], ['missing', 'Deleted here'], ['downloaded', 'Downloaded'], ['all', 'Everything']];
-export const NOTE = { update: 'Update', ignored: 'Ignored', missing: 'Deleted here', archived: 'Old version', generated: 'Generated' };
+export const NOTE = { extracted: 'Extracted', update: 'Update', ignored: 'Ignored', missing: 'Deleted here', archived: 'Old version', generated: 'Generated' };
 export const tally = (fs) => fs.reduce((c, f) => { c[f.status] = (c[f.status] || 0) + 1; return c; }, {});
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const under = (folder, dir) => dir === '' || folder === dir || folder.startsWith(dir + '/');
@@ -27,7 +27,7 @@ export function leftModel(A, o) {
   const group = (id, title, sub, files, kids) => { nodes.set(id, { group: true, files }); return { id, title, sub, files, kids }; };
   const fc = (c) => !focusRel || under(c.folder || '', focusRel) || under(focusRel, c.folder || '\u0000');
   const ff = (f) => { if (!focusRel) return true; const c = A.courses.find((x) => x.id === f.course); if (!c || !fc(c)) return false; return under(c.folder || '', focusRel) || under(f.folder || '', focusRel); };
-  const vis = A.files.filter((f) => ff(f) && (o.show === 'all' || f.status === o.show) && (!o.q || (f.name + ' ' + f.sec + ' ' + f.activity).toLowerCase().includes(o.q)));
+  const vis = A.files.filter((f) => ff(f) && (o.show === 'all' || f.status === o.show || (o.show === 'downloaded' && f.status === 'extracted')) && (!o.q || (f.name + ' ' + f.sec + ' ' + f.activity).toLowerCase().includes(o.q)));
   const years = [...new Set(A.courses.filter(fc).map(yearOf))].sort((a, b) => (a || 99) - (b || 99)), byYear = years.length > 1, top = [];
   for (const yr of years) {
     const yk = [];

@@ -23,10 +23,11 @@ DEFAULTS = {
     "kokoro_python": "3.12",
     "kokoro_packages": ["kokoro>=0.9.4", "lameenc", "pip"],
     "voice_autostart": True,
-    "local_servers": [["Ollama", "http://127.0.0.1:11434/v1"], ["LM Studio", "http://127.0.0.1:1234/v1"]],
+    "local_servers": [["Ollama", "http://127.0.0.1:11434/v1"], ["LM Studio", "http://127.0.0.1:1234/v1"], ["llama.cpp", "http://127.0.0.1:8080/v1"]],
 }
 APPS = {"Ollama": (["/Applications/Ollama.app"], "ollama", "https://ollama.com/download"),
-        "LM Studio": (["/Applications/LM Studio.app", "~/.lmstudio"], "lms", "https://lmstudio.ai")}
+        "LM Studio": (["/Applications/LM Studio.app", "~/.lmstudio"], "lms", "https://lmstudio.ai"),
+        "llama.cpp": ([], "llama-server", "https://github.com/ggml-org/llama.cpp")}
 SIZES = {"claude": 230, "kokoro": 1200}
 
 
@@ -179,8 +180,8 @@ class Addons:
                 return self.url
             if not self.python.exists():
                 raise tts.TTSError("The Kokoro add-on is not installed (Settings › Add-ons).")
-            self.proc = subprocess.Popen([str(self.python), str(SERVER), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                         stdin=subprocess.DEVNULL, env=self.env(), text=True, errors="replace", **procs.GROUP)
+            self.proc = subprocess.Popen([str(self.python), str(SERVER), "--port", "0", "--stop-on-eof"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         stdin=subprocess.PIPE, env=self.env(), text=True, errors="replace", **procs.GROUP)
             ready, lines, port = threading.Event(), [], []
 
             def pump(p):
@@ -209,6 +210,10 @@ class Addons:
             p, self.proc = self.proc, None
         if p is None or p.poll() is not None:
             return
+        try:
+            p.stdin.close()
+        except (OSError, AttributeError):
+            pass
         procs.end_tree(p)
         try:
             p.wait(5)

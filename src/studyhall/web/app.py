@@ -15,6 +15,7 @@ from ..domain.text import html_to_text
 from ..config import mounts, to_host
 from ..host import get_bridge
 from ..services import addons as addons_service
+from ..services import archives as archives_service
 from ..services import calendar as calendar_service
 from ..services import digest as digest_service
 from ..services import ics as ics_service
@@ -47,7 +48,7 @@ class App:
         self.token = secrets.token_urlsafe(24)
         self.files = FileService(ctx)
         self.layout = Layout(ctx)
-        self._editor = None
+        self._editor, self._editor_root = None, None
         ctx.log = self._log
         ctx.check, ctx.progress, ctx.detail = jobs.check, jobs.progress, jobs.detail
         ctx.item, ctx.bind = jobs.item, jobs.bound
@@ -124,6 +125,17 @@ class App:
         if self.jobs.busy("addon"):
             raise ValueError("an add-on is already being installed")
         return self.start("addon", lambda: fn(jobs.check, jobs.detail), "Installing " + {"claude": "Claude Code", "kokoro": "Kokoro voice"}[which])
+
+    def extract_archive(self, rel):
+        if not archives_service.is_archive(rel):
+            raise ValueError("choose a .zip file")
+
+        def run():
+            with self.lock:
+                r = archives_service.extract(self.x.root, rel)
+            print(f"Extracted {r['files']} file{'s' if r['files'] != 1 else ''} to {r['dir']}")
+            return r
+        return self.start("extract", run, "Extracting " + Path(rel).name)
 
     def remove_addon(self, which):
         if which != "kokoro":
@@ -362,8 +374,9 @@ class App:
 
     @property
     def editor(self):
-        if self._editor is None:
-            self._editor = Editor(self.x.root, self.x.settings.home)
+        root = self.x.root
+        if self._editor is None or self._editor_root != root:
+            self._editor, self._editor_root = Editor(root, self.x.settings.home), root
         return self._editor
 
     def badges(self):
@@ -371,7 +384,9 @@ class App:
         with self.lock:
             now = self.x.ts()
             c = self.x.conn
-            return {"new_files": c.execute("SELECT COUNT(*) FROM files WHERE status='pending'").fetchone()[0],
+            pending = [r for r in self.x.files.all() if r.status == "pending" and archives_service.is_archive(r.filename or r.rel_path)]
+            unpacked = archives_service.extracted_for(self.x, pending) if pending else {}
+            return {"new_files": c.execute("SELECT COUNT(*) FROM files WHERE status='pending'").fetchone()[0] - len(unpacked),
                     "updates": c.execute("SELECT COUNT(*) FROM files WHERE status='downloaded' AND upd_modified IS NOT NULL").fetchone()[0],
                     "unread": c.execute("SELECT COUNT(*) FROM announcements a JOIN courses c ON c.id=a.course_id WHERE a.read=0").fetchone()[0],
                     "overdue": c.execute("SELECT COUNT(*) FROM deadlines WHERE " + deadline_rules.OVERDUE_SQL,

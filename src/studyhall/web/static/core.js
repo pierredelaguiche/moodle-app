@@ -501,8 +501,18 @@ const Jobs = {
 };
 
 
+function stopped() {
+  if (App.S.stopped) return;
+  App.S.stopped = true;
+  try { if (window.STUDYHALL_SHELL) location.href = 'studyhall://quit'; else window.close(); } catch (e) {}
+  setTimeout(() => clear(document.body).append(h('div', { class: 'stopped' }, h('h2', { text: 'Studyhall has stopped' }),
+    h('p', { class: 'muted', text: 'You can close this tab. Start Studyhall again to come back.' }))), 300);
+}
 async function refreshBadges() {
-  try { App.S.badges = await api('/api/badges'); } catch (e) { return; }
+  try { App.S.badges = await api('/api/badges'); } catch (e) {
+    if (e instanceof TypeError) setTimeout(async () => { try { await fetch('/api/badges', { headers: { 'X-Token': TOKEN } }); } catch (x) { stopped(); } }, 1500);
+    return;
+  }
   Store.set('badges', App.S.badges);
   if (App.S.badges.running && !Jobs.timer) Jobs.poll();
 }
@@ -549,10 +559,9 @@ const checkMoodle = () => Jobs.run(api('/api/refresh', {}));
 async function signIn() {
   try {
     const st = await api('/api/setup');
-    if (!st.site) return help('start');
+    if (!st.site || !st.desktop) return go('welcome', st.site ? 'signin' : 'uni');
     const r = await api('/api/setup/begin', {});
     window.open(r.url, '_blank', 'noopener');
-    if (!st.desktop) help('start');
   } catch (e) { toast(e.message, { err: true }); }
 }
 const PREFS = { theme: ['theme', 'system'], size: ['ui.size', 'normal'], accent: ['ui.accent', 'blue'], tint: ['ui.tint', '0'], wash: ['ui.wash', ''], motion: ['ui.motion', 'system'], start: ['ui.start', ''] };
@@ -575,9 +584,9 @@ const getTheme = () => pref('theme');
 function setTheme(t) { setPref('theme', t); }
 function help(section) { go('help', typeof section === 'string' ? section : ''); }
 async function stopApp() {
-  if (!(await dialog({ title: 'Stop Studyhall?', text: 'The page stops working until you start it again from the terminal.', ok: 'Stop', danger: true }))) return;
+  if (!(await dialog({ title: 'Stop Studyhall?', text: 'The app and its page close. Open Studyhall again to come back.', ok: 'Stop', danger: true }))) return;
   try { await api('/api/quit', {}); } catch (e) {}
-  document.body.textContent = 'Stopped. You can close this tab.';
+  stopped();
 }
 function moreMenu(ev) {
   const r = ev.currentTarget.getBoundingClientRect();
@@ -599,21 +608,21 @@ addEventListener('keydown', (e) => {
 addEventListener('beforeunload', (e) => { if ([...App.S.docs.values()].some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
 
-async function firstRun() {
+async function firstRun(bare) {
   try {
-    if (localStorage.getItem('guide.seen')) return;
+    if (!bare) return;
     const st = await api('/api/setup');
-    if (!st.complete) { localStorage.setItem('guide.seen', '1'); if (route().name !== 'help') go('help'); }
-    else localStorage.setItem('guide.seen', '1');
+    if (!st.complete && localStorage.getItem('setup.skip') !== st.home) location.replace(location.href.split('#')[0] + '#/welcome');
   } catch (e) {}
 }
 function boot() {
   applyTheme();
+  const bare = !location.hash || location.hash === '#/';
   if (!location.hash && pref('start')) history.replaceState(null, '', '#/' + pref('start'));
   const app = $('#app'); try { if (localStorage.getItem('side') === 'c') app.classList.add('collapsed'); } catch (e) {}
   Jobs.draw(); mountPreact($('#side'), App.ui.Sidebar);
   $('#menubtn').addEventListener('click', toggleSide);
   render();
-  firstRun();
-  refreshBadges().then(() => Jobs.poll()); setInterval(refreshBadges, 30000);
+  firstRun(bare);
+  refreshBadges().then(() => Jobs.poll()); setInterval(refreshBadges, 30000); addEventListener('focus', refreshBadges);
 }

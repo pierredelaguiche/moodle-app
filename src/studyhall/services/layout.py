@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from ..domain.util import is_reserved_name, safe_name
+from . import archives
 from ..domain.weeks import week_dir, week_for
 
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -385,13 +386,15 @@ class Layout:
         courses = {c["id"]: c for c in x.courses.tracked()}
         targets, reviewed = x.targets.all(), x.reviewed.refs("file")
         dirs, files = {}, []
+        records = x.files.all()
+        unpacked = archives.extracted_for(x, records)
 
         def is_dir(rel):
             if rel not in dirs:
                 dirs[rel] = (root / rel).is_dir() if rel else True
             return dirs[rel]
 
-        for r in x.files.all():
+        for r in records:
             c = courses.get(r.course_id)
             if c is None:
                 continue
@@ -406,11 +409,14 @@ class Layout:
                 st = "update"
             else:
                 st = "downloaded"
+            if r.key in unpacked and st in ("new", "missing"):
+                st = "extracted"
             folder = parent_of(r.rel_path)
             files.append({"key": r.key, "course": r.course_id, "name": r.filename or Path(r.rel_path).name, "status": st,
                           "rel": r.rel_path, "folder": folder, "folder_exists": is_dir(folder), "section": r.section_no,
                           "sec": r.sec_name, "activity": r.moodle_name, "size": r.size, "adopted": r.adopted,
-                          "first_seen": r.first_seen, "chosen": r.key in targets, "reviewed": r.key in reviewed})
+                          "first_seen": r.first_seen, "chosen": r.key in targets, "reviewed": r.key in reviewed,
+                          "unpacked": unpacked.get(r.key, "")})
         return {"courses": [{"id": c["id"], "short": c["shortname"], "name": c["fullname"], "folder": c["folder_rel"]}
                             for c in courses.values()],
                 "files": files, "now": x.ts(), "group_by": x.settings.files.get("group_by", "section")}

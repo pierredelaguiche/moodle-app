@@ -24,7 +24,7 @@ const LeftFile = memo(function LeftFile({ k, p }) {
   return html`<li class=${'file st-' + f.status} role="treeitem">
     <div class=${'frow lf st-' + f.status + (isNew ? ' c' + colourOf(p.dest, f.folder) : '')} draggable="true" data-sel=${f.key} title=${tip}>
       <${SelBox} /><span class="chev ph"></span><span class=${'fic s-' + f.status}><${Icon} name="file" /></span><span class="name">${f.name}</span>
-      ${NOTE[f.status] ? html`<span class=${'stt s-' + f.status}>${NOTE[f.status]}</span>` : null}
+      ${NOTE[f.status] ? html`<span class=${'stt s-' + f.status} title=${f.unpacked ? 'Unpacked in ' + f.unpacked : undefined}>${NOTE[f.status]}</span>` : null}
       ${isNew ? html`<span class="to">${'→ ' + to}</span>` : null}
       <span class="fmeta">${f.size && !there(f) ? fmtSize(f.size) : ''}</span>
       <span class="acts"><button title="Look inside without saving it (p)" onClick=${(e) => { e.stopPropagation(); p.preview(f); }}>Preview</button></span>

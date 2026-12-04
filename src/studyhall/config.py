@@ -41,7 +41,7 @@ NAME_STYLES = [
     ["pascal", "PascalCase (LectureNotes03)"],
     ["camel", "camelCase (lectureNotes03)"],
 ]
-DEFAULT_FILES = {"group_by": "section", "organize_own": True, "organize_remove_empty": True}
+DEFAULT_FILES = {"group_by": "section", "organize_own": True, "organize_remove_empty": True, "zip_extracted": True, "zip_search_depth": 4}
 DEFAULT_SYNC = {"files": True, "deadlines": True, "announcements": True, "submission_status_days": 30, "min_interval_minutes": 15}
 HIDE_DEFAULT = ["_moodle_sync", "__pycache__", "node_modules"]
 
@@ -248,7 +248,7 @@ PRESETS = [
 ]
 
 FIELDS = [
-    ("dest_root", "Study folder", "path", "Setup", "The folder that holds one folder per module.", {"restart": True, "card": "Moodle and folders"}),
+    ("dest_root", "Study folder", "path", "Setup", "The folder that holds one folder per module.", {"card": "Moodle and folders"}),
     ("site_url", "Moodle address", "text", "Setup", "Any page of your Moodle, or your university's full name; the app finds the address.", {"restart": True, "card": "Moodle and folders"}),
     ("timezone", "Time zone", "text", "Setup", "Used for deadlines and the calendar, e.g. Europe/Zurich.", {"restart": True, "card": "Moodle and folders"}),
     ("organization.layout", "Default course layout", "choice", "Organization", "Where new downloads go. Automatic follows existing week folders, else category folders.",
@@ -283,6 +283,10 @@ FIELDS = [
      {"card": "Files page"}),
     ("files.organize_remove_empty", "Organize removes emptied folders", "bool", "Sync and files", "Folders left empty by an Organize plan are removed; Undo brings them back.",
      {"card": "Files page"}),
+    ("files.zip_extracted", "Unpacked zips count as downloaded", "bool", "Sync and files", "A Moodle .zip whose folder of the same name exists shows as Extracted.",
+     {"card": "Files page"}),
+    ("files.zip_search_depth", "Folder levels searched for unpacked zips", "int", "Sync and files", "How deep below the course folder to look for that folder.",
+     {"min": 0, "max": 10, "card": "Files page", "advanced": True}),
     ("tree_hide", "Folders hidden in Files", "list", "Sync and files", "One name per line. Folders starting with a dot are always hidden.", {"card": "Files page"}),
     ("llm.stop_at", "Stop at this share of your plan limit", "float", "AI and audio", "0.8 stops AI jobs at 80% of your 5-hour or weekly Claude limit.",
      {"min": 0.05, "max": 1, "card": "Usage"}),
@@ -382,7 +386,7 @@ def _raw(s: Settings) -> dict:
 DEFAULTS = {"open_on_launch": "tab", "port": 8765, "timezone": "Europe/Berlin", "sync.files": True, "sync.deadlines": True,
             "sync.announcements": True, "sync.min_interval_minutes": 15, "sync.parallel_downloads": 4, "sync.submission_status_days": 30,
             "week_folders.threshold": DEFAULT_WEEK_RULE["threshold"], "week_folders.categories": DEFAULT_WEEK_RULE["categories"],
-            "notes.max_input_tokens": 24000, "tree_hide": HIDE_DEFAULT, "files.group_by": "section", "files.organize_own": True, "files.organize_remove_empty": True, "llm.stop_at": 0.8,
+            "notes.max_input_tokens": 24000, "tree_hide": HIDE_DEFAULT, "files.group_by": "section", "files.organize_own": True, "files.organize_remove_empty": True, "files.zip_extracted": True, "files.zip_search_depth": 4, "llm.stop_at": 0.8,
             "organization.layout": "auto", "organization.fallback": DEFAULT_ORGANIZATION["fallback"],
             "organization.week_detection": "automatic", "organization.week_naming": "Week NN",
             "organization.folder_style": "keep", "organization.file_style": "keep",

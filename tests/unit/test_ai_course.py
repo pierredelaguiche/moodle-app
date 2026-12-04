@@ -143,6 +143,12 @@ def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path, mo
         st = req(env, "/api/setup/places", {"site_url": "portal.example.org/home", "dest_root": str(study)})[1]
         assert st["site"] and st["root_ok"] and not st["complete"] and st["site_url"] == "https://moodle.example.org" and seen == ["portal.example.org/home"]
         assert st["site_note"].startswith("Using moodle.example.org")
+        made = tmp_path / "new" / "Studyhall"
+        assert req(env, "/api/setup/places", {"dest_root": str(made)})[0] == 400 and not made.exists()
+        assert req(env, "/api/setup/places", {"dest_root": "relative/x", "create": True})[0] == 400
+        st = req(env, "/api/setup/places", {"dest_root": str(made), "create": True})[1]
+        assert st["root_ok"] and made.is_dir() and st["root_suggest"].endswith("Studyhall")
+        req(env, "/api/setup/places", {"dest_root": str(study)})
         url = req(env, "/api/setup/begin", {})[1]["url"]
         assert url.startswith("https://moodle.example.org/admin/tool/mobile/launch.php")
         passport = url.split("passport=")[1]

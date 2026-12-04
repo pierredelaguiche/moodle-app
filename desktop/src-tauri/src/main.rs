@@ -98,11 +98,15 @@ fn start_server(app: AppHandle, state: Shared) {
                 }
             }
         }
-        if !ready {
-            std::thread::sleep(Duration::from_millis(300));
-            let detail = errors.lock().unwrap().join("\n");
-            show_message(&app, &format!("Studyhall stopped before it was ready.\n\n{}", detail.trim()));
+        if ready {
+            if state.lock().unwrap().owned {
+                app.exit(0);
+            }
+            return;
         }
+        std::thread::sleep(Duration::from_millis(300));
+        let detail = errors.lock().unwrap().join("\n");
+        show_message(&app, &format!("Studyhall stopped before it was ready.\n\n{}", detail.trim()));
     });
 }
 
@@ -156,7 +160,7 @@ fn post_token(state: &Shared, pasted: &str) -> Result<(), String> {
 }
 
 fn is_sign_in(url: &Url) -> bool {
-    url.path().ends_with("/admin/tool/mobile/launch.php")
+    url.path().ends_with("/admin/tool/mobile/launch.php") && url.fragment() != Some("in-browser")
 }
 
 fn is_app(url: &Url, state: &Shared) -> bool {
@@ -241,7 +245,12 @@ fn main() {
                 .title("Studyhall")
                 .inner_size(1360.0, 860.0)
                 .min_inner_size(900.0, 600.0)
+                .initialization_script("window.STUDYHALL_SHELL = 1;")
                 .on_navigation(move |u| {
+                    if u.scheme() == "studyhall" && u.host_str() == Some("quit") {
+                        nav_app.exit(0);
+                        return false;
+                    }
                     if is_app(u, &nav_state) {
                         return true;
                     }

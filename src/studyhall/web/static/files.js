@@ -3,7 +3,7 @@
 
 (function () {
   const F = App.Files = { reload: null };
-  F.LABEL = { new: 'New', update: 'Update', downloaded: 'Downloaded', adopted: 'Matched', local: 'Local only', ignored: 'Ignored', missing: 'Deleted here', archived: 'Old version', generated: 'Generated' };
+  F.LABEL = { new: 'New', update: 'Update', downloaded: 'Downloaded', extracted: 'Extracted', adopted: 'Matched', local: 'Local only', ignored: 'Ignored', missing: 'Deleted here', archived: 'Old version', generated: 'Generated' };
   F.parent = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
   F.base = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
   F.TEXT = new Set(['md', 'markdown', 'txt', 'py', 'tex', 'bib', 'c', 'h', 'cpp', 'hpp', 'java', 'js', 'ts', 'json', 'csv', 'sh', 'sql', 'html', 'css', 'yml', 'yaml', 'toml', 'ini', 'r', 'rs', 'go', 'm', 'hs', 'log']);

@@ -862,3 +862,27 @@ def test_a_refused_post_still_reads_its_body_so_the_client_gets_the_403(web):
         r = c.getresponse()
         assert r.status == 403 and json.loads(r.read())["error"] == "forbidden"
         c.close()
+
+
+def test_extract_here_unpacks_a_zip_as_a_job_and_refuses_other_files(web):
+    import zipfile
+    (web.root / "Order").mkdir(exist_ok=True)
+    with zipfile.ZipFile(web.root / "Order" / "Lab.zip", "w") as z:
+        z.writestr("a.txt", "A")
+    s, r = req(web, "/api/files/extract", {"rel": "Order/Lab.zip"})
+    assert s == 200 and r["job"]
+    j = wait_job(web)
+    assert j["state"] == "done" and (web.root / "Order" / "Lab" / "a.txt").read_text() == "A"
+    assert req(web, "/api/files/extract", {"rel": "Order/a.pdf"})[0] == 400
+
+
+def test_a_new_study_folder_takes_effect_without_a_restart(web, tmp_path):
+    other = tmp_path / "Elsewhere" / "Mod"
+    other.mkdir(parents=True)
+    (other / "n.md").write_text("new place")
+    assert req(web, "/api/file?rel=Mod/n.md")[0] != 200
+    s, r = req(web, "/api/settings", {"changes": {"dest_root": str(other.parent)}})
+    assert s == 200 and r["restart"] == []
+    s, r = req(web, "/api/file?rel=Mod/n.md")
+    assert s == 200 and "new place" in str(r)
+    assert req(web, "/api/tree")[1]["root"]["name"] == "Elsewhere"

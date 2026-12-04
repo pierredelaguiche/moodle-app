@@ -39,7 +39,8 @@ class Setup:
                 "connected": self.x.moodle is not None, "claude_login": bool(providers.find_claude_cli()), "api_key": bool(key), "claude_token": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")),
                 "provider": s.llm.get("provider") or "auto", "site_example": sites.example(), "desktop": os.environ.get("STUDYHALL_DESKTOP") == "1",
                 "universities": sorted(({"name": k["name"], "url": k["url"], "country": k.get("country", "")} for k in sites.KNOWN), key=lambda k: k["name"]),
-                "pending": bool(self._pending), "site_name": sites.NAMES.get(s.site_url, ""), "complete": site and root_ok and self._has_token(), "home": str(s.home)}
+                "pending": bool(self._pending), "site_name": sites.NAMES.get(s.site_url, ""), "complete": site and root_ok and self._has_token(), "home": str(s.home),
+                "root_suggest": str(Path.home() / "Documents" / "Studyhall")}
 
     def _live(self):
         s = self.x.settings
@@ -56,8 +57,17 @@ class Setup:
         except sites.SiteError as e:
             raise ValueError(str(e))
 
-    def save_places(self, site_url=None, dest_root=None):
+    def save_places(self, site_url=None, dest_root=None, create=False):
         changes, found = {}, None
+        if create and dest_root and str(dest_root).strip():
+            target = Path(str(dest_root).strip()).expanduser()
+            if not target.is_absolute():
+                raise ValueError("Give the full path of the folder to create.")
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise ValueError(f"Could not create that folder: {e.strerror or e}")
+            dest_root = str(target)
         if site_url is not None:
             found = self.resolve_site(site_url) if site_url.strip() else None
             changes["site_url"] = found["url"] if found else ""

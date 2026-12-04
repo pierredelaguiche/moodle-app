@@ -1,6 +1,7 @@
 import argparse
 import io
 import json
+import os
 import struct
 import sys
 import threading
@@ -93,11 +94,24 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, data, ctype)
 
 
+def watch_parent():
+    try:
+        fd = sys.stdin.fileno()
+        while os.read(fd, 4096):
+            pass
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--stop-on-eof", action="store_true")
     args = ap.parse_args()
     httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    if args.stop_on_eof:
+        threading.Thread(target=watch_parent, daemon=True).start()
     print(f"KOKORO_READY {httpd.server_address[1]}", flush=True)
     try:
         httpd.serve_forever()

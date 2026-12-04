@@ -5,6 +5,8 @@ import os
 import re
 from pathlib import Path
 
+from . import archives
+
 _DIGITS = re.compile(r"(\d+)")
 
 
@@ -17,6 +19,7 @@ def build_tree(ctx, scanned_at=None, scan_error=None):
     x = ctx
     root, hide = x.root, set(x.settings.tree_hide)
     recs = x.files.all()
+    unpacked = archives.extracted_for(x, recs)
     real = {}
     for r in recs:
         if r.status == "downloaded" and r.rel_path:
@@ -63,6 +66,8 @@ def build_tree(ctx, scanned_at=None, scan_error=None):
                 n["status"] = "local"
             node["kids"][fn] = n
     for r in recs:
+        if r.key in unpacked:
+            continue
         if r.status == "pending":
             status = "new"
         elif r.status == "ignored":
