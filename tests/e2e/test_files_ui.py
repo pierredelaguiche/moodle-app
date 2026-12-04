@@ -30,13 +30,25 @@ def selected(ui, scope=""):
     return ui.page.locator(f"{scope} [data-sel].selected:not([data-group])").count()
 
 
-def go_files(ui, show=None):
+def go_files(ui, show=None, expand=True):
 
     goto(ui, "files")
     ui.page.wait_for_selector(".org .pane.left .frow, .org .pane.left .empty")
     if show in ("new", "update", "ignored", "missing", "downloaded", "all"):
         ui.page.locator("select.show").select_option(show)
     ui.page.wait_for_timeout(250)
+    if expand:
+        expand_all(ui)
+
+
+def expand_all(ui):
+    for side in (".pane.left", ".pane.right"):
+        btn = ui.page.locator(f".org:not(.organizing) {side} header button", has_text="Expand")
+        for _ in range(6):
+            if not btn.count() or not ui.page.locator(f"{side} li.dir:not(.open):not(.root)").count():
+                break
+            btn.first.click()
+            ui.page.wait_for_timeout(120)
 
 
 def group(ui, title):
@@ -618,14 +630,14 @@ def test_expand_and_collapse_on_the_moodle_side(fui):
     left.get_by_role("button", name="Expand").click()
     assert left.locator(".frow.lf:visible").count() == 10
     left.get_by_role("button", name="Collapse").click()
-    go_files(fui)
+    go_files(fui, expand=False)
     assert left.locator(".frow.lf:visible").count() == 0 and left.locator(".frow.lg:visible").count() == 5
 
 
 def test_first_view_opens_only_the_levels_that_fit(fui):
     fui.page.set_viewport_size({"width": 1300, "height": 420})
     fui.page.evaluate("localStorage.removeItem('oL'); localStorage.removeItem('oR')")
-    go_files(fui)
+    go_files(fui, expand=False)
     body = fui.page.locator(".pane.left .pbody")
     assert body.evaluate("(b) => b.scrollHeight <= b.clientHeight + 1")
     assert fui.page.locator(".pane.left .frow.lg:visible").count() > 1
@@ -894,11 +906,16 @@ def test_focus_shows_one_folder_on_the_local_side_and_show_all_brings_the_rest_b
     page.wait_for_selector("#unfocus")
     assert right.locator("header h2").inner_text() == "Notes" and right.locator(".frow.dir").count() == 1
     assert right.locator(".frow.rf", has_text="week1.md").is_visible() and right.locator(".frow", has_text="Lectures").count() == 0
+    assert page.locator("#dlall").get_attribute("data-n") == "0"
+    page.locator(".fmode button", has_text="Organize").click()
+    assert page.get_by_role("button", name="Plan all modules").count() == 0 and page.locator("#oplan").inner_text() == "Plan Notes"
+    page.locator(".fmode button", has_text="Download").click()
     goto(fui, "")
     go_files(fui)
     assert page.locator("#unfocus").count() == 1
     page.locator("#unfocus").click()
     assert right.locator(".frow.rootrow").count() == 1 and right.locator(".frow.dir", has_text="Lectures").count() == 1
+    assert page.locator("#dlall").get_attribute("data-n") == "10"
     finish(fui)
 
 

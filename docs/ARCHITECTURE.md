@@ -174,7 +174,10 @@ Every long action is a `Job` (`web/jobs.py`) submitted through `App.start`; the 
   Undo needs no record of removed folders: moving a file back recreates its parent. In the browser, `useOrganize` in `ui/files/organize.js` holds the
   plan; the page renders its header tools (`OrganizeTools`) and pane (`OrganizePane`) in the same grid as Download, where a second splitter in column 4
   shares the saved `fsplit` ratio. Expand and Collapse are stateless (`stepLevels` in `ui/files/trees.js` reads the open folders from the DOM), and
-  `fitLevels` picks the first view's depth from the row height and pane height; open sets persist in `localStorage` (`oL`, `oR`). A plan row edited
+  `fitLevels` picks the plan pane's first depth from the row height and pane height. The Download trees render a folder's children only while
+  it is open; the first view opens years and courses (`defaultOpen`), arrows from files in closed groups start at the nearest open group
+  (`leftModel().up`), and job progress reloads at most every 3 s. Open sets persist in `localStorage` (`oL`, `oR`). Focus scopes the Moodle list,
+  the header counts and buttons (`inFocus`) and Organize (plan the focused folder; *Plan all modules* is hidden). A plan row edited
   by the menu, the pencil or a drop gets `kind: edit`; `apply` accepts a source the plan did not list when it is a real file inside the module. It builds one after-tree per module from the
   `/api/tree` snapshot (`afterTree`: folder renames by original path, ticked rows to their target, emptied folders dropped) and `OrgArrows` draws
   from each moved row's `data-now` in the folder tree (or its nearest open ancestor) to its row in the plan tree; a `MutationObserver` on the folder tree
@@ -458,9 +461,11 @@ read). The shell quits when its server ends; *Stop Studyhall* in the shell navig
 a server it did not start. `serve` installs its SIGTERM handler before printing the ready line. `tauri-plugin-single-instance` focuses the open window on a second
 launch. The mock Moodle (`tests/mock_moodle.py`) serves `launch.php` and a login link that redirects to a valid `moodlemobile://token=…`, so the
 flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app, and writes `LICENSE` and `THIRD-PARTY-NOTICES.txt` into it (`packaging/notices.py`:
-the Python packages `studyhall[pdf]` pulls in, Python itself and the Rust crates of the shell, each licence text once); `release.yml` runs it on macOS for the `.dmg`. With `dmg` in `--bundles` the script
+the Python packages `studyhall[pdf,tls]` pulls in, Python itself and the Rust crates of the shell, each licence text once); `release.yml` runs it on macOS for the `.dmg`. With `dmg` in `--bundles` the script
 builds only the app with Tauri and makes the `.dmg` with `dmgbuild` (`desktop/dmg/settings.py`, background `desktop/dmg/background.tiff`, 1x
 and 2x): it writes Finder's window settings directly, where Tauri's AppleScript step lost the background on current macOS.
+Packaged builds start from `packaging/launcher.py`, which calls `truststore.inject_into_ssl()`: a frozen Python's OpenSSL otherwise looks for
+certificates at the build machine's path (`OPENSSLDIR`), so HTTPS fails on other computers. `status` prints which store is used.
 The shell sets `STUDYHALL_DESKTOP=1` on the server, which `/api/setup` reports as `desktop`: the wizard then hides the paste steps (they stay
 under a disclosure). A `launch.php` address with the fragment `#in-browser` (*Use my browser instead*) is not treated as sign-in, so it opens in
 the system browser, where password-manager extensions work; the user pastes the `moodlemobile://` address back as in a browser. A refused token (`MoodleError.code` `invalidtoken` or `accessexception`) sets `App.signed_out`, shown in badges and

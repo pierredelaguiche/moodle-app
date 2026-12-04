@@ -1,6 +1,6 @@
 import { html, Icon, useStore, useEvent, useState, useEffect, useLayoutEffect, useRef, useMemo, useReducer } from '../lib.js';
-import { SHOW, tally, plural, under, ancestors, there, destColours, defaultOpen, leftModel, rightTop, rightNodes } from './model.js';
-import { LeftTree, RightTree, stepLevels, fitLevels } from './trees.js';
+import { SHOW, tally, plural, under, ancestors, there, destColours, defaultOpen, leftModel, inFocus, rightTop, rightNodes } from './model.js';
+import { LeftTree, RightTree, stepLevels } from './trees.js';
 import { Arrows } from './arrows.js';
 import { makeActions } from './actions.js';
 import { OrganizePane, OrganizeTools, useOrganize, organizeHint } from './organize.js';
@@ -67,7 +67,6 @@ export function FilesPage() {
   useLayoutEffect(() => { if (A && !openL) { const [l, r] = defaultOpen(A, T); setOpenL(loadSet('oL') || l); setOpenR(loadSet('oR') || r); } }, [A]);
   useEffect(() => { if (openL) lput('oL', JSON.stringify([...openL])); }, [openL]);
   useEffect(() => { if (openR) lput('oR', JSON.stringify([...openR])); }, [openR]);
-  const fit = useRef({ l: lget('oL') === null, r: lget('oR') === null }).current;
 
   const dest = useMemo(() => (A ? destColours(A) : new Map()), [A]);
   const lock = useMemo(() => new Set(A ? A.courses.map((c) => c.folder).filter(Boolean) : []), [A]);
@@ -98,19 +97,22 @@ export function FilesPage() {
     const ks = A.files.filter((f) => f.status === 'new' && (deep ? under(f.folder, dir) : f.folder === dir)).map((f) => f.key); if (!ks.length) return;
     if (ks.some((k) => !lm.nodes.has(k))) { setLq(''); setShow('all'); }
     later(() => {
-      const rowOf = (k) => lbody.current.querySelector(`.frow[data-sel="${CSS.escape(k)}"]`), opens = new Set();
-      ks.forEach((k) => { for (let li = rowOf(k) && rowOf(k).closest('li.dir'); li; li = li.parentElement.closest('li.dir')) opens.add(li.dataset.open); });
-      setOpenL((s) => with_(s, opens, true));
+      const rowOf = (k) => lbody.current.querySelector(`.frow[data-sel="${CSS.escape(k)}"]`), m = cur.current.lm;
+      setOpenL((s) => with_(s, ks.flatMap((k) => (m && m.up.get(k)) || []), true));
       later(() => { sel.current.l.set(ks); const r0 = rowOf(ks[0]); if (r0) r0.scrollIntoView({ block: 'nearest' }); });
     });
   }
 
   useEffect(() => {
     F.reload = load;
-    const l = (what) => { if (what === 'job' || what === 'progress') load(); };
+    let last = 0, t = 0;
+    const l = (what) => {
+      if (what === 'job') { clearTimeout(t); t = 0; last = Date.now(); load(); }
+      else if (what === 'progress' && !t) t = setTimeout(() => { t = 0; last = Date.now(); load(); }, Math.max(0, last + 3000 - Date.now()));
+    };
     App.listeners.push(l); load();
     const end = () => act.endDrag(); addEventListener('dragend', end, true);
-    return () => { F.reload = null; App.listeners = App.listeners.filter((x) => x !== l); removeEventListener('dragend', end, true); act.endDrag(); F.look.close(); act.stopLook(); };
+    return () => { clearTimeout(t); F.reload = null; App.listeners = App.listeners.filter((x) => x !== l); removeEventListener('dragend', end, true); act.endDrag(); F.look.close(); act.stopLook(); };
   }, []);
   const lastA = useRef(undefined), cached = useRef(A);
   useEffect(() => {
@@ -132,15 +134,12 @@ export function FilesPage() {
   useLayoutEffect(() => {
     if (!ready || sel.current.l) return;
     const S = sel.current;
-    S.l = Selectable(ltree.current, { onChange: (ids) => act.onSel('l', ids), onOpen: (id) => act.openL(id), onContext: (e, ids) => F.menu(e, act.buildL(ids)), scroller: lbody.current, bandOnRows: false, keys: F.keymap(act.buildL) });
+    const leftIds = () => { const m = cur.current.lm; return m ? [...m.nodes.keys()].filter((k) => !m.nodes.get(k).group) : []; };
+    const members = (id) => { const g = cur.current.lm && cur.current.lm.nodes.get(id); return g && g.group ? g.files.map((f) => f.key) : []; };
+    S.l = Selectable(ltree.current, { ids: leftIds, members, onChange: (ids) => act.onSel('l', ids), onOpen: (id) => act.openL(id), onContext: (e, ids) => F.menu(e, act.buildL(ids)), scroller: lbody.current, bandOnRows: false, keys: F.keymap(act.buildL) });
     const rkeys = F.keymap(act.buildR); rkeys.Backspace = rkeys.Delete;
-    S.r = Selectable(rtree.current, { onChange: (ids) => { act.onSel('r', ids); setRsel(ids.filter((i) => i.startsWith('p:')).map((i) => i.slice(2))); }, onOpen: (id) => act.openR(id), onContext: (e, ids) => F.menu(e, act.buildR(ids)), scroller: rbody.current, bandOnRows: false, keys: rkeys });
+    S.r = Selectable(rtree.current, { ids: () => [...cur.current.nodesR.keys()], onChange: (ids) => { act.onSel('r', ids); setRsel(ids.filter((i) => i.startsWith('p:')).map((i) => i.slice(2))); }, onOpen: (id) => act.openR(id), onContext: (e, ids) => F.menu(e, act.buildR(ids)), scroller: rbody.current, bandOnRows: false, keys: rkeys });
     return () => { S.l.destroy(); S.r.destroy(); S.l = S.r = null; SelBar.hide(); };
-  }, [ready]);
-  useLayoutEffect(() => {
-    if (!ready) return;
-    if (fit.l) { fit.l = false; apply('l', fitLevels(lbody.current)); }
-    if (fit.r) { fit.r = false; apply('r', fitLevels(rbody.current)); }
   }, [ready]);
   const synced = useRef(null);
   useLayoutEffect(() => {
@@ -152,10 +151,12 @@ export function FilesPage() {
   const flowSig = jobs ? [...jobs.flows.now].sort().join('|') + '#' + [...jobs.flows.wait].sort().join('|') : '';
   const flows = useMemo(() => (jobs ? jobs.flows : { now: new Set(), wait: new Set() }), [flowSig]);
 
-  const c = A ? tally(A.files) : {};
-  let nfiles = 0; if (T) (function w(n) { if (n.type === 'file') { if (n.status !== 'new' && n.status !== 'ignored') nfiles++; } else n.kids.forEach(w); })(T.root);
-  const newKeys = A ? A.files.filter((f) => f.status === 'new').map((f) => f.key) : [];
-  const count = (k) => (k === 'all' ? A.files.length : c[k] || 0);
+  const inF = useMemo(() => (A ? inFocus(A, focusRel) : null), [A, focusRel]);
+  const files = useMemo(() => (A ? A.files.filter(inF) : []), [A, inF]);
+  const c = tally(files);
+  let nfiles = 0; if (top) (function w(n) { if (n.type === 'file') { if (n.status !== 'new' && n.status !== 'ignored') nfiles++; } else n.kids.forEach(w); })(top);
+  const newKeys = files.filter((f) => f.status === 'new').map((f) => f.key);
+  const count = (k) => (k === 'all' ? files.length : c[k] || 0);
   const onHover = (e) => {
     const r = e.target.closest && e.target.closest('.frow'); if (!r || !host.current.contains(r)) return arrowsApi.hover(null);
     if (r.classList.contains('lf')) return arrowsApi.hover({ id: 'f:' + r.dataset.sel, one: true, keys: new Set([r.dataset.sel]) });
@@ -201,9 +202,9 @@ export function FilesPage() {
           <${RightTree} top=${top} open=${openR} q=${rq} hl=${hl} lock=${lock} dest=${dest} focusRel=${focusRel} toggle=${onToggle} incoming=${onIncoming} focus=${onFocus} treeRef=${rtree} />
         </div>
       </section>
-      <${OrganizePane} o=${o} host=${host} left=${rbody} />
-      <${Arrows} refs=${{ host, lbody, rbody }} api=${arrowsApi} A=${A} dest=${dest} picked=${picked} flows=${flows} flowSig=${flowSig} mode=${mode} ver=${ver} />
-      <p class="hint">${organizing ? organizeHint(o) : 'Arrows show where new files will be saved: dashed is suggested, solid is your choice. Right-click for more.'}</p>` : data && data.error ? html`<div class="empty"><b>Could not read your folders</b>${data.error}</div>` : null}
+      <${OrganizePane} o=${o} host=${host} left=${rbody} focusRel=${focusRel} />
+      <${Arrows} refs=${{ host, lbody, rbody }} api=${arrowsApi} A=${A} lm=${lm} dest=${dest} picked=${picked} flows=${flows} flowSig=${flowSig} mode=${mode} ver=${ver} />
+      <p class="hint">${organizing ? organizeHint(o, focusRel) : 'Arrows show where new files will be saved: dashed is suggested, solid is your choice. Right-click for more.'}</p>` : data && data.error ? html`<div class="empty"><b>Could not read your folders</b>${data.error}</div>` : null}
     </div></div>
   </div>`;
 }

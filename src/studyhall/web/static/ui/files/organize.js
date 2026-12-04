@@ -229,13 +229,13 @@ export function OrganizeTools({ o, sel, focusRel }) {
     ${plan ? html`
       <button disabled=${!!busy} title="Changing the layout or names plans again" onClick=${discard}>Discard plan</button>
       <button class="primary" id="oapply" disabled=${!!busy || !total} onClick=${apply}>${busy === 'apply' ? 'Applying…' : `Apply ${plural(total, 'change')}`}</button>` : html`
-      <button class=${what ? '' : 'primary'} disabled=${!!busy} title="Plan every module folder" onClick=${() => make([])}>${busy === 'plan' && !what ? 'Planning…' : 'Plan all modules'}</button>
+      ${focusRel ? null : html`<button class=${what ? '' : 'primary'} disabled=${!!busy} title="Plan every module folder" onClick=${() => make([])}>${busy === 'plan' && !what ? 'Planning…' : 'Plan all modules'}</button>`}
       ${what ? html`<button class="primary" id="oplan" disabled=${!!busy} title=${scope.join('\n')} onClick=${() => make(scope)}>${busy === 'plan' ? 'Planning…' : what}</button>` : null}`}`;
 }
 
-export function organizeHint(o) {
+export function organizeHint(o, focusRel) {
   const { plan, plans, rows, open, total } = o;
-  if (!plan) return 'Select folders or files on the left, or plan all modules. Nothing moves until you apply.';
+  if (!plan) return `Select folders or files on the left, or plan ${focusRel ? 'this folder' : 'all modules'}. Nothing moves until you apply.`;
   if (!plans.length) return 'Already organized: every file fits the layout and name styles.';
   const folders = plans.reduce((s, p) => s + p.folders.filter((f) => !f.collision).length, 0), empty = plans.reduce((s, p) => s + p.empty.length, 0);
   const conflicts = plans.reduce((s, p) => s + p.conflicts, 0), files = rows.filter((r) => r.checked && r.to !== r.from).length;
@@ -243,7 +243,7 @@ export function organizeHint(o) {
     empty ? plural(empty, 'emptied folder') + ' removed' : '', open.length ? `${open.length} not placed` : '', conflicts ? plural(conflicts, 'conflict') : '', total ? 'one Undo reverses it all' : ''].filter(Boolean).join(' · ');
 }
 
-export function OrganizePane({ o, host, left }) {
+export function OrganizePane({ o, host, left, focusRel }) {
   const { plan, plans, busy, edit, setEdit, closed, setClosed, toggle, step, q, setQ, onCheck, onEdit, open, ask, trees, colours, active } = o;
   const body = useRef(null);
   useLayoutEffect(() => { if (plans.length) { const ch = fitLevels(body.current); if (ch) setClosed(new Set(ch.shut)); } }, [plan]);
@@ -258,7 +258,7 @@ export function OrganizePane({ o, host, left }) {
       <div class="search sm"><${Icon} name="search" /><input type="search" placeholder="Filter" value=${q} aria-label="Filter the plan" onInput=${(e) => setQ(e.target.value.trim().toLowerCase())} /></div>
     </div></header>
     <div class="pbody obody" ref=${body}>
-      ${!plan ? html`<div class="empty"><b>No plan yet</b>Pick folders on the left, or plan all modules.</div>`
+      ${!plan ? html`<div class="empty"><b>No plan yet</b>${`Pick folders on the left, or plan ${focusRel ? baseOf(focusRel) : 'all modules'}.`}</div>`
         : !plans.length ? html`<div class="empty"><b>Already organized.</b>${plan.tidy ? plural(plan.tidy, 'module') + ' checked.' : ''}</div>`
         : html`<ul class="tree otree" role="tree" aria-label="Folders after the plan">${trees.map((t, i) => html`<${PlanDir} key=${t.rel} n=${t} base=${plans[i].folder} closed=${closed} toggle=${toggle} colours=${colours} rp=${rp} isRoot=${true} q=${q} />`)}</ul>`}
     </div>

@@ -26,10 +26,13 @@ Step-by-step pictures: [Getting started](docs/GUIDE.md#getting-started).
 
 ### Mac app
 1. Download `studyhall-desktop-macos-arm64.dmg` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest).
-2. Open it and drag **Studyhall** to **Applications** (newer macOS may offer *Install this app?* instead: press **Install**).
-3. Open Studyhall. It is not signed yet, so the first time macOS refuses to open it. On macOS 15 or later: open *System Settings › Privacy &
-   Security*, scroll down and press **Open Anyway**. On macOS 14 or earlier: right-click Studyhall in Applications, choose **Open**, then **Open** again.
-4. Pick your university, press **Sign in to Moodle** and log in as usual, then choose your study folder.
+2. Open it and drag **Studyhall** to **Applications**. Keep the `.dmg` in Downloads or delete it; it is not needed any more.
+3. The app is not signed yet, so macOS refuses it the first time. Clear the download mark once in Terminal:
+   ```bash
+   xattr -d com.apple.quarantine /Applications/Studyhall.app
+   ```
+   Or open it once, then *System Settings › Privacy & Security* › **Open Anyway** (macOS 14 or earlier: right-click it › **Open** › **Open**).
+4. Open Studyhall. Pick your university, press **Sign in to Moodle** and log in as usual, then choose your study folder.
 
 Claude Code (for AI notes) and the Kokoro voice (for audio guides) install from *Settings › Add-ons*.
 

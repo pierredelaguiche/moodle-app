@@ -6,7 +6,7 @@ const parent = (rel) => App.Files.parent(rel);
 function seen(el) { while (el && el.offsetParent === null) { const li = el.closest('li'), up = li && li.parentElement.closest('li.dir'); el = up ? up.firstElementChild : null; } return el; }
 
 function measure(o, hover, cache) {
-  const host = o.refs.host.current, lbody = o.refs.lbody.current, rbody = o.refs.rbody.current; if (!host || !lbody || !rbody || !o.A) return null;
+  const host = o.refs.host.current, lbody = o.refs.lbody.current, rbody = o.refs.rbody.current; if (!host || !lbody || !rbody || !o.A || !o.lm) return null;
   const hb = host.getBoundingClientRect(), lb = lbody.getBoundingClientRect(), rb = rbody.getBoundingClientRect(), wide = lb.right <= rb.left + 1;
   host.classList.toggle('stacked', !wide);
   if (!wide) return { w: 0, h: 0, lines: [] };
@@ -18,13 +18,14 @@ function measure(o, hover, cache) {
   const elL = cache.elL, elR = cache.elR;
   const targetRow = (folder) => { for (let rel = folder; ; rel = parent(rel)) { const el = elR.get(rel); if (el && el.offsetParent !== null) return el; if (!rel) return null; } };
   const picked = o.picked, fl = o.flows;
-  const news = o.A.files.filter((f) => f.status === 'new' && elL.has(f.key));
-  const here = o.A.files.filter((f) => (f.status === 'downloaded' || f.status === 'update') && f.rel && elL.has(f.key) && (picked.has(f.key) || (!!hover && !!hover.one && hover.keys.has(f.key))));
+  const inL = (f) => o.lm.nodes.has(f.key), anchor = (f) => { for (const id of [f.key, ...(o.lm.up.get(f.key) || [])]) { const el = seen(elL.get(id)); if (el) return el; } return null; };
+  const news = o.A.files.filter((f) => f.status === 'new' && inL(f));
+  const here = o.A.files.filter((f) => (f.status === 'downloaded' || f.status === 'update') && f.rel && inL(f) && (picked.has(f.key) || (!!hover && !!hover.one && hover.keys.has(f.key))));
   const strong = (f) => picked.has(f.key) || fl.now.has(f.key) || fl.wait.has(f.key) || (!!hover && (hover.keys ? hover.keys.has(f.key) : under(f.folder, hover.dir)));
   const all = o.mode === 'all' && news.length <= ARROW_MAX, lines = new Map();
   for (const f of [...news, ...here]) {
     const isHere = f.status !== 'new', on = isHere || strong(f); if (!on && !all) continue;
-    const a = seen(elL.get(f.key)), t = targetRow(f.folder); if (!a || !t) continue;
+    const a = anchor(f), t = targetRow(f.folder); if (!a || !t) continue;
     const id = (a.dataset.sel || '') + '\n' + (t.dataset.dir || '') + (isHere ? '\nh' : ''), old = lines.get(id);
     if (old) { old.on = old.on || on; old.flow = old.flow || fl.now.has(f.key); old.wait = old.wait || fl.wait.has(f.key); old.mine = old.mine && f.chosen; continue; }
     lines.set(id, { id, a, t, on, flow: fl.now.has(f.key), wait: fl.wait.has(f.key), mine: !!f.chosen, here: isHere, c: colourOf(o.dest, f.folder) });

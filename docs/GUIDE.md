@@ -36,8 +36,8 @@ until you press *Download all new* or tick files and press *Download*.
 ## If you get stuck
 **Which Mac do I have?** Apple menu › *About This Mac*. *Chip: Apple M…* → the Mac app. *Processor: Intel* → the code version (README).
 
-**macOS will not open the app.** Open it once, then *System Settings › Privacy & Security* › *Open Anyway*. macOS 14 and earlier:
-right-click the app › *Open*. Only the first time.
+**macOS will not open the app.** In Terminal: `xattr -d com.apple.quarantine /Applications/Studyhall.app`, then open it again. Or open it
+once, then *System Settings › Privacy & Security* › *Open Anyway* (macOS 14 and earlier: right-click the app › *Open*). Only the first time.
 
 **Signing in from a browser** (Windows, Linux). After you log in, Moodle tries to open an address starting
 `moodlemobile://`. Copy it, paste it into the app, press *Connect*. Can't find it? Press *I cannot find that address*.
@@ -67,6 +67,7 @@ sign-in stay. **Remove:** remove add-ons in *Settings › Add-ons*, then delete 
 - **Zip files.** A zip whose folder already exists counts as downloaded. Right-click a zip › *Extract here* to unpack it beside the zip.
 - **Organize** (top of Files) tidies folders you already have. Press *Plan all modules* (or select some and *Plan selected*), check the arrows, untick what should stay, press
   *Apply*. *Undo last organize* reverses all of it.
+- **Focus** on a folder (right side) to work on just that folder: the Moodle list, *Download all new* and Organize then cover only it.
 - **Week numbers.** "Week 3" in a file name beats the Moodle section it was put in. `studyhall audit` lists files in the wrong week folder.
 - Right-click anything for more. `p` previews a file. Delete sends one file to the trash.
 
@@ -146,6 +147,7 @@ The Mac app needs none of these. Install extras with the app's Python: `.venv/bi
 | Part | For | Install |
 |---|---|---|
 | `[pdf]` | reading PDFs (`studyhall status` says if it works) | installed by `start.py`; included in every download |
+| `[tls]` | uses the system's certificates for HTTPS (`studyhall status`: `certificates:`) | included in every download; rarely needed from code |
 | Claude Code | notes and chat on your Claude plan | *Settings › Add-ons*, then sign in once |
 | Kokoro add-on | audio guides | *Settings › Add-ons* (about 1.2 GB) |
 | Model server | AI on your computer | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp |

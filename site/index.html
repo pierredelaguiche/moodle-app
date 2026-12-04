@@ -103,8 +103,8 @@
   <h3>Mac app (recommended)</h3>
   <p class="note">Macs with Apple silicon (M1 or newer; Apple menu › About This Mac shows the chip), macOS 11 or newer. Its own window, one-click Moodle sign-in, add-ons for AI and voice.</p>
   <ol>
-    <li>Download <code>studyhall-desktop-macos-arm64.dmg</code> from the <a href="https://github.com/pierredelaguiche/studyhall/releases/latest">latest release</a>, open it and drag Studyhall to Applications (or press <em>Install</em> if macOS offers it).</li>
-    <li>It is not signed yet, so macOS refuses it the first time. macOS 15 or later: System Settings › Privacy &amp; Security › <b>Open Anyway</b>. macOS 14 or earlier: right-click it › <b>Open</b> › <b>Open</b>.</li>
+    <li>Download <code>studyhall-desktop-macos-arm64.dmg</code> from the <a href="https://github.com/pierredelaguiche/studyhall/releases/latest">latest release</a>, open it and drag Studyhall to Applications.</li>
+    <li>It is not signed yet, so macOS refuses it the first time. In Terminal, run <code>xattr -d com.apple.quarantine /Applications/Studyhall.app</code> once. Or: System Settings › Privacy &amp; Security › <b>Open Anyway</b> (macOS 14 or earlier: right-click it › <b>Open</b> › <b>Open</b>).</li>
     <li>Pick your university, press <b>Sign in to Moodle</b>, log in as usual, and choose your study folder.</li>
   </ol>
   <h3>Windows and Linux</h3>

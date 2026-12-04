@@ -14,7 +14,7 @@ const LeftGroup = memo(function LeftGroup({ g, p, open }) {
       <${SelBox} /><${Chev} on=${p.toggle} /><span class="fic"><${Icon} name="folder" /></span><span class="name">${g.title}</span>${g.sub ? html`<span class="faint sm">${g.sub}</span>` : null}
       <span class="fmeta">${todo || g.files.length + ' ✓'}</span>
     </div>
-    <ul role="group">${g.kids.map((k) => (k.file ? html`<${LeftFile} key=${k.file.key} k=${k} p=${p} />` : html`<${LeftGroup} key=${k.id} g=${k} p=${p} open=${open} sig=${openSig(groupIds(k), open)} />`))}</ul>
+    <ul role="group">${!on ? null : g.kids.map((k) => (k.file ? html`<${LeftFile} key=${k.file.key} k=${k} p=${p} />` : html`<${LeftGroup} key=${k.id} g=${k} p=${p} open=${open} sig=${openSig(groupIds(k), open)} />`))}</ul>
   </li>`;
 }, (a, b) => a.g === b.g && a.p === b.p && a.sig === b.sig);
 
@@ -63,8 +63,9 @@ function Inc({ n, count, kind, colour, p }) {
 const RightDir = memo(function RightDir({ n, p, isRoot, open, hl }) {
   if (!match(n, p.q)) return null;
   const locked = p.lock.has(n.rel), w = waiting(n), inc = n.kids.filter((k) => k.type === 'file' && k.status === 'new').length;
-  const kids = n.kids.map((k) => (k.type === 'file' ? (k.status === 'new' || k.status === 'ignored' || !match(k, p.q) ? null : html`<${RightFile} key=${'f' + k.rel} n=${k} />`) : html`<${RightDir} key=${'d' + k.rel} n=${k} p=${p} open=${open} hl=${hl} sig=${dirSig(k, open, hl)} />`)).filter(Boolean);
   const on = isRoot || n.rel === p.focusRel || open.has(n.rel) || !!p.q, lit = hl.has(n.rel);
+  const shown = (k) => k.type === 'dir' || (k.status !== 'new' && k.status !== 'ignored');
+  const kids = !on ? [] : n.kids.map((k) => (k.type === 'file' ? (k.status === 'new' || k.status === 'ignored' || !match(k, p.q) ? null : html`<${RightFile} key=${'f' + k.rel} n=${k} />`) : html`<${RightDir} key=${'d' + k.rel} n=${k} p=${p} open=${open} hl=${hl} sig=${dirSig(k, open, hl)} />`)).filter(Boolean);
   return html`<li class=${'dir' + (on ? ' open' : '') + (isRoot ? ' root' : '') + (n.virtual ? ' virtual' : '')} role="treeitem" aria-expanded=${String(on)} data-open=${n.rel} data-pane="r" data-dir=${n.rel}>
     <div class=${'frow dir' + (isRoot ? ' rootrow' : '') + (lit ? ' hl' : '')} draggable=${isRoot || locked ? undefined : 'true'} data-sel=${isRoot ? undefined : 'p:' + n.rel} data-dir=${n.rel} data-parent=${isRoot ? undefined : App.Files.parent(n.rel)} title=${n.rel || 'Your study folder'}>
       ${isRoot ? null : html`<${SelBox} />`}${isRoot ? html`<span class="chev ph"></span>` : html`<${Chev} on=${p.toggle} />`}<span class="fic"><${Icon} name="folder" /></span><span class="name">${isRoot ? 'Study folder' : n.name}</span>
@@ -73,7 +74,7 @@ const RightDir = memo(function RightDir({ n, p, isRoot, open, hl }) {
       ${isRoot || n.rel === p.focusRel ? null : html`<span class="acts inl focusbtn"><button data-nosel="" title="Show only this folder on this side" onClick=${(e) => { e.stopPropagation(); p.focus(n.rel); }}>Focus</button></span>`}
       <${Inc} n=${n} count=${inc} kind=${w === inc || isRoot ? 'direct solo' : 'direct'} colour=${n.rel} p=${p} />
       ${isRoot || w === inc ? null : html`<${Inc} n=${n} count=${w} kind="total" colour=${firstDest(n, p.dest) || n.rel} p=${p} />`}
-      <span class="fmeta">${kids.length || isRoot || n.virtual ? '' : 'empty'}</span>
+      <span class="fmeta">${(on ? kids.length : n.kids.some(shown)) || isRoot || n.virtual ? '' : 'empty'}</span>
     </div>
     <ul role="group">${kids}</ul>
   </li>`;

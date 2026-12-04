@@ -271,6 +271,14 @@ def cmd_probe(args):
     probe.run(ctx.moodle, courses, ctx.settings.home / "probe_report.json")
 
 
+def certificates():
+    import ssl
+    if type(ssl.create_default_context()).__module__.startswith("truststore"):
+        return "system trust store"
+    p = ssl.get_default_verify_paths()
+    return p.cafile or p.capath or f"none found (looked in {p.openssl_cafile})"
+
+
 def cmd_status(args):
     ctx = build_ctx(args, need_moodle=False, need_root=False)
     print(f"studyhall {__version__}   data: {ctx.settings.home}   schema v{db.schema_version(ctx.conn)}")
@@ -282,6 +290,7 @@ def cmd_status(args):
           f"site: {ctx.settings_repo.get('site', {}).get('release', 'unknown')}")
     from .notes.extract import pdf_support
     print(f"pdf: {pdf_support()}")
+    print(f"certificates: {certificates()}")
 
 
 def main(argv=None):

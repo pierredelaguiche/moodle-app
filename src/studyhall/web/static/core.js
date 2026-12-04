@@ -288,7 +288,8 @@ function Selectable(root, o) {
   if (!root.getAttribute('aria-label')) root.setAttribute('aria-label', o.label || 'List; arrow keys move, Space selects');
   const all = () => $$(rowSel, root), isGroup = (r) => r.hasAttribute('data-group'), idOf = (r) => r.dataset.sel;
   const shown = (r) => r.offsetParent !== null, leaves = () => all().filter((r) => !isGroup(r)), rows = () => all().filter(shown);
-  const members = (r) => $$(rowSel, r.closest('[data-gscope]') || r.parentElement).filter((x) => !isGroup(x)).map(idOf);
+  const members = (r) => (o.members ? o.members(idOf(r)) : $$(rowSel, r.closest('[data-gscope]') || r.parentElement).filter((x) => !isGroup(x)).map(idOf));
+  const known = () => (o.ids ? o.ids() : leaves().map(idOf));
   const rowOf = (t) => { const r = t.closest && t.closest(rowSel); return r && root.contains(r) ? r : null; };
   const interactive = 'button,a,input,select,textarea,[data-nosel]';
   const rangeIds = (a, b) => { const ids = leaves().filter(shown).map(idOf); let i = ids.indexOf(a), j = ids.indexOf(b); if (i < 0) i = j; if (i < 0 || j < 0) return []; return ids.slice(Math.min(i, j), Math.max(i, j) + 1); };
@@ -307,15 +308,15 @@ function Selectable(root, o) {
   function change() { apply(); o.onChange && o.onChange(api.ids()); SelBar.extend(sel.size, leaves().length, () => api.all()); }
 
   const api = {
-    ids: () => leaves().map(idOf).filter((i) => sel.has(i)),
+    ids: () => known().filter((i) => sel.has(i)),
     has: (i) => sel.has(i), size: () => sel.size, focusId: () => focus,
-    set(ids) { const have = new Set(leaves().map(idOf)); sel.clear(); put(ids.filter((i) => have.has(i))); commit(); change(); },
+    set(ids) { const have = new Set(known()); sel.clear(); put(ids.filter((i) => have.has(i))); commit(); change(); },
     add(ids) { put(ids); commit(); change(); },
     remove(ids) { drop(ids); commit(); change(); },
     clear() { sel.clear(); commit(); change(); },
     all() { api.set(leaves().filter(shown).map(idOf)); root.focus({ preventScroll: true }); },
-    refresh() { const have = new Set(leaves().map(idOf)); for (const i of [...sel]) if (!have.has(i)) sel.delete(i); if (focus && !all().some((r) => idOf(r) === focus)) focus = null; commit(); change(); },
-    sync() { const have = new Set(leaves().map(idOf)); let lost = false; for (const i of [...sel]) if (!have.has(i)) { sel.delete(i); lost = true; } if (focus && !all().some((r) => idOf(r) === focus)) focus = null; if (lost) { for (const i of [...base]) if (!have.has(i)) base.delete(i); change(); } else apply(); },
+    refresh() { const have = new Set(known()); for (const i of [...sel]) if (!have.has(i)) sel.delete(i); if (focus && !all().some((r) => idOf(r) === focus)) focus = null; commit(); change(); },
+    sync() { const have = new Set(known()); let lost = false; for (const i of [...sel]) if (!have.has(i)) { sel.delete(i); lost = true; } if (focus && !all().some((r) => idOf(r) === focus)) focus = null; if (lost) { for (const i of [...base]) if (!have.has(i)) base.delete(i); change(); } else apply(); },
     pickRow(r) { pick(r, {}); },
 
     step(d) { const rs = leaves().filter(shown); if (!rs.length) return; const ids = rs.map(idOf), cur = api.ids().find((i) => ids.includes(i)), i = cur ? ids.indexOf(cur) : -1;

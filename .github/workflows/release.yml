@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python -m pip install ".[pdf]" pyinstaller
+      - run: python -m pip install ".[pdf,tls]" pyinstaller
       - run: pyinstaller --noconfirm --onedir --name studyhall --collect-data studyhall --collect-submodules studyhall packaging/launcher.py
       - name: Smoke test
         shell: bash
@@ -46,11 +46,12 @@ jobs:
           "$exe" --home "$RUNNER_TEMP/home" init
           "$exe" --home "$RUNNER_TEMP/home" status | tee status.txt
           grep -q "pdf: PDFium" status.txt
+          grep -q "certificates: system trust store" status.txt
       - name: Archive
         shell: bash
         run: |
           cp packaging/README.txt LICENSE dist/studyhall/
-          python packaging/notices.py --out dist/studyhall/THIRD-PARTY-NOTICES.txt --extra pdf
+          python packaging/notices.py --out dist/studyhall/THIRD-PARTY-NOTICES.txt --extra pdf --extra tls
           cd dist
           if [ "$RUNNER_OS" = "Windows" ]; then 7z a "../studyhall-${{ matrix.name }}.zip" studyhall; else zip -qr "../studyhall-${{ matrix.name }}.zip" studyhall; fi
       - uses: actions/upload-artifact@v7
@@ -73,7 +74,9 @@ jobs:
         run: |
           app=desktop/src-tauri/target/release/bundle/macos/Studyhall.app
           "$app/Contents/Resources/studyhall/studyhall" --home "$RUNNER_TEMP/home" init
-          "$app/Contents/Resources/studyhall/studyhall" --home "$RUNNER_TEMP/home" status | grep "pdf: PDFium"
+          "$app/Contents/Resources/studyhall/studyhall" --home "$RUNNER_TEMP/home" status | tee status.txt
+          grep -q "pdf: PDFium" status.txt
+          grep -q "certificates: system trust store" status.txt
           cp desktop/src-tauri/target/release/bundle/dmg/*.dmg studyhall-desktop-macos-arm64.dmg
       - uses: actions/upload-artifact@v7
         with:

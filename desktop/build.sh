@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python3 -m venv "$work/venv"
 "$work/venv/bin/python" -m pip install --quiet --disable-pip-version-check --upgrade pip
-"$work/venv/bin/python" -m pip install --quiet --disable-pip-version-check pyinstaller dmgbuild "$root[pdf]"
+"$work/venv/bin/python" -m pip install --quiet --disable-pip-version-check pyinstaller dmgbuild "$root[pdf,tls]"
 cd "$work"
 "$work/venv/bin/pyinstaller" --noconfirm --onedir --name studyhall --collect-data studyhall --collect-submodules studyhall \
   --distpath "$work/dist" --workpath "$work/build" --specpath "$work/build" "$root/packaging/launcher.py"
@@ -15,7 +15,7 @@ mkdir -p "$here/sidecar"
 ditto "$work/dist/studyhall" "$here/sidecar/studyhall"
 cp "$root/LICENSE" "$here/sidecar/studyhall/LICENSE"
 PATH="$HOME/.cargo/bin:$PATH" "$work/venv/bin/python" "$root/packaging/notices.py" --out "$here/sidecar/studyhall/THIRD-PARTY-NOTICES.txt" \
-  --extra pdf --cargo "$here/src-tauri/Cargo.toml"
+  --extra pdf --extra tls --cargo "$here/src-tauri/Cargo.toml"
 cd "$here"
 npm install --silent --no-audit --no-fund
 dmg=0

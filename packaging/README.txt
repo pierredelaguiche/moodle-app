@@ -2,7 +2,8 @@ Studyhall
 
 Start it:
   macOS    Double-click studyhall. The first time, macOS blocks it because it is not signed.
-           macOS 15 or later: System Settings > Privacy & Security, scroll down, Open Anyway.
+           In Terminal, in this folder: xattr -dr com.apple.quarantine .
+           Or, macOS 15 or later: System Settings > Privacy & Security, scroll down, Open Anyway.
            macOS 14 or earlier: right-click studyhall, choose Open, then Open again.
   Windows  Double-click studyhall.exe. If SmartScreen warns, choose More info, then Run anyway.
   Linux    Run ./studyhall from a terminal.

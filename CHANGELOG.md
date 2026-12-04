@@ -21,10 +21,18 @@
 - **Nothing left running.** Quitting the Mac app, or *Stop Studyhall*, ends the server, the Kokoro voice server and the window together; no crash
   report on quit. *Skip for now* in the wizard is remembered per data folder. Needs the new Mac app build.
 - *Extract here* is offered for `.zip` files only.
+- **Docs: Mac first launch** with `xattr -d com.apple.quarantine /Applications/Studyhall.app` as the first option.
 - **Mac installer window.** The `.dmg` opens with a background that says to drag Studyhall into Applications, and how to open it the first time.
 - **PDFs are read with pypdfium2** (PDFium; BSD-3-Clause / Apache-2.0) instead of PyMuPDF (AGPL), so every download is MIT with
   permissively licensed parts only. Text and slide pictures work as before; the Mac app is 49 MB instead of 122 MB. Installs from the code
   pick it up through `[pdf]` (`start.py` does this); PyMuPDF can then be removed with `pip uninstall pymupdf`.
+- **Faster Files page.** Closed folders are no longer drawn until opened, downloads refresh the page at most every 3 seconds, and new
+  folders start with courses open and weeks closed.
+- **Focus applies everywhere.** With a folder focused, *Download all new*, *Ignore all new*, the counts and Organize cover only that folder
+  (*Plan all modules* is hidden; plan the focused folder instead).
+- **Fixed: "certificate verify failed" in the downloaded apps** (Mac app and ready-to-run folders): Moodle and online models could not be
+  reached, and the Mac sign-in window stayed blank. The bundled Python looked for certificates in a folder that exists only on the build
+  machine; packaged apps now use the system trust store (`truststore`, MIT, extra `[tls]`). `studyhall status` shows a `certificates:` line.
 - **Licences.** MIT is declared in `pyproject.toml` (SPDX `license = "MIT"`, which also silences the setuptools warnings), the desktop
   manifests and the app bundle. The Mac app and the ready-to-run folders include `LICENSE` and `THIRD-PARTY-NOTICES.txt` (every bundled
   Python package, Python itself and each Rust crate, with licence texts), made by `packaging/notices.py`.

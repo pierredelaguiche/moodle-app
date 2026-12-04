@@ -57,6 +57,12 @@ def expand_all(ui):
     goto(ui, "files")
     ui.page.wait_for_selector(".org .pane.left .frow")
     ui.page.locator("select.show").select_option("all")
+    btn = ui.page.locator(".org:not(.organizing) .pane.left header button", has_text="Expand")
+    for _ in range(6):
+        if not ui.page.locator(".pane.left li.dir:not(.open)").count():
+            break
+        btn.click()
+        ui.page.wait_for_timeout(120)
     ui.page.wait_for_selector(LEAF)
 
 

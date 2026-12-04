@@ -14,7 +14,7 @@ export const colourOf = (dest, folder) => (dest.has(folder) ? dest.get(folder) :
 
 export function defaultOpen(A, T) {
   const l = new Set(), r = new Set();
-  A.courses.forEach((c) => l.add('c:' + c.id)); for (let y = 0; y < 10; y++) l.add('y:' + y); A.files.forEach((f) => l.add(`w:${f.course}:${f.section}`));
+  A.courses.forEach((c) => l.add('c:' + c.id)); for (let y = 0; y < 10; y++) l.add('y:' + y);
   T.root.kids.forEach((d) => { if (d.type === 'dir') r.add(d.rel); });
   return [l, r];
 }
@@ -22,11 +22,17 @@ export function defaultOpen(A, T) {
 const where = (f, course) => { if (!f.rel) return ''; const b = course.folder || ''; return f.folder === b ? 'module folder' : b && f.folder.startsWith(b + '/') ? f.folder.slice(b.length + 1) : f.folder; };
 const yearOf = (c) => { const m = /[A-Z]{3,6}\.?(\d)\d{2}(?!\d)/.exec(((c.short || '') + ' ' + (c.name || '')).toUpperCase()); return m ? +m[1] : 0; };
 
+const courseIn = (focusRel) => (c) => !focusRel || under(c.folder || '', focusRel) || under(focusRel, c.folder || '\u0000');
+export function inFocus(A, focusRel) {
+  if (!focusRel) return () => true;
+  const fc = courseIn(focusRel), byId = new Map(A.courses.map((c) => [c.id, c]));
+  return (f) => { const c = byId.get(f.course); return !!c && fc(c) && (under(c.folder || '', focusRel) || under(f.folder || '', focusRel)); };
+}
+
 export function leftModel(A, o) {
-  const nodes = new Map(), focusRel = o.focusRel;
+  const nodes = new Map(), up = new Map(), focusRel = o.focusRel;
   const group = (id, title, sub, files, kids) => { nodes.set(id, { group: true, files }); return { id, title, sub, files, kids }; };
-  const fc = (c) => !focusRel || under(c.folder || '', focusRel) || under(focusRel, c.folder || '\u0000');
-  const ff = (f) => { if (!focusRel) return true; const c = A.courses.find((x) => x.id === f.course); if (!c || !fc(c)) return false; return under(c.folder || '', focusRel) || under(f.folder || '', focusRel); };
+  const fc = courseIn(focusRel), ff = inFocus(A, focusRel);
   const vis = A.files.filter((f) => ff(f) && (o.show === 'all' || f.status === o.show || (o.show === 'downloaded' && f.status === 'extracted')) && (!o.q || (f.name + ' ' + f.sec + ' ' + f.activity).toLowerCase().includes(o.q)));
   const years = [...new Set(A.courses.filter(fc).map(yearOf))].sort((a, b) => (a || 99) - (b || 99)), byYear = years.length > 1, top = [];
   for (const yr of years) {
@@ -39,13 +45,13 @@ export function leftModel(A, o) {
         const [title, sub] = A.group_by === 'week'
           ? [w === 0 ? 'General' : /^week\s*\d+$/i.test(nm) ? nm : 'Week ' + w, w && nm && !/^week\s*\d+$/i.test(nm) ? nm : '']
           : [nm || (w === 0 ? 'General' : 'Section ' + w), ''];
-        return group(`w:${course.id}:${w}`, title, sub, wf, wf.map((f) => { nodes.set(f.key, f); return { file: f, to: where(f, course) }; }));
+        return group(`w:${course.id}:${w}`, title, sub, wf, wf.map((f) => { nodes.set(f.key, f); up.set(f.key, [`w:${course.id}:${w}`, 'c:' + course.id, ...(byYear ? ['y:' + yr] : [])]); return { file: f, to: where(f, course) }; }));
       }));
       (byYear ? yk : top).push(node);
     }
     if (byYear && yk.length) top.push(group('y:' + yr, yr ? 'Year ' + yr : 'Other courses', '', vis.filter((f) => yearOf(A.courses.find((c) => c.id === f.course) || {}) === yr), yk));
   }
-  return { top, nodes };
+  return { top, nodes, up };
 }
 
 export const match = (n, q) => !q || n.name.toLowerCase().includes(q) || (n.type === 'dir' && n.kids.some((k) => match(k, q)));
