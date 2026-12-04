@@ -3,7 +3,6 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -45,12 +44,6 @@ def size_of(*paths):
                     except OSError:
                         pass
     return total
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class Addons:
@@ -186,25 +179,29 @@ class Addons:
                 return self.url
             if not self.python.exists():
                 raise tts.TTSError("The Kokoro add-on is not installed (Settings › Add-ons).")
-            port = free_port()
-            self.proc = subprocess.Popen([str(self.python), str(SERVER), "--port", str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            self.proc = subprocess.Popen([str(self.python), str(SERVER), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, env=self.env(), text=True, errors="replace", **procs.GROUP)
-            self.url = f"http://127.0.0.1:{port}/v1"
-            ready, lines = threading.Event(), []
+            ready, lines, port = threading.Event(), [], []
 
             def pump(p):
                 for line in p.stdout:
-                    if line.startswith("KOKORO_READY"):
+                    if line.startswith("KOKORO_READY ") and not ready.is_set():
+                        port.append(line.split()[1])
                         ready.set()
                     lines.append(line.rstrip())
                     del lines[:-20]
-            threading.Thread(target=pump, args=(self.proc,), daemon=True).start()
-            end = time.monotonic() + wait
+            reader = threading.Thread(target=pump, args=(self.proc,), daemon=True)
+            reader.start()
+            start, end = time.monotonic(), time.monotonic() + wait
             while not ready.wait(0.1):
-                if self.proc.poll() is not None or time.monotonic() > end:
+                code = self.proc.poll()
+                if code is not None or time.monotonic() > end:
                     procs.end_tree(self.proc, force=True)
+                    reader.join(2)
                     self.proc = None
-                    raise tts.TTSError("The Kokoro voice server did not start: " + " | ".join(lines[-3:]))
+                    why = f"exit code {code}" if code is not None else f"no answer after {time.monotonic() - start:.0f} s"
+                    raise tts.TTSError(f"The Kokoro voice server did not start ({why}): " + " | ".join(lines[-4:]))
+            self.url = f"http://127.0.0.1:{port[0]}/v1"
             return self.url
 
     def stop_voice(self):
