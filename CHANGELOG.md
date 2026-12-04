@@ -1,7 +1,34 @@
 # Changelog
 
+## 2.0.0 beta 2
+### Desktop app
+- **Simpler Moodle sign-in.** *Help › Quick start* is three steps: choose your university (from a list, or paste any Moodle page) and study
+  folder, *Sign in to Moodle*, fetch your files. In the desktop app the sign-in window catches the token; in a browser (`serve`, Docker) the paste
+  steps sit under the sign-in button. The desktop shell sets `STUDYHALL_DESKTOP=1`; `/api/setup` reports it with `desktop`, `universities` and `pending`.
+- **Sign in again.** When Moodle refuses the saved token (`invalidtoken`), the sidebar says *Moodle signed you out* with a *Sign in again* button, and
+  the Moodle card in Settings offers the same (`signed_out` in `/api/badges` and `/api/connections`).
+- **Settings › Add-ons** installs and removes optional parts, each with its status and size:
+  - *Claude Code* through Anthropic's official installer (a job), then *Sign in…* (opens Terminal with `claude` on macOS) and *Test*.
+  - *Kokoro voice*: uv, Python 3.12, Kokoro and its voice model in `<data folder>/addons` (about 1.2 GB). The app starts it as a local
+    voice server (`tts/kokoro_server.py`, the same API as the Kokoro container) when audio is made and stops it when it quits. MP3 is made with
+    `lameenc`, so ffmpeg is not needed. *Remove…* deletes the folder.
+  - *Ollama* and *LM Studio* are found when they run (their `/v1/models`), with *Use* plus a model name to make one the default AI model, or a link to get them.
+  - New config keys under `addons` (`claude_installer`, `uv_installer`, `kokoro_python`, `kokoro_packages`, `local_servers`) and the setting
+    *Start the Kokoro add-on when needed* (`addons.voice_autostart`, on).
+- If the desktop window is force-quit or crashes, its server now stops too (`STUDYHALL_STOP_ON_EOF`: `serve` stops when stdin closes).
+- **Mac download.** `release.yml` builds `studyhall-desktop-macos-arm64.dmg` (Apple silicon, unsigned) and attaches it to the draft release; the
+  project page has a *Download for Mac* button.
+- Rebuild Docker to get the new pages (`docker compose up -d --build`). Add-ons are for the Mac app and `serve`; Docker keeps its voice container.
+
 ## 2.0.0 beta 1
 The first version meant for sharing: everything below and in 1.1.0 beta 1 works end to end, with rough edges.
+
+### Desktop app (prototype, macOS)
+- `desktop/`: a Tauri 2 window that starts the bundled app (the PyInstaller folder the release already builds) on a free port and shows it. *Open
+  Moodle sign-in* opens a second window; when Moodle redirects to `moodlemobile://token=…` the window catches it, hands it to `/api/setup/token`
+  and closes, so there is nothing to paste. Quitting stops the server and everything it started; a second launch focuses the open window. Build
+  with `desktop/build.sh`. Unsigned. Tested on macOS with the mock Moodle; not yet with a real university login.
+- `serve` prints `STUDYHALL_READY {"port", "url", "owned"}` once it listens, for programs that start it.
 
 ### Install
 - **Finding your Moodle.** Type or paste any Moodle page, a known university's full name (*Lancaster University*; a town name alone is not enough), or the student portal; the app asks the site

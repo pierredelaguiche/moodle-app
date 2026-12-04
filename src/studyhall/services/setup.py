@@ -37,7 +37,9 @@ class Setup:
         key = providers._read_key(s.llm, s.home, ("ANTHROPIC_API_KEY", "LLM_API_KEY"))
         return {"site_url": s.site_url, "dest_root": str(s.dest_root or ""), "root_ok": root_ok, "site": site, "token": self._has_token(),
                 "connected": self.x.moodle is not None, "claude_login": bool(providers.find_claude_cli()), "api_key": bool(key), "claude_token": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")),
-                "provider": s.llm.get("provider") or "auto", "site_example": sites.example(), "complete": site and root_ok and self._has_token(), "home": str(s.home)}
+                "provider": s.llm.get("provider") or "auto", "site_example": sites.example(), "desktop": os.environ.get("STUDYHALL_DESKTOP") == "1",
+                "universities": sorted(({"name": k["name"], "url": k["url"], "country": k.get("country", "")} for k in sites.KNOWN), key=lambda k: k["name"]),
+                "pending": bool(self._pending), "site_name": sites.NAMES.get(s.site_url, ""), "complete": site and root_ok and self._has_token(), "home": str(s.home)}
 
     def _live(self):
         s = self.x.settings
@@ -78,7 +80,7 @@ class Setup:
 
     def finish(self, pasted):
         if not self._pending:
-            raise ValueError("Press 'Open Moodle sign-in' first, then paste the address Moodle sends you to.")
+            raise ValueError("Press 'Sign in to Moodle' first, then paste the address Moodle sends you to.")
         base, passport = self._pending
         try:
             token, _ = auth.parse(base, passport, pasted or "")

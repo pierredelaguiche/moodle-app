@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import signal
+import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -131,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, a.tracker())
             if u.path == "/api/setup":
                 return self._send(200, a.setup.status())
+            if u.path == "/api/addons":
+                return self._send(200, a.addons.status())
             if u.path == "/api/settings":
                 return self._send(200, config.editable(a.x.settings))
             if u.path == "/api/organization":
@@ -246,12 +249,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, a.setup.begin())
             elif path == "/api/setup/token":
                 r = a.setup.finish(body.get("pasted", ""))
+                a.signed_out = False
                 a.start("refresh", a.refresh)
                 return self._send(200, r)
             elif path == "/api/setup/claude-token":
                 return self._send(200, a.setup.save_claude_token(body["token"]) if body.get("token") else a.setup.remove_claude_token())
             elif path == "/api/setup/claude-test":
                 return self._send(200, a.chat.test_claude())
+            elif path == "/api/addons/install":
+                j = a.install_addon(str(body.get("id", "")))
+            elif path == "/api/addons/remove":
+                return self._send(200, a.remove_addon(str(body.get("id", ""))))
+            elif path == "/api/addons/voice":
+                return self._send(200, a.voice_addon(bool(body.get("on"))))
+            elif path == "/api/addons/claude-sign-in":
+                return self._send(200, a.addons.sign_in_claude())
             elif path == "/api/setup/key":
                 return self._send(200, a.setup.save_api_key(body.get("key", "")) if body.get("key") else a.setup.remove_api_key())
             elif path == "/api/settings":
@@ -479,6 +491,10 @@ def _open(url, how):
         pass
 
 
+def _ready(port, url, owned):
+    print("STUDYHALL_READY " + json.dumps({"port": port, "url": url, "owned": owned}), flush=True)
+
+
 def run(ctx, port=0, open_browser=True, how=None):
 
     token = _web_token(ctx.settings)
@@ -492,6 +508,7 @@ def run(ctx, port=0, open_browser=True, how=None):
         if _already_running(port, token):
             url = f"http://127.0.0.1:{port}/?t={token}"
             print(f"Already running: {url}")
+            _ready(port, url, False)
             _open(url, how)
             return
         print(f"Port {port} is in use by another program; using a free one (the address will differ this time).")
@@ -500,11 +517,21 @@ def run(ctx, port=0, open_browser=True, how=None):
     url = f"http://127.0.0.1:{Handler.port}/?t={app.token}"
 
     print(f"\nGUI running at:\n  {url}\n(Ctrl+C to stop; this address stays the same, so you can pin it)", flush=True)
+    _ready(Handler.port, url, True)
     app.start("refresh", app.refresh)
     _open(url, how)
 
     def on_term(*_):
         raise KeyboardInterrupt
+    if os.environ.get("STUDYHALL_STOP_ON_EOF") == "1":
+        def watch_parent():
+            try:
+                while sys.stdin.buffer.read(4096):
+                    pass
+            except (OSError, ValueError):
+                pass
+            srv.shutdown()
+        threading.Thread(target=watch_parent, daemon=True).start()
     try:
         signal.signal(signal.SIGTERM, on_term)
     except (ValueError, OSError, AttributeError):

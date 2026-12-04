@@ -101,6 +101,7 @@ figcaption b { color: var(--fg); }
 .private h3 { margin: 0 0 6px; }
 .private p { margin: 0; color: var(--mut); }
 .install ol { padding-left: 20px; }
+.install h3 { margin: 22px 0 6px; font-size: 1.05rem; }
 .install li { margin-bottom: 8px; }
 .note { color: var(--mut); font-size: 14px; }
 footer { text-align: center; padding: 40px; color: var(--mut); font-size: 14px; border-top: 1px solid var(--line); }

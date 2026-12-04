@@ -476,6 +476,27 @@ def test_help_page_quick_start_and_sidebar_button(ui):
     assert not any("Dark" in n for n in names)
 
 
+def test_signed_out_shows_sign_in_again_in_the_sidebar_and_settings(ui):
+    ui.app.signed_out, ui.app.scan_error = True, "core_webservice_get_site_info: invalidtoken - Invalid token"
+    ui.page.reload()
+    ui.page.wait_for_selector("#signin")
+    assert "signed you out" in ui.page.locator("#syncwhen").inner_text()
+    goto(ui, "settings/Setup")
+    card = ui.page.locator(".conn[data-id=moodle]")
+    card.get_by_role("button", name="Sign in again…").wait_for()
+    assert "Signed out" in card.inner_text()
+    ui.app.signed_out, ui.app.scan_error = False, None
+
+
+def test_quick_start_picks_a_university_from_the_list(ui):
+    goto(ui, "help/start")
+    field = ui.page.get_by_label("University or Moodle address")
+    assert ui.page.locator("#gd-unis option[value='Lancaster University']").count() == 1
+    assert ui.page.locator("#start ~ .gd-step button:has-text(\"Sign in\")").count() == 1
+    assert ui.page.locator(".gd-adv").count() == 1 and not ui.page.locator(".gd-adv").get_attribute("open")
+    assert field.input_value()
+
+
 def test_first_visit_opens_the_quick_start_when_setup_is_incomplete(ui):
     ui.app.x.settings.dest_root = None
     fresh = ui.page.context.browser.new_context(viewport={"width": 1200, "height": 800})
@@ -670,3 +691,29 @@ def test_settings_lists_show_their_values_and_one_bar_saves_every_section(ui):
     page.locator(".set-search-input").fill("zzz-nothing")
     assert page.locator(".set-none").inner_text() == "No setting matches “zzz-nothing”."
     assert [e for e in page.errors if e[0] in ("pageerror", "error")] == [], page.errors
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="fake installers are shell scripts")
+def test_add_ons_install_and_remove_the_kokoro_voice(ui, tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "unit"))
+    from test_addons import FAKE_KOKORO, UV
+    (tmp_path / "uv.sh").write_text(UV)
+    monkeypatch.setenv("FAKE_KOKORO", str(FAKE_KOKORO))
+    monkeypatch.setenv("REAL_PY", sys.executable)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    ui.app.x.settings.addons = {"uv_installer": (tmp_path / "uv.sh").as_uri(), "local_servers": [["Ollama", "http://127.0.0.1:9/v1"]]}
+    goto(ui, "settings/Add-ons")
+    card = ui.page.locator("[data-addon=kokoro]")
+    expect(card).to_contain_text("Not installed")
+    assert ui.page.locator("[data-addon=local-Ollama] a", has_text="Get Ollama").count() == 1
+    card.get_by_role("button", name="Install…").click()
+    ui.page.get_by_role("button", name="Install", exact=True).click()
+    expect(card).to_contain_text("Installed", timeout=20000)
+    card.get_by_role("button", name="Start").click()
+    expect(card).to_contain_text("Running")
+    card.get_by_role("button", name="Remove…").click()
+    ui.page.get_by_role("button", name="Remove", exact=True).click()
+    expect(card).to_contain_text("Not installed")
+    ui.app.addons.stop_voice()

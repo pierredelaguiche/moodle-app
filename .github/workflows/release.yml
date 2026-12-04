@@ -55,9 +55,30 @@ jobs:
         with:
           name: installer-${{ matrix.name }}
           path: studyhall-${{ matrix.name }}.zip
+  desktop-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sh desktop/build.sh --bundles app,dmg
+      - name: Smoke test
+        run: |
+          app=desktop/src-tauri/target/release/bundle/macos/Studyhall.app
+          "$app/Contents/Resources/studyhall/studyhall" --home "$RUNNER_TEMP/home" init
+          cp desktop/src-tauri/target/release/bundle/dmg/*.dmg studyhall-desktop-macos-arm64.dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos-arm64
+          path: studyhall-desktop-macos-arm64.dmg
   github-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [dist, installers]
+    needs: [dist, installers, desktop-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

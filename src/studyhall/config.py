@@ -80,6 +80,7 @@ class Settings:
     notes: dict = field(default_factory=dict)
     chat: dict = field(default_factory=dict)
     tts: dict = field(default_factory=dict)
+    addons: dict = field(default_factory=dict)
     sync: dict = field(default_factory=lambda: dict(DEFAULT_SYNC))
     timezone: str = "Europe/Berlin"
     open_on_launch: str = "tab"
@@ -175,6 +176,7 @@ def load(home: "Path | str | None" = None) -> Settings:
         s.llm = raw.get("llm") or {}
         s.notes = raw.get("notes") or {}
         s.tts = raw.get("tts") or {}
+        s.addons = raw.get("addons") or {}
         s.chat = raw.get("chat") or {}
         s.notes.setdefault("prompts_dir", str(home / "prompts"))
         s.sync = {**DEFAULT_SYNC, **(raw.get("sync") or {})}
@@ -302,6 +304,8 @@ FIELDS = [
      {"options": [["auto", "Claude Code if found, else Model chat"], ["claude_code", "Claude Code"], ["model", "Model chat"]], "card": "Chat"}),
     ("tts.provider", "Voice engine", "choice", "AI and audio", "Auto tries the voice server, then the built-in engine.",
      {"options": [["auto", "Auto"], ["container", "Voice server (Kokoro)"], ["inprocess", "In this app (`[audio]` extra)"], ["design", "Voice-design server"]], "card": "Voice"}),
+    ("addons.voice_autostart", "Start the Kokoro add-on when needed", "bool", "AI and audio", "Runs the voice server installed in Settings › Add-ons while audio is made.",
+     {"card": "Voice"}),
     ("tts.voice", "Voice", "text", "AI and audio", "e.g. af_heart; pick from the list when the server answers. Voice-design: a preset or description.", {"card": "Voice"}),
     ("tts.speed", "Speed", "float", "AI and audio", "1.0 is normal; 0.5 to 2.0.", {"min": 0.5, "max": 2.0, "card": "Voice"}),
     ("tts.lang", "Language", "choice", "AI and audio", "The audio script is written in this language.",
@@ -524,7 +528,7 @@ def update(s: Settings, changes: dict) -> list:
         raise ValueError("; ".join(errors))
     write_private(s.config_path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     fresh = load(s.home)
-    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "organization", "tree_hide", "files", "llm", "notes", "sync", "open_on_launch", "tts", "chat")}
+    live = {k: getattr(fresh, k) for k in ("exclude_course_ids", "week_folders", "organization", "tree_hide", "files", "llm", "notes", "sync", "open_on_launch", "tts", "chat", "addons")}
     for k, val in live.items():
         setattr(s, k, val)
     s.site_url, s.dest_root, s.timezone = fresh.site_url, fresh.dest_root, fresh.timezone

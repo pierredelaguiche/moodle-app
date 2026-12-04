@@ -12,6 +12,7 @@ from ..llm.providers import LLMError, LLMLimit, estimate_tokens
 from ..notes import planner, prompts
 from ..notes.extract import SOURCE_SUFFIXES, extract_info, split_text
 from ..tts import providers as tts
+from . import addons
 
 SCRIPT_SUFFIX = " - script.md"
 AUDIO_SUFFIXES = (".mp3", ".wav", ".m4a")
@@ -53,7 +54,7 @@ class Audio:
                 "max_chunk": int(t.get("max_chunk") or 1500), "part_chars": int(t.get("part_chars") or 12000)}
 
     def engine(self, **over):
-        return tts.make_engine({**self.cfg(**over)})
+        return tts.make_engine(addons.get(self.x.settings).voice_cfg(self.cfg(**over)))
 
     def factor(self, engine):
 

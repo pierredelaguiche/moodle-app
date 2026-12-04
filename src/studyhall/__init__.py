@@ -1,7 +1,7 @@
 
 import os as _os
 
-__version__ = "2.0.0b1"
+__version__ = "2.0.0b2"
 
 for _k, _v in list(_os.environ.items()):
     if _k.startswith("MOODLE_APP_"):

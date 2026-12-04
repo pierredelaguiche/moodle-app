@@ -8,7 +8,7 @@
     async mount(el, arg) {
       const host = h('div', { class: 'page set-page' }, h('div', { class: 'empty', text: 'Loading…' }));
       el.append(host);
-      let data, conn, edits = {}, medits = {}, section = arg || 'Setup', voices = null, searchText = '', preset = null;
+      let data, conn, addons = null, edits = {}, medits = {}, section = arg || 'Setup', voices = null, searchText = '', preset = null;
       const sources = new Map();
       let orgHost = null;
       const bar = h('div', { class: 'set-save', hidden: true });
@@ -48,7 +48,8 @@
       const HOME_MOUNT = "printf 'services:\\n  app:\\n    volumes:\\n      - ${HOME}:/host\\n' > compose.override.yaml && docker compose up -d";
       function actions(c) {
         if (c.id === 'moodle') return [
-          h('button', { class: c.state === 'todo' ? 'primary' : '', text: c.state === 'todo' ? 'Set up Moodle…' : 'Sign in again…', title: 'Opens the quick start: address, sign-in, token', onclick: () => go('help', 'start') }),
+          !c.site ? h('button', { class: 'primary', text: 'Choose your university…', onclick: () => go('help', 'start') })
+            : h('button', { class: c.state === 'todo' || c.signed_out ? 'primary' : '', text: c.state === 'todo' ? 'Sign in…' : 'Sign in again…', title: 'Opens the Moodle sign-in page', onclick: () => signIn() }),
           h('button', { text: 'Check Moodle now', disabled: c.state === 'todo', onclick: async () => { await checkMoodle(); reloadConn(); } }),
           h('button', { text: 'Courses…', disabled: c.state === 'todo', title: 'Which courses are followed; add more', onclick: () => pick('Setup') })];
         if (c.id === 'folder') {
@@ -70,6 +71,7 @@
           return [key, tok, test, h('button', { text: 'More options', title: 'Plan limit, chat engine and notes folder', onclick: () => pick('AI and audio') })];
         }
         if (c.id === 'voice') return [
+          c.state === 'off' ? h('button', { class: 'primary', text: 'Install a voice…', title: 'Settings › Add-ons: the Kokoro voice', onclick: () => pick('Add-ons') }) : null,
           h('button', { text: 'Test voice', title: 'Speaks one sentence and measures how fast this computer makes audio. Nothing is saved to your folder.',
             onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/ai/tts/check', {}, { 'X-Page': 'settings' }); toast(`Works: ${r.voice}, ${r.audio_seconds}s of audio made in ${r.took_seconds}s`); await reloadConn(); } finally { b.disabled = false; } }) }),
           h('button', { text: 'Voice options', title: 'Engine, voice, speed, language, length', onclick: () => pick('AI and audio') })];
@@ -256,6 +258,53 @@
             diff.length ? h('div', { class: 'row' }, h('button', { class: 'primary', text: 'Add to unsaved changes', onclick: use }), h('button', { text: 'Cancel', onclick: () => { preset = null; draw(); } })) : null) : null);
       }
 
+      const mb = (n) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 2 ** 20)) + ' MB';
+      const loadAddons = async () => { try { addons = await api('/api/addons'); } catch (e) { addons = { error: e.message }; } draw(); };
+      const addonCard = (id, name, role, ok, state, lines, buttons) => h('section', { class: 'card conn s-' + (ok ? 'ok' : 'off'), dataset: { addon: id } },
+        h('div', { class: 'conn-ic' }, icon(ok ? 'check' : 'download')),
+        h('div', { class: 'conn-main' },
+          h('div', { class: 'conn-head' }, h('h2', { text: name }), h('span', { class: 'conn-role', text: role }), h('span', { class: 'sp' }), h('span', { class: 'conn-state', text: state })),
+          lines.filter(Boolean).map((t) => h('div', { class: 'conn-line', text: t })),
+          h('div', { class: 'row conn-acts' }, buttons.filter(Boolean))));
+      const install = (id, title, text) => safe(async (e) => {
+        const b = e.currentTarget;
+        if (!(await dialog({ title, text, ok: 'Install' }))) return;
+        b.disabled = true;
+        try { await Jobs.run(api('/api/addons/install', { id })); } finally { b.disabled = false; await loadAddons(); reloadConn(); }
+        if (addons[id] && addons[id].installed) toast('Installed');
+      });
+      function addonsView() {
+        if (!addons) { loadAddons(); return [h('div', { class: 'empty', text: 'Looking for add-ons…' })]; }
+        if (addons.error) return [h('div', { class: 'empty' }, h('b', { text: 'Add-ons could not load' }), addons.error)];
+        const a = addons, c = a.claude, k = a.kokoro;
+        const out = [h('p', { class: 'muted', text: 'Optional parts the app can install and run for you. Each one can be removed again.' })];
+        if (a.docker) out.push(h('p', { class: 'muted', text: 'In Docker, use the voice container and a Claude token instead (see Setup).' }));
+        out.push(addonCard('claude', 'Claude Code', 'AI notes and chat with your Claude plan', c.installed, c.installed ? 'Installed' : 'Not installed',
+          [c.installed ? `${c.path} · ${mb(c.size)}` : `Anthropic's official installer · about ${mb(c.estimate)}`, c.installed ? 'Sign in once with your Claude account; or add an API key under Setup.' : ''],
+          [c.installed ? null : h('button', { class: 'primary', text: 'Install…', disabled: a.docker, onclick: install('claude', 'Install Claude Code?', `Runs the official installer from ${c.source}. It adds the claude command to your home folder (about ${mb(c.estimate)}).`) }),
+            c.installed ? h('button', { text: 'Sign in…', title: a.mac ? 'Opens Terminal with claude; sign in there' : 'Run claude once in a terminal and sign in', onclick: safe(async () => { const r = await api('/api/addons/claude-sign-in', {}); toast(r.opened ? 'Sign in in the Terminal window, then press Test' : 'Run this in a terminal: ' + r.command, { ms: 8000 }); }) }) : null,
+            c.installed ? h('button', { text: 'Test', title: 'One tiny call (no course text)', onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { await api('/api/setup/claude-test', {}, { 'X-Page': 'settings' }); toast('Claude Code works'); } finally { b.disabled = false; } }) }) : null,
+            c.installed ? null : h('a', { class: 'btnlink', href: 'https://docs.anthropic.com/en/docs/claude-code/setup', target: '_blank', rel: 'noopener', text: 'About Claude Code' })]));
+        out.push(addonCard('kokoro', 'Kokoro voice', 'Audio guides, made on this computer', k.installed, k.installed ? (k.running ? 'Running' : 'Installed') : 'Not installed',
+          [k.installed ? `${k.folder} · ${mb(k.size)}` : `Python 3.12, Kokoro and its voice model · about ${mb(k.estimate)}`, k.installed ? 'Starts by itself when audio is made and stops when the app quits.' : ''],
+          [k.installed ? null : h('button', { class: 'primary', text: 'Install…', disabled: a.docker, onclick: install('kokoro', 'Install the Kokoro voice?', `Downloads uv (astral.sh), Python ${'3.12'}, Kokoro from PyPI and its voice model from Hugging Face into ${k.folder}. About ${mb(k.estimate)}.`) }),
+            k.installed ? h('button', { text: k.running ? 'Stop' : 'Start', onclick: safe(async () => { addons = await api('/api/addons/voice', { on: !k.running }); draw(); reloadConn(); }) }) : null,
+            k.installed ? h('button', { text: 'Test voice', title: 'Speaks one sentence. Nothing is saved to your folder.', onclick: safe(async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/ai/tts/check', {}, { 'X-Page': 'settings' }); toast(`Works: ${r.voice}, ${r.audio_seconds}s of audio made in ${r.took_seconds}s`); } finally { b.disabled = false; await loadAddons(); } }) }) : null,
+            k.installed ? h('button', { class: 'danger', text: 'Remove…', onclick: safe(async () => { if (await dialog({ title: 'Remove the Kokoro voice?', text: `Deletes its folder (${mb(k.size)}). Audio guides you made stay.`, ok: 'Remove', danger: true })) { addons = await api('/api/addons/remove', { id: 'kokoro' }); toast('Kokoro removed'); draw(); reloadConn(); } }) }) : null]));
+        a.local.forEach((s) => {
+          const use = (m) => safe(async () => {
+            await api('/api/settings', { changes: { 'llm.provider': 'openai_compat', 'llm.base_url': s.base_url, 'llm.model': m, 'llm.local': true } });
+            data = await api('/api/settings'); toast(`AI notes now use ${m} on ${s.name}`); reloadConn();
+          });
+          out.push(addonCard('local-' + s.name, s.name, 'A model on this computer for notes and chat', s.running, s.running ? 'Running' : s.installed ? 'Installed, not running' : 'Not installed',
+            [s.running ? (s.models.length ? 'Models: ' + s.models.slice(0, 6).join(', ') + (s.models.length > 6 ? '…' : '') : 'No model downloaded yet.') : s.installed ? `Open ${s.name} to start it, then press Look again.` : `Free app; the text stays on this computer. Answers at ${s.base_url}.`],
+            [s.running && s.models.length ? h('button', { text: 'Use ' + s.models[0], title: 'Sets the default AI model (AI and audio › AI models)', onclick: use(s.models[0]) }) : null,
+              s.installed ? null : h('a', { class: 'btnlink', href: s.link, target: '_blank', rel: 'noopener', text: 'Get ' + s.name })]));
+        });
+        out.push(h('div', { class: 'row' }, h('button', { text: 'Look again', onclick: () => { addons = null; draw(); } })));
+        return out;
+      }
+
       function setupView() {
         return [h('div', { class: 'row conn-acts' }, h('button', { class: 'primary', text: 'Guided setup…', onclick: () => help('start') })),
           h('h2', { text: 'Connections' }), ...connections(),
@@ -272,7 +321,7 @@
       function draw(focusSearch = false) {
         const groups = ['Setup', 'Organization', 'Sync and files', 'AI and audio', 'Startup'];
         const menu = [['Setup', 'Setup', 'plug'], ['Organization', 'Organization', 'folder'],
-          ['Sync and files', 'Sync and files', 'files'], ['AI and audio', 'AI and audio', 'ai'], ['App', 'App', 'settings']];
+          ['Sync and files', 'Sync and files', 'files'], ['AI and audio', 'AI and audio', 'ai'], ['Add-ons', 'Add-ons', 'download'], ['App', 'App', 'settings']];
         if (['appearance', 'about', 'Startup'].includes(section)) section = 'App';
         if (!menu.some((m) => m[0] === section)) section = 'Setup';
         const title = menu.find((m) => m[0] === section)[1];
@@ -284,6 +333,7 @@
           : section === 'Setup' ? setupView()
             : section === 'Organization' ? [...options(['Organization']), orgHost || (orgHost = App.organizationSettings())]
               : section === 'AI and audio' ? aiAudioView()
+                : section === 'Add-ons' ? addonsView()
                 : section === 'App' ? appView() : options([section]);
         clear(host).append(h('div', { class: 'phead' }, h('h1', { text: 'Settings' }), h('span', { class: 'sub', text: title })),
           h('div', { class: 'set-grid' },

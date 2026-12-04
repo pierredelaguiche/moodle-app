@@ -7,13 +7,17 @@ SQLite database, and, only when you ask, writes study notes, study guides and au
 computer: the Python standard library, plus `pymupdf` for PDFs. It only ever **reads** from Moodle (4.x; the web service functions it uses are
 in [docs/CAPABILITIES.md](docs/CAPABILITIES.md)). Your token and course files go nowhere except the model and voice engine you pick.
 
-**Status: 2.0.0 beta 1**, the first version meant for sharing: it works end to end, with rough edges. Please report problems. Tour: [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/).
+**Status: 2.0.0 beta 2**, the first versions meant for sharing: it works end to end, with rough edges. Please report problems. Tour: [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/).
 
 **Renamed from moodle-app.** The command is now `studyhall` (`moodle-app` still works), and `STUDYHALL_*` replaces `MOODLE_APP_*` (the old names
 still work). An existing `moodle-app` data folder and `moodle_app.db` keep being used, so nothing moves and native and Docker stay in step.
 
 ## Install and start
-Needs Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick *Add python.exe to PATH*).
+**Mac (Apple silicon):** download `studyhall-desktop-macos-arm64.dmg` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest),
+drag Studyhall to Applications and open it (it is not signed yet: right-click › *Open* the first time). Pick your university, sign in to Moodle in
+the window that opens and choose your study folder; Claude Code and the Kokoro voice install from *Settings › Add-ons*. No Python needed.
+
+**From source (any system).** Needs Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick *Add python.exe to PATH*).
 
 1. Get the code: `git clone <this repository>`, or *Code > Download ZIP* and unzip.
 2. Start it: double-click `start.command` (macOS, Linux) or `start.bat` (Windows), or run `python3 start.py` (`py start.py` on Windows).
@@ -30,11 +34,18 @@ that Python: `.venv/bin/python -m pip install -e ".[audio]"` (Windows: `.venv\Sc
 | Part | For | Install | Notes |
 |---|---|---|---|
 | `[pdf]` (pymupdf) | reading PDFs for notes, slide images | installed by `start.py` | without it, notes use text files only |
-| Claude Code | Chat with Claude Code; notes on your Claude plan | [Anthropic's installer](https://docs.anthropic.com/en/docs/claude-code), then run `claude` once to sign in | or use an API key / another model instead |
+| Claude Code | Chat with Claude Code; notes on your Claude plan | *Settings › Add-ons* or [Anthropic's installer](https://docs.anthropic.com/en/docs/claude-code), then run `claude` once to sign in | or use an API key / another model instead |
+| Kokoro add-on | audio guides, no Docker | *Settings › Add-ons › Kokoro voice* | about 1.2 GB in the data folder; the app runs it when needed; MP3 without ffmpeg |
 | Model server | notes, chat, assistant on this computer | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp | address `http://localhost:<port>/v1` |
 | Voice server (Kokoro) | audio guides | `docker run -d -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu` | set *Settings › Voice › Voice server address* to `http://localhost:8880/v1`; about 1.5 GB of memory |
 | `[audio]` (Kokoro in the app) | audio guides, no server | the pip command above | Python **3.10 to 3.12** only; installs PyTorch (large; on Linux install the CPU build first: `pip install torch --index-url https://download.pytorch.org/whl/cpu`); downloads the voice model (about 330 MB, Hugging Face) on first use; Japanese and Chinese also need `pip install "misaki[ja]"` or `"misaki[zh]"` |
 | `ffmpeg` | MP3 audio from `[audio]` | `brew install ffmpeg`, `apt install ffmpeg`, `winget install ffmpeg` | without it, audio is saved as WAV |
+
+### Desktop app (macOS)
+`desktop/` is a Tauri window around the same app: it starts the bundled server, shows the pages in its own window, and signs in to Moodle in a
+second window that catches the token itself (no pasting). Releases ship it as a `.dmg`. To build it yourself: `desktop/build.sh` (needs Python 3.9+, Node, and Rust from
+[rustup](https://rustup.rs)); the result is `desktop/src-tauri/target/release/bundle/macos/Studyhall.app`. It is unsigned, so macOS asks once
+(right-click › *Open*). It uses the same data folder as `serve` and Docker.
 
 ### Docker
 Needs Docker Compose 2.24 or newer.
@@ -64,9 +75,10 @@ Needs Docker Compose 2.24 or newer.
 - Not available in the container: *Open in Finder/Explorer* and the system Trash (deleted files go to `data/trash`).
 
 ### First run
-`serve` opens the app; the first time it opens **Help**, whose quick start has four steps: (1) your Moodle address (any Moodle page, a known university's full name, or even the student portal: the app finds the
-real address) and study folder (one folder per module), (2) sign in on the page it opens and paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) press
-*Check Moodle* and tick files to fetch, (4) optionally connect a model. The terminal equivalents are `studyhall init`, `token` and `courses`.
+`serve` (or the Mac app) opens the app; the first time it opens **Help**, whose quick start has three steps: (1) your university (from the list, any Moodle
+page, or even the student portal: the app finds the real address) and study folder (one folder per module), (2) *Sign in to Moodle*: the Mac app
+catches the token itself; in a browser, paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) press
+*Check Moodle* and tick files to fetch. Connecting a model is optional. The terminal equivalents are `studyhall init`, `token` and `courses`.
 Data lives in `~/Library/Application Support/studyhall` (macOS), `~/.local/share/studyhall` (Linux) or `%APPDATA%\studyhall` (Windows);
 override with `STUDYHALL_HOME` or `--home`. Keep it out of git and treat it like a password store.
 

@@ -548,3 +548,18 @@ def make_provider(llm_cfg, key_dir, cache_dir=None, limits=None, task=None, fres
     else:
         raise LLMError(f'Unknown provider "{kind}". Use one of: {", ".join(PROVIDERS)} (see docs/GUIDE.md, Models).')
     return CachedProvider(p, cache_dir, read=not fresh) if cache_dir else p
+
+
+def local_servers(servers, timeout=0.6):
+    out = []
+    for name, url in servers:
+        models, running = [], False
+        try:
+            with urllib.request.urlopen(url.rstrip("/") + "/models", timeout=timeout) as r:
+                data = json.loads(r.read().decode("utf-8") or "{}")
+            models = [str(m.get("id") or m.get("name")) for m in (data.get("data") or data.get("models") or []) if isinstance(m, dict)]
+            running = True
+        except (urllib.error.URLError, OSError, ValueError, TimeoutError):
+            pass
+        out.append({"name": name, "base_url": url, "running": running, "models": models})
+    return out

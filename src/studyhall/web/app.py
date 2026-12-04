@@ -14,6 +14,7 @@ from ..domain import years
 from ..domain.text import html_to_text
 from ..config import mounts, to_host
 from ..host import get_bridge
+from ..services import addons as addons_service
 from ..services import calendar as calendar_service
 from ..services import digest as digest_service
 from ..services import ics as ics_service
@@ -31,6 +32,10 @@ from . import jobs
 from .jobs import BACKGROUND, USER, Jobs
 
 
+
+class _AddonIdle(Exception):
+    pass
+
 class App:
     def __init__(self, ctx, bridge=None):
         self.x = ctx
@@ -38,6 +43,7 @@ class App:
         self.lock = threading.RLock()
         self.jobs = Jobs()
         self.scanned_at, self.scan_error = None, None
+        self.signed_out = False
         self.token = secrets.token_urlsafe(24)
         self.files = FileService(ctx)
         self.layout = Layout(ctx)
@@ -76,6 +82,7 @@ class App:
     def stop(self, timeout=8.0):
 
         ok = self.jobs.shutdown(timeout)
+        addons_service.get(self.x.settings).stop_voice()
         if getattr(self, "_chat", None) is not None:
             self._chat.stop_all()
         self.clean_previews()
@@ -107,6 +114,33 @@ class App:
         return lambda: m.__dict__.pop("call", None)
 
     @property
+    def addons(self):
+        return addons_service.get(self.x.settings)
+
+    def install_addon(self, which):
+        fn = {"claude": self.addons.install_claude, "kokoro": self.addons.install_kokoro}.get(which)
+        if fn is None:
+            raise ValueError("unknown add-on: " + which)
+        if self.jobs.busy("addon"):
+            raise ValueError("an add-on is already being installed")
+        return self.start("addon", lambda: fn(jobs.check, jobs.detail), "Installing " + {"claude": "Claude Code", "kokoro": "Kokoro voice"}[which])
+
+    def remove_addon(self, which):
+        if which != "kokoro":
+            raise ValueError("only the Kokoro add-on can be removed here")
+        if self.jobs.busy("addon"):
+            raise ValueError("wait for the add-on install to finish")
+        self.addons.remove_kokoro()
+        return self.addons.status()
+
+    def voice_addon(self, on):
+        if on:
+            self.addons.start_voice()
+        else:
+            self.addons.stop_voice()
+        return self.addons.status()
+
+    @property
     def setup(self):
         if not hasattr(self, "_setup"):
             self._setup = Setup(self.x, self.lock)
@@ -122,9 +156,10 @@ class App:
             restore = self._idle_during_network(m) if m is not None else (lambda: None)
             try:
                 sync_service.run_sync(self.x, what=what)
-                self.scanned_at, self.scan_error = time.time(), None
+                self.scanned_at, self.scan_error, self.signed_out = time.time(), None, False
             except Exception as e:
                 self.scan_error = str(e)
+                self.signed_out = getattr(e, "code", "") in ("invalidtoken", "accessexception")
                 print(f"! Moodle check failed: {e}")
             finally:
                 restore()
@@ -343,7 +378,7 @@ class App:
                                          (now, now - deadline_rules.OVERDUE_WINDOW)).fetchone()[0],
                     "due_soon": c.execute("SELECT COUNT(*) FROM deadlines WHERE gone=0 AND hidden=0 AND done=0 AND status='open' "
                                           "AND due_ts>=? AND due_ts<?", (now, now + 3 * 86400)).fetchone()[0],
-                    "scanned_at": self.scanned_at, "scan_error": self.scan_error, "now": now,
+                    "scanned_at": self.scanned_at, "scan_error": self.scan_error, "signed_out": self.signed_out, "now": now,
                     "running": self.jobs.busy(), "syncing": self.jobs.busy("refresh")}
 
     def digest(self):
@@ -514,10 +549,10 @@ class App:
             m = ("todo", "Not signed in", [s.site_url])
         else:
             when = time.strftime("%d %b %H:%M", time.localtime(last["finished"])) if last else "never"
-            m = ("warn" if self.scan_error else "ok", "Last check failed" if self.scan_error else "Signed in",
+            m = ("warn" if self.scan_error else "ok", "Signed out: sign in again" if self.signed_out else "Last check failed" if self.scan_error else "Signed in",
                  [s.site_url, f"{tracked} course{'s' if tracked != 1 else ''} matched to folders", f"Last check: {when}"]
                  + ([f"Moodle {site['release']}"] if site.get("release") else []) + ([str(self.scan_error)] if self.scan_error else []))
-        items.append({"id": "moodle", "role": "Source", "name": "Moodle", "state": m[0], "summary": m[1], "detail": m[2]})
+        items.append({"id": "moodle", "role": "Source", "name": "Moodle", "state": m[0], "summary": m[1], "detail": m[2], "signed_out": self.signed_out, "site": st["site"]})
         items.append({"id": "folder", "role": "Storage", "name": "Study folder", "state": "ok" if st["root_ok"] else "todo",
                       "summary": "In use" if st["root_ok"] else ("Folder not found" if st["dest_root"] else "Not chosen yet"),
                       "detail": [str(to_host(st["dest_root"]))] if st["dest_root"] else [],
@@ -531,7 +566,10 @@ class App:
                       "api_key": st["api_key"], "claude_login": st["claude_login"], "claude_oauth": st["claude_token"], "provider": st["provider"], "tasks": self.model_rows()})
         try:
             from ..tts import providers as tts
-            e = tts.make_engine(self.x.settings.tts)
+            vcfg = addons_service.get(s).voice_cfg(s.tts, start=False)
+            if vcfg is None:
+                raise _AddonIdle()
+            e = tts.make_engine(vcfg)
             fac, measured = self.ai.audio.factor(e)
             reach = None
             try:
@@ -540,6 +578,8 @@ class App:
                 reach = str(err)
             voice = ("warn" if reach else "ok", "Not reachable" if reach else "Ready", ([reach] if reach else []) + [e.destination, f"Voice {self.ai.audio.cfg()['voice']}, speed {self.ai.audio.cfg()['speed']}"]
                      + ([f"Speed: {fac:.2f} s per second of audio"] if measured else ["Speed not measured yet: press Test voice"]))
+        except _AddonIdle:
+            voice = ("ok", "Ready", ["Kokoro add-on on this computer: starts when audio is made", f"Voice {self.ai.audio.cfg()['voice']}, speed {self.ai.audio.cfg()['speed']}"])
         except tts.TTSError as e:
             voice = ("off", "Not set up (optional)", [str(e)])
         items.append({"id": "voice", "role": "Audio guides", "name": "Voice", "state": voice[0], "summary": voice[1], "detail": voice[2]})

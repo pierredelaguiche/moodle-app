@@ -24,6 +24,7 @@
     h('h3', {}, h('span', { class: 'gd-n', text: ok ? '✓' : String(n) }), title), ...body);
   const code = (t) => h('code', { text: t });
   const field = (label, input, hint) => h('label', { class: 'set-row' }, h('span', { class: 'set-label', text: label }), input, hint ? h('span', { class: 'muted set-help', text: hint }) : null);
+  const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('Copied', { ms: 1500 }); } catch (e) { toast('Could not copy: select the link and copy it by hand', { err: true }); } };
   const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, { err: true }); } finally { btn.disabled = false; } };
 
   App.pages.help = {
@@ -34,12 +35,22 @@
       let loginUrl = null;
 
       async function draw() {
-        const site = h('input', { type: 'text', value: st.site_url, placeholder: st.site_example || '', 'aria-label': 'Moodle address' });
+        const site = h('input', { type: 'text', value: st.site_name ? st.site_name.replace(/ \(.*\)$/, '') : st.site_url, list: 'gd-unis', placeholder: 'Your university, or any Moodle page address', 'aria-label': 'University or Moodle address' });
+        const unis = h('datalist', { id: 'gd-unis' }, ...(st.universities || []).map((u) => h('option', { value: u.name, text: u.country })));
         const root = h('input', { type: 'text', value: st.dest_root, placeholder: '/Users/you/Documents/University', 'aria-label': 'Study folder' });
         const savePlaces = h('button', { class: 'primary', text: 'Save', onclick: () => busy(savePlaces, async () => { st = await api('/api/setup/places', { site_url: site.value, dest_root: root.value }); toast(st.site_note || (st.site_name ? 'Found ' + st.site_name : 'Saved')); draw(); }) });
         const pasted = h('textarea', { rows: 2, placeholder: 'moodlemobile://token=…', 'aria-label': 'Address Moodle sent you to' });
-        const open = h('button', { text: loginUrl ? 'Open the sign-in again' : 'Open Moodle sign-in', disabled: !st.site, onclick: () => busy(open, async () => { loginUrl = (await api('/api/setup/begin', {})).url; window.open(loginUrl, '_blank', 'noopener'); draw(); }) });
-        const connect = h('button', { class: 'primary', text: 'Connect', disabled: !loginUrl, onclick: () => busy(connect, async () => { const r = await api('/api/setup/token', { pasted: pasted.value }); st = r; loginUrl = null; toast('Connected' + (r.user ? ' as ' + r.user : '')); draw(); }) });
+        const open = h('button', { class: st.token ? '' : 'primary', text: st.token ? 'Sign in again' : 'Sign in to Moodle', disabled: !st.site, onclick: () => busy(open, async () => { loginUrl = (await api('/api/setup/begin', {})).url; window.open(loginUrl, '_blank', 'noopener'); if (!st.desktop) { st.pending = true; draw(); } }) });
+        const connect = h('button', { class: 'primary', text: 'Connect', disabled: !st.pending, onclick: () => busy(connect, async () => { const r = await api('/api/setup/token', { pasted: pasted.value }); st = r; loginUrl = null; toast('Connected' + (r.user ? ' as ' + r.user : '')); draw(); }) });
+        const signedIn = st.token && st.connected;
+        const status = h('span', { class: signedIn ? 'muted' : 'faint', text: !st.site ? 'Choose your university first.' : signedIn ? 'Signed in to ' + (st.site_name || st.site_url) + '.' : 'Not signed in yet.' });
+        const advanced = h('details', { class: 'gd-adv', open: !st.desktop && st.pending },
+          h('summary', { text: st.desktop ? 'Advanced: paste the sign-in address by hand' : 'In a browser: paste the address Moodle sends you to' }),
+          h('ol', { class: 'gd-ol' },
+            h('li', {}, 'Press ', h('b', { text: 'Sign in to Moodle' }), ' and log in to Moodle in the tab that opens.'),
+            h('li', {}, 'Moodle then tries to open an address starting ', code('moodlemobile://token='), '. Your browser cannot open it, and that is expected. Copy that address: if the page shows an "Open in app" or "Go" link, right-click it and copy the link address. Otherwise open the browser developer tools (Network tab, tick "Preserve log") before logging in, click the ', code('launch.php'), ' request and copy the ', code('location'), ' response header.'),
+            h('li', {}, 'Paste it below and press ', h('b', { text: 'Connect' }), '.')),
+          loginUrl ? h('div', { class: 'row' }, h('button', { text: 'Copy sign-in link', onclick: () => copy(loginUrl) })) : null, pasted, h('div', { class: 'row' }, connect));
         const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', 'aria-label': 'Anthropic API key' });
         const saveKey = h('button', { text: 'Save key', onclick: () => busy(saveKey, async () => { st = await api('/api/setup/key', { key: key.value }); toast('Key saved'); draw(); }) });
         const dropKey = h('button', { class: 'ghost', text: 'Remove key', onclick: () => busy(dropKey, async () => { st = await api('/api/setup/key', { key: '' }); toast('Key removed'); draw(); }) });
@@ -49,25 +60,22 @@
           h('nav', { class: 'gd-toc muted' }, ...[['start', 'Quick start'], ['files', 'Files'], ['study', 'Study'], ['chat', 'Chat'], ['planner', 'Tracker, calendar, deadlines'], ['ai', 'AI notes'], ['keys', 'Keyboard and mouse'], ['trouble', 'If something goes wrong']].map(([id, t]) => h('a', { href: '#/help/' + id, text: t }))),
 
           h('h2', { id: 'start', text: 'Quick start' }),
-          P('Everything stays on your computer. The app only reads from Moodle; it never changes anything there. Three steps get you going; the fourth is optional.'),
-          step(1, st.site && st.root_ok, 'Say where things are',
-            field('Moodle address', site, 'Paste any page of your Moodle, or your university\'s full name. The app finds the address.'),
+          P('Everything stays on your computer. The app only reads from Moodle; it never changes anything there. Three steps get you going.'),
+          step(1, st.site && st.root_ok, 'Choose your university and study folder',
+            field('University', h('div', {}, site, unis), 'Pick it from the list, or paste any page of your Moodle. The app finds the address.'),
             field('Study folder', h('div', { class: 'row' }, root, h('button', { text: 'Browse…', onclick: safe(async () => { const p = await pickFolder({ title: 'Study folder', start: root.value }); if (p) root.value = p; }) })), 'A folder on this computer that will hold one folder per module. It must already exist.'),
             h('div', { class: 'row' }, savePlaces, !st.root_ok && st.dest_root ? h('span', { class: 'err', text: 'That folder does not exist.' }) : null)),
-          step(2, st.token && st.connected, 'Sign in to Moodle',
-            P('Moodle hands the app a personal token instead of your password. It is stored in a private file and used only to read your courses.'),
-            h('ol', { class: 'gd-ol' },
-              h('li', {}, 'Press ', h('b', { text: 'Open Moodle sign-in' }), ' and log in to Moodle in the tab that opens.'),
-              h('li', {}, 'Moodle then tries to open an address starting ', code('moodlemobile://token='), '. Your browser cannot open it, and that is expected. Copy that address: if the page shows an "Open in app" or "Go" link, right-click it and copy the link address. Otherwise open the browser developer tools (Network tab, tick "Preserve log") before logging in, click the ', code('launch.php'), ' request and copy the ', code('location'), ' response header.'),
-              h('li', {}, 'Paste it below and press ', h('b', { text: 'Connect' }), '.')),
-            h('div', { class: 'row' }, open, loginUrl ? h('button', { text: 'Copy sign-in link', onclick: () => copy(loginUrl) }) : null), pasted, h('div', { class: 'row' }, connect, st.token ? h('span', { class: 'muted', text: 'A token is saved. Repeat these steps to replace it.' }) : null)),
+          step(2, signedIn, 'Sign in to Moodle',
+            P(st.desktop ? 'Log in in the window that opens; it closes by itself when Moodle lets the app in.' : 'Log in on the Moodle page that opens, then paste the address it sends you to (below).',
+              ' Moodle gives the app a read-only token instead of your password, kept in a private file.'),
+            h('div', { class: 'row' }, open, status), advanced),
           step(3, false, 'Fetch your files',
-            P('Press ', h('b', { text: 'Check Moodle' }), ' (bottom left, or Shift R). The app asks Moodle for your courses, files, deadlines and announcements. Nothing is downloaded yet.'),
+            P('Press ', h('b', { text: 'Check Moodle' }), ' (bottom left, or Shift R) to list your courses, files, deadlines and announcements. Nothing is downloaded yet.'),
             P('Open ', h('a', { href: '#/files', text: 'Files' }), ', tick the files you want and press ', h('b', { text: 'Download' }), '. See the Files section below for how the folders are chosen.'),
             h('div', { class: 'row' }, h('button', { text: 'Check Moodle now', disabled: !st.connected, onclick: () => checkMoodle() }), h('a', { class: 'btnlink', href: '#/files', text: 'Go to Files' }))),
-          step(4, st.claude_login || st.api_key, 'Optional: turn on AI notes',
+          step('+', st.claude_login || st.api_key, 'Optional: turn on AI notes',
             P('Notes are written by a Claude model, only when you ask on the ', h('a', { href: '#/ai', text: 'AI' }), ' page. Choose one:'),
-            h('ul', {}, h('li', {}, h('b', { text: 'Your Claude subscription (no key). ' }), 'Install Claude Code, run ', code('claude'), ' once in a terminal and sign in. The app finds it and uses your plan, with its limits shown on the AI page. ', st.claude_login ? h('b', { text: 'Found on this computer.' }) : h('span', { class: 'muted', text: 'Not found on this computer yet.' })),
+            h('ul', {}, h('li', {}, h('b', { text: 'Your Claude subscription (no key). ' }), 'Install Claude Code (Settings › Add-ons can do it), sign in once, and the app uses your plan. ', st.claude_login ? h('b', { text: 'Found on this computer.' }) : h('span', { class: 'muted', text: 'Not found on this computer yet.' })),
               h('li', {}, h('b', { text: 'An Anthropic API key. ' }), 'Create one in the Anthropic Console. It is billed per use by Anthropic and, when present, is used before the subscription. Paste it here or set ', code('ANTHROPIC_API_KEY'), '.')),
             h('div', { class: 'row' }, key, saveKey, st.api_key ? dropKey : null), st.api_key ? h('p', { class: 'muted', text: 'A key is in use. Press Check connection on the AI page to test it.' }) : null),
 

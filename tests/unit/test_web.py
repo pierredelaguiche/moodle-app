@@ -244,6 +244,17 @@ def test_refresh_job_reports_failure_when_token_is_bad(web):
     s, t = req(web, "/api/tree")
     assert "invalidtoken" in t["scan_error"]
     assert t["totals"]["new"] == 2
+    assert req(web, "/api/badges")[1]["signed_out"] is True
+    moodle = next(c for c in req(web, "/api/connections")[1]["items"] if c["id"] == "moodle")
+    assert moodle["signed_out"] and moodle["summary"] == "Signed out: sign in again"
+
+
+def test_setup_lists_universities_and_says_whether_it_runs_in_the_desktop_app(web, monkeypatch):
+    st = req(web, "/api/setup")[1]
+    assert st["desktop"] is False and not st["pending"]
+    assert any(u["name"] == "Lancaster University" for u in st["universities"])
+    monkeypatch.setenv("STUDYHALL_DESKTOP", "1")
+    assert req(web, "/api/setup")[1]["desktop"] is True
 
 
 def test_quit_stops_the_server(web):

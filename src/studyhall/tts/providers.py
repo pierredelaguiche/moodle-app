@@ -313,7 +313,7 @@ def make_engine(cfg, env=None):
     if not why:
         return InProcessEngine(fmt)
     notes.append("in-process: " + why)
-    raise TTSError("Voice: not set up (" + "; ".join(notes) + "). Start it with `docker compose --profile voice up -d`, or install the [audio] extra.")
+    raise TTSError("Voice: not set up (" + "; ".join(notes) + "). Install the Kokoro add-on (Settings › Add-ons), start `docker compose --profile voice up -d`, or install the [audio] extra.")
 
 
 def diagnose(cfg, env=None):

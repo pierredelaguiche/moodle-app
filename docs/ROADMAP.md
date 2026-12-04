@@ -13,6 +13,9 @@ and Docker share one app-data folder, there is no hosted product, defaults work 
 
 Goal: install like any app and sign in to Moodle in under a minute, with no terminal, no inspector and no pasted token.
 
+Status: steps 1 and 2 are built (`desktop/`) and work against the mock Moodle; releases build an unsigned Apple silicon `.dmg`, the project page
+links to it, and *Settings › Add-ons* installs Claude Code and the Kokoro voice. Not built: the `studyhall://` fallback; step 3 needs a real login.
+
 1. **Prototype on macOS.**
    - A Tauri 2 shell (`desktop/`, Rust) runs the Python app as a sidecar: the PyInstaller folder `release.yml` already builds, started with
      `serve --open none` on a free port (needs a way for `serve` to report its address and token on one machine-readable line). The shell reads them and loads the existing UI in its window.
@@ -29,7 +32,9 @@ Goal: install like any app and sign in to Moodle in under a minute, with no term
 4. **Then:**
    - Signing and notarization (Apple Developer account, owner decision); without them macOS warns on first open.
    - Builds for Apple Silicon and Intel, then Windows (code signing or SmartScreen warnings) and Linux (AppImage).
-   - Updates through the Tauri updater against GitHub releases; a download button on the project page.
+   - Updates through the Tauri updater against GitHub releases.
+   - Desktop extras: a menu bar icon that checks Moodle in the background, notifications for new files and deadlines, start at login, the native
+     folder picker and *Show in Finder*, and the Moodle token in the Keychain.
    - The data folder stays the same as `serve` and Docker, so all three keep working on one database.
 
 Risks: Rust and Tauri in CI; app size (sidecar about 40 MB); the sidecar and the window must agree on one port and token; university login pages that
@@ -77,6 +82,23 @@ Do 1 when a second university asks; do 2 to 4 together, only when a second syste
 4. **Security.** Project folders stay inside the study folder or added folders; a confirm names the model and where the text goes; no keys in
    config or the image; each adapter starts only in the confirmed folder, and *run* needs an explicit choice.
 
+## LearnHarness: learn from the downloaded files
+
+[LearnHarness](https://github.com/amosblomqvist/learnharness) (AGPL-3.0, Electron) is a local AI tutor: it measures what you know, plans and
+teaches a lesson, sets practice, and keeps a knowledge graph. It reads attached files from their path and imports `.md` and `.pdf` into its
+graph. Studyhall already has the course files, deadlines and AI notes, so the two fit: Studyhall fetches and files, LearnHarness teaches.
+Studyhall links to it and never imports its code (different licences).
+
+1. **Hand off files.** *Learn in LearnHarness* on a file, a week or a module in Files and Study: copies their paths (and a short goal such as
+   "Week 5 of Statistics, exam on 12 Jan") for its paperclip, and opens the app if it is installed. No deep link was found in December 2026;
+   use one if it gets added.
+2. **Export for the graph.** Write a module's AI notes and transcripts as Markdown into a folder LearnHarness can import with
+   *Extract files → Folder*, one subfolder per week. Its import sends the text to the user's own model; the confirm says so.
+3. **A LearnHarness plugin** (in its own repository, against its plugin API v1): reads Studyhall's local API (token, Host rule) to list
+   modules, weeks and upcoming deadlines, attaches files, and suggests practice before a deadline. Plugins there are trusted local code, so it
+   stays read-only and never sees Moodle tokens.
+4. **Settings › Add-ons** shows whether LearnHarness is installed, with a link to its download page.
+
 ## Front end: the remaining pages on Preact
 
 One way to write pages and one store, replacing `Jobs.watchers`, `App.listeners` and hand redraws. Order:
@@ -103,9 +125,23 @@ islands* in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **PyPI.** Owner: create the PyPI project with a trusted publisher (`release.yml`, environment `pypi`), then set `PYPI_PUBLISH=true`.
 - **Signed apps.** Decide whether code signing and per-OS installers are worth maintaining.
 
+## Performance and scale
+
+Sized for real students, not stress tests: a year is 6–8 modules, a whole degree about 30, each with 100–300 files.
+
+1. **Realistic test data.** `tests/mock_moodle.py` generates two sizes from real course shapes (weeks, sections, PDFs, slides, a few large
+   videos): *one year* (8 modules, ~1,500 files, 150 announcements, 60 deadlines) and *a degree* (30 modules over 4 years, ~5,000 files,
+   with past years already downloaded into a temp study folder).
+2. **A few timed checks** (`tests/perf/`, run on demand and weekly in CI, not on every push), each with a budget on an ordinary laptop:
+   - Moodle check with nothing new: under 10 s for one year.
+   - `/api/tree` and opening Files: under 300 ms for the degree.
+   - Organize preview of one module and the command palette search: under 1 s and 100 ms.
+   - Desktop app start to first window: under 3 s.
+3. **Fix only what fails a budget,** smallest change first: an SQLite index, skipping unchanged courses, caching the tree between checks,
+   drawing only visible rows in long lists. Larger rework only if profiling shows those cannot reach the budget.
+
 ## Quality
 
-- **Performance.** Profile real courses before adding caches, parallel calls or indexes.
 - **Accessibility.** Toward WCAG 2.2 AA: automated contrast checks and a screen-reader pass ([ACCESSIBILITY.md](ACCESSIBILITY.md)).
 
 ## Project

@@ -546,6 +546,15 @@ async function openPalette() {
 
 
 const checkMoodle = () => Jobs.run(api('/api/refresh', {}));
+async function signIn() {
+  try {
+    const st = await api('/api/setup');
+    if (!st.site) return help('start');
+    const r = await api('/api/setup/begin', {});
+    window.open(r.url, '_blank', 'noopener');
+    if (!st.desktop) help('start');
+  } catch (e) { toast(e.message, { err: true }); }
+}
 const PREFS = { theme: ['theme', 'system'], size: ['ui.size', 'normal'], accent: ['ui.accent', 'blue'], tint: ['ui.tint', '0'], wash: ['ui.wash', ''], motion: ['ui.motion', 'system'], start: ['ui.start', ''] };
 const ACCENTS = [['blue', '#2c55d6'], ['teal', '#0d7a80'], ['green', '#1d7f56'], ['amber', '#a86b00'], ['orange', '#b4530a'], ['rose', '#c0335e'], ['plum', '#62459a'], ['graphite', '#4a5868']];
 const isHex = (v) => /^#[0-9a-f]{6}$/i.test(v || '');

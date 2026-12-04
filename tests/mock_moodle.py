@@ -1,4 +1,6 @@
 
+import base64
+import hashlib
 import json
 import re
 import threading
@@ -135,6 +137,8 @@ class MockMoodle:
 
             def do_GET(self):
                 u = urlparse(self.path)
+                if u.path in ("/admin/tool/mobile/launch.php", "/login/mock"):
+                    return self._sign_in(u)
                 if parse_qs(u.query).get("token", [""])[0] != TOKEN or u.path not in mock.blobs:
                     self.send_response(403)
                     self.end_headers()
@@ -145,6 +149,23 @@ class MockMoodle:
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()
                 self.wfile.write(b)
+
+            def _sign_in(self, u):
+                passport = parse_qs(u.query).get("passport", [""])[0]
+                if u.path == "/login/mock":
+                    sig = hashlib.md5((mock.base + passport).encode()).hexdigest()
+                    token = base64.b64encode(f"{sig}:::{TOKEN}".encode()).decode()
+                    self.send_response(303)
+                    self.send_header("Location", f"moodlemobile://token={token}")
+                    self.end_headers()
+                    return
+                page = (f'<!DOCTYPE html><title>Mock university login</title><h1>Mock university login</h1>'
+                        f'<a id="login" href="/login/mock?passport={passport}">Log in</a>').encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"

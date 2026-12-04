@@ -4,9 +4,10 @@ import { Activity } from './activity.js';
 
 function SyncBox() {
   const b = useStore('badges');
-  const when = !b ? '…' : b.syncing ? 'Checking Moodle…' : b.scan_error ? 'Last check failed: ' + b.scan_error : b.scanned_at ? 'Checked ' + ago(b.scanned_at) : 'Not checked yet';
+  const when = !b ? '…' : b.syncing ? 'Checking Moodle…' : b.signed_out ? 'Moodle signed you out' : b.scan_error ? 'Last check failed: ' + b.scan_error : b.scanned_at ? 'Checked ' + ago(b.scanned_at) : 'Not checked yet';
   return html`<div class=${'sync' + (b && b.syncing ? ' busy' : '') + (b && b.scan_error ? ' err' : '')}>
     <button id="sync" class="primary" title="Ask Moodle what is new (Shift R)" onClick=${checkMoodle}><${Icon} name="refresh" /><span class="t">Check Moodle</span></button>
+    ${b && b.signed_out && !b.syncing ? html`<button id="signin" title="Moodle no longer accepts the saved sign-in" onClick=${signIn}>Sign in again</button>` : null}
     <span class="when" id="syncwhen">${when}</span>
   </div>`;
 }

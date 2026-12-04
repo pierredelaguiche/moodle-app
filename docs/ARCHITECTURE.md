@@ -442,3 +442,35 @@ old and a new copy still exclude each other and calendar subscribers see no dupl
 Static HTML, CSS and one script, no build step, deployed to GitHub Pages by `.github/workflows/pages.yml` on pushes that touch `site/`. The scroll
 demo (`site/demo.js`) is a drawing, not the app: it rebuilds two panes from data per step as an IntersectionObserver reports which step is in view,
 and draws arrows between rows by `data-id`. Screenshots in `site/img` come from the test seed (`tests/ui_seed.py`), never from real courses.
+
+## Desktop shell (`desktop/`)
+A Tauri 2 app (Rust, `desktop/src-tauri/src/main.rs`) around the unchanged Python app. On start it shows `desktop/ui/index.html` and runs the
+bundled server (`Resources/studyhall/studyhall serve --open none`, the PyInstaller folder; `STUDYHALL_SIDECAR` overrides the path) in its own
+process group. `serve` prints `STUDYHALL_READY {"port", "url", "owned"}` when it listens (also when another copy already answers, with `owned`
+false); the shell reads that line from stdout and navigates the window to the URL with its token. If the process ends first, the window shows its
+last stderr lines. The main window's navigation and new-window hooks allow only `tauri:` and the server's own `127.0.0.1:<port>`; a Moodle
+`…/admin/tool/mobile/launch.php` address opens the *Sign in to Moodle* window, anything else opens in the system browser. That window's navigation
+hook stops at `moodlemobile://…`, POSTs it to `/api/setup/token` with the token and Host header like the page would (the passport from
+`/api/setup/begin` is already pending), closes, and reloads the main window. On exit the shell sends SIGTERM to the server's process group, then
+SIGKILL after 8 s; a server it did not start (`owned` false) is left running. The shell also sets `STUDYHALL_STOP_ON_EOF=1` and keeps the
+server's stdin open: if the shell dies without quitting, stdin closes and `serve` shuts down cleanly. `tauri-plugin-single-instance` focuses the open window on a second
+launch. The mock Moodle (`tests/mock_moodle.py`) serves `launch.php` and a login link that redirects to a valid `moodlemobile://token=…`, so the
+flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app; `release.yml` runs it on macOS for the `.dmg`.
+The shell sets `STUDYHALL_DESKTOP=1` on the server, which `/api/setup` reports as `desktop`: the quick start then hides the paste steps (they stay
+under a disclosure). A refused token (`MoodleError.code` `invalidtoken` or `accessexception`) sets `App.signed_out`, shown in badges and
+connections until the next good check or a new token; `signIn()` in core.js runs begin + `window.open` from the sidebar, Settings and Help.
+
+## Add-ons (`services/addons.py`)
+`Addons` (one per data folder, `addons.get(settings)`) installs, finds and removes optional parts. Installs run as the `addon` job; installer
+scripts are fetched with urllib (any URL, `file://` in tests) and run with `sh` (PowerShell on Windows), output streamed to the job log.
+- Claude Code: `addons.claude_installer` (Anthropic's script). Found by `llm.providers.find_claude_cli`; size is the resolved version folder.
+  *Sign in* writes `<data>/addons/claude-sign-in.command` and opens it (macOS).
+- Kokoro: uv (on PATH, else installed by `addons.uv_installer` into `addons/bin`), `uv venv --python 3.12 addons/kokoro`, `uv pip install`
+  `addons.kokoro_packages`; Python goes to `addons/python`, the model to `addons/hf` (`HF_HOME`), so *Remove* deletes four folders. The install
+  ends by starting the server once and making one sentence (downloads the model), then writes `.studyhall-ready`.
+- The voice server is `tts/kokoro_server.py`, run with the add-on's Python on `127.0.0.1:<free port>` in its own process group: `GET
+  /v1/audio/voices`, `POST /v1/audio/speech` (WAV, or MP3 through `lameenc`), the same API as the Kokoro container, so `tts.ContainerEngine`
+  talks to it. `Addons.voice_cfg` fills in its address when no voice server is configured (provider auto or container, no `TTS_BASE_URL`) and
+  `addons.voice_autostart` is on, starting it on first use; `App.stop` and `atexit` stop it. Connections shows it as ready without starting it.
+- Local models: `llm.providers.local_servers` asks each `addons.local_servers` address for `/models`; the app bundles or commands in `APPS` say
+  whether one is installed but not running.

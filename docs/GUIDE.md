@@ -2,6 +2,21 @@
 
 **Help** (bottom left of the app) has the quick start and the keyboard and mouse reference. This page is the longer version.
 
+## Desktop app (macOS)
+`Studyhall.app` (the `.dmg` on the releases page, or built from `desktop/`) is the same app in its own window. Quitting the window stops it; opening
+it again while it runs brings the window back. *Sign in to Moodle* opens a sign-in window: log in as usual and the app connects by itself, with
+nothing to copy. Links to other sites open in your browser.
+
+**Signed out.** When Moodle stops accepting the saved sign-in (it expired or you changed your password), the sidebar says *Moodle signed you out*:
+press *Sign in again*. In a browser the same button opens the Moodle page and the quick start's paste box.
+
+**Add-ons** (*Settings › Add-ons*) install optional parts and show their size; each install runs as a job you can watch or cancel.
+- *Claude Code*: Anthropic's official installer. Then *Sign in…* opens Terminal with `claude` (sign in there once) and *Test* checks it.
+- *Kokoro voice*: about 1.2 GB (Python 3.12, Kokoro, the voice model) in the add-ons folder of the data folder. It runs only while audio is made or
+  you press *Start*, and stops when the app quits. *Remove…* deletes it; audio guides you made stay. A voice server address set in Settings wins.
+- *Ollama*, *LM Studio*: found when they run; *Use* plus a model name makes one the default AI model (text stays on this computer). Otherwise a link to get them.
+The installers and package lists are config keys under `addons` in config.json.
+
 ## Files
 Only files you tick are downloaded; the rest stay listed as *New*. *Show* lists one state at a time (New, Updated, Ignored, Deleted here,
 Downloaded, Everything; New by default), and module headings count new, updated and deleted files, never ignored ones. Drag the line between the two
@@ -167,7 +182,7 @@ card. Search finds settings across sections, including per-task model options. E
 waits in one bar at the bottom (*N unsaved changes*, Discard, Save changes); settings marked *restart* say when they take effect. **Presets** (Setup) change
 several settings at once (weekly lectures and workshops, content type first, keep my folders, consistent names, gentle on Moodle, fast downloads): they
 list each change before it joins the unsaved changes. A saved category list is used as it is, so renaming or removing a built-in category sticks.
-Guided setup opens the quick start. For the Moodle address, paste any Moodle page, your university's full name (*Lancaster University*, not just *Lancaster*) or even the student portal; the app
+Guided setup opens the quick start. For the Moodle address, pick your university from the list, paste any Moodle page, your university's full name (*Lancaster University*, not just *Lancaster*) or even the student portal; the app
 asks the site and saves the real address (or says it is not Moodle). Other portals can be mapped with `site_aliases` in config.json. **Setup** shows each connection and its actions: Moodle, the study folder, the AI model (API key, Claude token,
 *Test Claude Code*), the voice (*Test voice*) and the calendar feed. Courses lists every course Moodle has for you: a course is followed when a folder starts with its
 module code; others (earlier years, no code) can be followed from the list, and a course you are not enrolled in can be added by its address
