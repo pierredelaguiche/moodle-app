@@ -7,7 +7,7 @@ SQLite database, and, only when you ask, writes study notes, study guides and au
 computer: the Python standard library, plus `pypdfium2` for PDFs. It only ever **reads** from Moodle (4.x; the web service functions it uses are
 in [docs/CAPABILITIES.md](docs/CAPABILITIES.md)). Your token and course files go nowhere except the model and voice engine you pick.
 
-**Status: 2.0.0 beta 2**, the first versions meant for sharing: it works end to end, with rough edges. Please report problems. Tour: [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/).
+**Status: 2.0.0 beta 3**, the first versions meant for sharing: it works end to end, with rough edges. Please report problems. Tour: [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/).
 
 **Renamed from moodle-app.** The command is now `studyhall` (`moodle-app` still works), and `STUDYHALL_*` replaces `MOODLE_APP_*` (the old names
 still work). An existing `moodle-app` data folder and `moodle_app.db` keep being used, so nothing moves and native and Docker stay in step.

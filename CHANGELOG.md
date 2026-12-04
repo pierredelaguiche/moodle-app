@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 beta 3
 ### App
 - **Setup wizard.** A first launch (or any launch while setup is incomplete, as reported by `/api/setup`, not a per-browser flag) opens
   *Welcome* (`#/welcome`): University → Sign in → Study folder → Ready. Help's quick start is now a checklist that links to it; *Settings ›
