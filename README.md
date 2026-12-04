@@ -13,41 +13,46 @@ in [docs/CAPABILITIES.md](docs/CAPABILITIES.md)). Your token and course files go
 still work). An existing `moodle-app` data folder and `moodle_app.db` keep being used, so nothing moves and native and Docker stay in step.
 
 ## Install and start
-**Mac (Apple silicon):** download `studyhall-desktop-macos-arm64.dmg` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest),
-drag Studyhall to Applications and open it (it is not signed yet: right-click › *Open* the first time). Pick your university, sign in to Moodle in
-the window that opens and choose your study folder; Claude Code and the Kokoro voice install from *Settings › Add-ons*. No Python needed.
-
-**From source (any system).** Needs Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick *Add python.exe to PATH*).
-
-1. Get the code: `git clone <this repository>`, or *Code > Download ZIP* and unzip.
-2. Start it: double-click `start.command` (macOS, Linux) or `start.bat` (Windows), or run `python3 start.py` (`py start.py` on Windows).
-
-The first run creates a private `.venv` in the folder and installs the app; later runs start at once and reinstall when `pyproject.toml` changes.
-Extra arguments go to `serve`, e.g. `python3 start.py --port 9000 --open none`. On macOS, if double-clicking is blocked, right-click › *Open* once.
-To install it yourself: `python3 -m pip install -e ".[pdf]"`, then `studyhall serve`. Releases also ship a ready-to-run folder per system (no Python
-needed; see its `README.txt`) and, once published to PyPI, `pipx install "studyhall[pdf]"`.
-
-### Optional parts
-Everything below is optional; the app says what is missing when you use a feature that needs it. `start.py` installs into `.venv`, so add extras with
-that Python: `.venv/bin/python -m pip install -e ".[audio]"` (Windows: `.venv\Scripts\python -m pip install -e ".[audio]"`).
-
-| Part | For | Install | Notes |
+### Which one should I use?
+| | For | What you get | What you need |
 |---|---|---|---|
-| `[pdf]` (pymupdf) | reading PDFs for notes, slide images | installed by `start.py` | without it, notes use text files only |
-| Claude Code | Chat with Claude Code; notes on your Claude plan | *Settings › Add-ons* or [Anthropic's installer](https://docs.anthropic.com/en/docs/claude-code), then run `claude` once to sign in | or use an API key / another model instead |
-| Kokoro add-on | audio guides, no Docker | *Settings › Add-ons › Kokoro voice* | about 1.2 GB in the data folder; the app runs it when needed; MP3 without ffmpeg |
-| Model server | notes, chat, assistant on this computer | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp | address `http://localhost:<port>/v1` |
-| Voice server (Kokoro) | audio guides | `docker run -d -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu` | set *Settings › Voice › Voice server address* to `http://localhost:8880/v1`; about 1.5 GB of memory |
-| `[audio]` (Kokoro in the app) | audio guides, no server | the pip command above | Python **3.10 to 3.12** only; installs PyTorch (large; on Linux install the CPU build first: `pip install torch --index-url https://download.pytorch.org/whl/cpu`); downloads the voice model (about 330 MB, Hugging Face) on first use; Japanese and Chinese also need `pip install "misaki[ja]"` or `"misaki[zh]"` |
-| `ffmpeg` | MP3 audio from `[audio]` | `brew install ffmpeg`, `apt install ffmpeg`, `winget install ffmpeg` | without it, audio is saved as WAV |
+| **Mac app** (recommended) | Macs with Apple silicon (M1 or newer), macOS 11+ | Its own window, one-click Moodle sign-in, *Settings › Add-ons* | Nothing else |
+| **Ready-to-run folder** | Windows, Linux | The app in your browser; you sign in to Moodle by pasting an address | Nothing else |
+| **From the code** | Any computer, including Intel Macs | The same as the folder, always the latest version | Python from python.org |
+| **Docker** (advanced) | People who already use Docker | The browser version in a container; no *Show in Finder*, no system Trash | Docker and a settings file |
 
-### Desktop app (macOS)
-`desktop/` is a Tauri window around the same app: it starts the bundled server, shows the pages in its own window, and signs in to Moodle in a
-second window that catches the token itself (no pasting). Releases ship it as a `.dmg`. To build it yourself: `desktop/build.sh` (needs Python 3.9+, Node, and Rust from
-[rustup](https://rustup.rs)); the result is `desktop/src-tauri/target/release/bundle/macos/Studyhall.app`. It is unsigned, so macOS asks once
-(right-click › *Open*). It uses the same data folder as `serve` and Docker.
+Only the Mac app signs in to Moodle by itself. In the browser versions, *Help › Quick start* walks you through copying one address from Moodle.
+Step-by-step pictures: [Getting started](docs/GUIDE.md#getting-started).
 
-### Docker
+### Mac app
+1. Download `studyhall-desktop-macos-arm64.dmg` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest).
+2. Open it and drag **Studyhall** to **Applications**.
+3. The app is not signed yet, so the first time: right-click Studyhall in Applications, choose **Open**, then **Open** again.
+4. Pick your university, press **Sign in to Moodle** and log in as usual, then choose your study folder.
+
+Claude Code (for AI notes) and the Kokoro voice (for audio guides) install from *Settings › Add-ons*.
+
+### Windows and Linux
+1. Download `studyhall-windows-x86_64.zip` or `studyhall-linux-x86_64.zip` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest) and unzip it.
+2. Windows: double-click `studyhall.exe` (if SmartScreen warns: *More info › Run anyway*). Linux: run `./studyhall`.
+3. The app opens in your browser at the quick start.
+
+### From the code
+1. Install Python from [python.org](https://www.python.org/downloads/). On a Mac use that installer, not the Python that comes with macOS. On
+   Windows tick *Add python.exe to PATH*.
+2. [Download the code as a ZIP](https://github.com/pierredelaguiche/studyhall/archive/refs/heads/main.zip) and unzip it.
+3. Double-click `start.command` (Mac, Linux) or `start.bat` (Windows). The first start takes a few minutes; later ones are quick. On a Mac, if
+   double-clicking is blocked, right-click › *Open* once.
+
+### For developers
+- `git clone https://github.com/pierredelaguiche/studyhall`, then `python3 start.py` (`py start.py` on Windows). The first run creates `.venv` and
+  installs the app; it reinstalls when `pyproject.toml` changes. Extra arguments go to `serve`: `python3 start.py --port 9000 --open none`.
+- Or install it yourself: `python3 -m pip install -e ".[pdf]"`, then `studyhall serve`. Once on PyPI: `pipx install "studyhall[pdf]"`.
+- Optional parts for source installs (`[audio]`, a voice server, a model server, ffmpeg): [GUIDE › Optional parts](docs/GUIDE.md#optional-parts).
+- The Mac app is `desktop/`, a Tauri window around the same server: `desktop/build.sh` builds it (needs Python 3.9+, Node, and Rust from
+  [rustup](https://rustup.rs)) into `desktop/src-tauri/target/release/bundle/macos/Studyhall.app`. All versions use the same data folder.
+
+### Docker (advanced)
 Needs Docker Compose 2.24 or newer.
 
     cp .env.example .env              # set STUDY_DIR and APP_DATA_DIR

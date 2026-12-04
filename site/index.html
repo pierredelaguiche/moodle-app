@@ -100,20 +100,27 @@
 
 <section id="install" class="install">
   <h2>Install</h2>
-  <h3>Mac app (Apple silicon, macOS 11 or newer)</h3>
+  <h3>Mac app (recommended)</h3>
+  <p class="note">Macs with Apple silicon (M1 or newer), macOS 11 or newer. Its own window, one-click Moodle sign-in, add-ons for AI and voice.</p>
   <ol>
     <li>Download <code>studyhall-desktop-macos-arm64.dmg</code> from the <a href="https://github.com/pierredelaguiche/studyhall/releases/latest">latest release</a> and drag Studyhall to Applications.</li>
-    <li>The app is not signed yet: the first time, right-click it and choose <b>Open</b>.</li>
-    <li>Pick your university, sign in to Moodle in the window that opens, and choose your study folder. Claude Code and the Kokoro voice install from Settings › Add-ons.</li>
+    <li>It is not signed yet: the first time, right-click it, choose <b>Open</b>, then <b>Open</b> again.</li>
+    <li>Pick your university, press <b>Sign in to Moodle</b>, log in as usual, and choose your study folder.</li>
   </ol>
-  <h3>From source (macOS, Windows, Linux)</h3>
+  <h3>Windows and Linux</h3>
   <ol>
-    <li>Install <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</li>
-    <li>Download the code: <a href="https://github.com/pierredelaguiche/studyhall/archive/refs/heads/main.zip">ZIP</a>, or <code>git clone https://github.com/pierredelaguiche/studyhall</code>.</li>
-    <li>Double-click <code>start.command</code> (macOS, Linux) or <code>start.bat</code> (Windows). The page opens in your browser.</li>
+    <li>Download the Windows or Linux <code>.zip</code> from the <a href="https://github.com/pierredelaguiche/studyhall/releases/latest">latest release</a> and unzip it.</li>
+    <li>Double-click <code>studyhall.exe</code> (Windows; if SmartScreen warns: More info › Run anyway) or run <code>./studyhall</code> (Linux).</li>
+    <li>The app opens in your browser. Signing in to Moodle there means copying one address; the quick start shows how.</li>
   </ol>
-  <p>Docker: <code>cp .env.example .env</code>, set <code>STUDY_DIR</code>, then <code>docker compose up -d --build</code>.
-    Full instructions in the <a href="https://github.com/pierredelaguiche/studyhall/blob/main/docs/GUIDE.md">guide</a>.</p>
+  <h3>From the code (any computer, including Intel Macs)</h3>
+  <ol>
+    <li>Install Python from <a href="https://www.python.org/downloads/">python.org</a> (on a Mac, use that installer, not the Python that comes with macOS).</li>
+    <li>Download the code as a <a href="https://github.com/pierredelaguiche/studyhall/archive/refs/heads/main.zip">ZIP</a> and unzip it.</li>
+    <li>Double-click <code>start.command</code> (Mac, Linux) or <code>start.bat</code> (Windows). The first start takes a few minutes.</li>
+  </ol>
+  <p class="note">Docker and developer setups: see the <a href="https://github.com/pierredelaguiche/studyhall#install-and-start">README</a>.
+    Step-by-step pictures: <a href="https://github.com/pierredelaguiche/studyhall/blob/main/docs/GUIDE.md#getting-started">Getting started</a>.</p>
   <p class="note">Beta: it works end to end, with rough edges. Please <a href="https://github.com/pierredelaguiche/studyhall/issues">report problems</a>.
     Studyhall is an independent project, not affiliated with Moodle.</p>
 </section>

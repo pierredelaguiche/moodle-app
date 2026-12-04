@@ -31,7 +31,13 @@ links to it, and *Settings › Add-ons* installs Claude Code and the Kokoro voic
    minutes, sign-in under 1.
 4. **Then:**
    - Signing and notarization (Apple Developer account, owner decision); without them macOS warns on first open.
-   - Builds for Apple Silicon and Intel, then Windows (code signing or SmartScreen warnings) and Linux (AppImage).
+   - Builds for Apple Silicon and Intel (a universal `.dmg`).
+   - **Windows:** an `.msi`/NSIS installer from a `windows-latest` job in `release.yml` (WebView2, already on Windows 10/11). The shell needs
+     a Windows way to stop the server's process tree (`taskkill /T`, as `host/procs.py` does; the stdin-EOF stop already works there). Unsigned
+     builds show a SmartScreen warning until there is a code-signing certificate. Add-ons: Claude Code and uv have PowerShell installers.
+   - **Linux:** an AppImage and a `.deb` from an `ubuntu-latest` job (WebKitGTK). The sign-in window's `moodlemobile://` catch must be checked on
+     WebKitGTK; the Terminal sign-in for Claude Code becomes "run `claude` in a terminal".
+   - Each platform gets the same smoke test as the macOS job (start the sidecar, `init`), and the project page offers the right download per system.
    - Updates through the Tauri updater against GitHub releases.
    - Desktop extras: a menu bar icon that checks Moodle in the background, notifications for new files and deadlines, start at login, the native
      folder picker and *Show in Finder*, and the Moodle token in the Keychain.

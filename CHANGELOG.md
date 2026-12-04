@@ -16,6 +16,9 @@
   - New config keys under `addons` (`claude_installer`, `uv_installer`, `kokoro_python`, `kokoro_packages`, `local_servers`) and the setting
     *Start the Kokoro add-on when needed* (`addons.voice_autostart`, on).
 - If the desktop window is force-quit or crashes, its server now stops too (`STUDYHALL_STOP_ON_EOF`: `serve` stops when stdin closes).
+- **Install docs for students.** The README starts with *Which one should I use?* (Mac app, ready-to-run folder, from the code, Docker),
+  plain steps for each, and the technical parts under *For developers*. The guide has *Getting started* with screenshots; the optional-parts
+  table moved there. On a Mac the steps now point to the python.org installer, not the Python that comes with macOS.
 - **Mac download.** `release.yml` builds `studyhall-desktop-macos-arm64.dmg` (Apple silicon, unsigned) and attaches it to the draft release; the
   project page has a *Download for Mac* button.
 - Rebuild Docker to get the new pages (`docker compose up -d --build`). Add-ons are for the Mac app and `serve`; Docker keeps its voice container.

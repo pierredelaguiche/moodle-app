@@ -2,6 +2,36 @@
 
 **Help** (bottom left of the app) has the quick start and the keyboard and mouse reference. This page is the longer version.
 
+## Getting started
+Which version to install is in the [README](../README.md#which-one-should-i-use). These steps are the same in all of them; the pictures are the Mac app.
+
+**1. Open the app.** The Mac app opens in its own window; the other versions open in your browser. The first time, it shows *Help › Quick start*.
+On a Mac, the first open of a downloaded app is blocked once because it is not signed: right-click Studyhall in Applications, choose *Open*,
+then *Open* again.
+
+**2. Choose your university and study folder.** Start typing your university's name and pick it from the list (or paste any page of your
+Moodle). For the study folder, press *Browse…* and pick the folder that holds, or will hold, one folder per module. Press *Save*.
+
+![Step 1: university and study folder](img/start-1-university.png)
+
+**3. Sign in to Moodle.** Press *Sign in to Moodle*. In the Mac app a window opens with your university's usual login page; log in and it closes
+by itself. In a browser, a Moodle tab opens instead: after logging in, copy the address it tries to open (it starts `moodlemobile://token=`) and
+paste it under *In a browser: paste the address Moodle sends you to*. Either way the app gets a read-only token, never your password.
+
+![Step 2: signed in](img/start-2-signed-in.png)
+
+**4. Check Moodle and pick files.** Press *Check Moodle* (bottom left). Files then shows your Moodle courses on the left and your folders on the
+right, with an arrow from each new file to the folder it will go to. Tick the files you want and press *Download*, or *Download all new*.
+
+![Step 3: Files after the first check](img/start-3-files.png)
+
+**5. Optional: Add-ons.** *Settings › Add-ons* installs Claude Code (AI notes and chat with your Claude plan) and the Kokoro voice (audio
+guides), and finds Ollama or LM Studio if you have them. Each shows its size and can be removed.
+
+![Settings › Add-ons](img/start-4-addons.png)
+
+If Moodle later signs you out (a password change, an expired sign-in), the sidebar says *Moodle signed you out*: press *Sign in again*.
+
 ## Desktop app (macOS)
 `Studyhall.app` (the `.dmg` on the releases page, or built from `desktop/`) is the same app in its own window. Quitting the window stops it; opening
 it again while it runs brings the window back. *Sign in to Moodle* opens a sign-in window: log in as usual and the app connects by itself, with
@@ -194,6 +224,21 @@ model command) remain `config.json`-only.
 
 The Tracker also has per-course to-dos. Add a title, optional due date and optional web link; complete, edit or delete them independently of the manual
 *Reviewed* marks. Opening a file never marks it reviewed.
+
+## Optional parts
+For installs from the code (`start.py`, `serve`). The Mac app needs none of this: *Settings › Add-ons* installs Claude Code and the voice.
+Everything here is optional; the app says what is missing when you use a feature that needs it. `start.py` installs into `.venv`, so add extras
+with that Python: `.venv/bin/python -m pip install -e ".[audio]"` (Windows: `.venv\Scripts\python -m pip install -e ".[audio]"`).
+
+| Part | For | Install | Notes |
+|---|---|---|---|
+| `[pdf]` (pymupdf) | reading PDFs for notes, slide images | installed by `start.py` | without it, notes use text files only |
+| Claude Code | Chat with Claude Code; notes on your Claude plan | *Settings › Add-ons* or [Anthropic's installer](https://docs.anthropic.com/en/docs/claude-code), then run `claude` once to sign in | or use an API key / another model instead |
+| Kokoro add-on | audio guides, no Docker | *Settings › Add-ons › Kokoro voice* | about 1.2 GB in the data folder; the app runs it when needed; MP3 without ffmpeg |
+| Model server | notes, chat, assistant on this computer | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp | address `http://localhost:<port>/v1` |
+| Voice server (Kokoro) | audio guides | `docker run -d -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu` | set *Settings › Voice › Voice server address* to `http://localhost:8880/v1`; about 1.5 GB of memory |
+| `[audio]` (Kokoro in the app) | audio guides, no server | the pip command above | Python **3.10 to 3.12** only; installs PyTorch (large; on Linux install the CPU build first: `pip install torch --index-url https://download.pytorch.org/whl/cpu`); downloads the voice model (about 330 MB, Hugging Face) on first use; Japanese and Chinese also need `pip install "misaki[ja]"` or `"misaki[zh]"` |
+| `ffmpeg` | MP3 audio from `[audio]` | `brew install ffmpeg`, `apt install ffmpeg`, `winget install ffmpeg` | without it, audio is saved as WAV |
 
 ## Commands
 | Command | What it does |
