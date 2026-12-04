@@ -34,9 +34,9 @@
       let loginUrl = null;
 
       async function draw() {
-        const site = h('input', { type: 'text', value: st.site_url, placeholder: 'https://moodle.your-university.edu', 'aria-label': 'Moodle address' });
+        const site = h('input', { type: 'text', value: st.site_url, placeholder: 'modules.lancaster.ac.uk', 'aria-label': 'Moodle address' });
         const root = h('input', { type: 'text', value: st.dest_root, placeholder: '/Users/you/Documents/University', 'aria-label': 'Study folder' });
-        const savePlaces = h('button', { class: 'primary', text: 'Save', onclick: () => busy(savePlaces, async () => { st = await api('/api/setup/places', { site_url: site.value, dest_root: root.value }); toast('Saved'); draw(); }) });
+        const savePlaces = h('button', { class: 'primary', text: 'Save', onclick: () => busy(savePlaces, async () => { st = await api('/api/setup/places', { site_url: site.value, dest_root: root.value }); toast(st.site_note || (st.site_name ? 'Found ' + st.site_name : 'Saved')); draw(); }) });
         const pasted = h('textarea', { rows: 2, placeholder: 'moodlemobile://token=…', 'aria-label': 'Address Moodle sent you to' });
         const open = h('button', { text: loginUrl ? 'Open the sign-in again' : 'Open Moodle sign-in', disabled: !st.site, onclick: () => busy(open, async () => { loginUrl = (await api('/api/setup/begin', {})).url; window.open(loginUrl, '_blank', 'noopener'); draw(); }) });
         const connect = h('button', { class: 'primary', text: 'Connect', disabled: !loginUrl, onclick: () => busy(connect, async () => { const r = await api('/api/setup/token', { pasted: pasted.value }); st = r; loginUrl = null; toast('Connected' + (r.user ? ' as ' + r.user : '')); draw(); }) });
@@ -51,7 +51,7 @@
           h('h2', { id: 'start', text: 'Quick start' }),
           P('Everything stays on your computer. The app only reads from Moodle; it never changes anything there. Three steps get you going; the fourth is optional.'),
           step(1, st.site && st.root_ok, 'Say where things are',
-            field('Moodle address', site, 'The address you type to log in to Moodle, without anything after the site name.'),
+            field('Moodle address', site, 'Paste any page of your Moodle, or its name. The app finds the right address.'),
             field('Study folder', h('div', { class: 'row' }, root, h('button', { text: 'Browse…', onclick: safe(async () => { const p = await pickFolder({ title: 'Study folder', start: root.value }); if (p) root.value = p; }) })), 'A folder on this computer that will hold one folder per module. It must already exist.'),
             h('div', { class: 'row' }, savePlaces, !st.root_ok && st.dest_root ? h('span', { class: 'err', text: 'That folder does not exist.' }) : null)),
           step(2, st.token && st.connected, 'Sign in to Moodle',

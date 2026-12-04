@@ -4,6 +4,8 @@
 The first version meant for sharing: everything below and in 1.1.0 beta 1 works end to end, with rough edges.
 
 ### Install
+- Windows: a request refused for a missing token could end in *connection aborted* instead of the refusal; the server now reads
+  the request before answering. This failed one unit test on the Windows CI.
 - `start.py` updates pip inside `.venv` before installing. The Python that comes with macOS (3.9, pip 21.2) could not install the
   app at all ("setup.py or setup.cfg not found"); it now works.
 

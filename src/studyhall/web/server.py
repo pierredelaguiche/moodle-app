@@ -184,12 +184,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, c.remove_folder(str(body.get("path", ""))))
         return self._send(404, {"error": "not found"})
 
+    def _read_body(self):
+        try:
+            n = max(0, int(self.headers.get("Content-Length", "0")))
+        except ValueError:
+            n = 0
+        data = self.rfile.read(min(n, 1_000_000)) if n else b""
+        if n > 1_000_000:
+            self.close_connection = True
+        return data
+
     def do_POST(self):
+        raw = self._read_body()
         if not self._authed():
             return self._send(403, {"error": "forbidden"})
         try:
-            n = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+            body = json.loads(raw or b"{}")
             a, path, svc = self.app, urlparse(self.path).path, self.app.files
             if path in self.LLM_PATHS and self.headers.get("X-Page") not in self.LLM_ALLOW[path]:
                 return self._send(403, {"error": "LLM calls can only be made from the AI page or the Study assistant"})
@@ -245,8 +255,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/setup/key":
                 return self._send(200, a.setup.save_api_key(body.get("key", "")) if body.get("key") else a.setup.remove_api_key())
             elif path == "/api/settings":
+                changes = body.get("changes") or {}
+                if isinstance(changes, dict) and str(changes.get("site_url") or "").strip():
+                    changes["site_url"] = a.setup.resolve_site(str(changes["site_url"]))["url"]
                 with a.lock:
-                    restart = config.update(a.x.settings, body.get("changes") or {})
+                    restart = config.update(a.x.settings, changes)
                 return self._send(200, {**config.editable(a.x.settings), "restart": restart})
             elif path == "/api/organization":
                 course_id = body.get("course_id")

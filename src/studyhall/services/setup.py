@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .. import config
 from ..llm import providers
-from ..moodle import auth
+from ..moodle import auth, site
 from ..moodle.client import Moodle
 
 
@@ -47,16 +47,26 @@ class Setup:
             except config.ConfigError:
                 pass
 
+    def resolve_site(self, text):
+        try:
+            return site.find(text, self.x.settings.site_aliases)
+        except site.SiteError as e:
+            raise ValueError(str(e))
+
     def save_places(self, site_url=None, dest_root=None):
-        changes = {}
+        changes, found = {}, None
         if site_url is not None:
-            changes["site_url"] = site_url
+            found = self.resolve_site(site_url) if site_url.strip() else None
+            changes["site_url"] = found["url"] if found else ""
         if dest_root is not None:
             changes["dest_root"] = dest_root
         if changes:
             config.update(self.x.settings, changes)
             self._live()
-        return self.status()
+        out = self.status()
+        if found:
+            out.update(site_name=found["name"], site_note=found["note"])
+        return out
 
     def begin(self):
 

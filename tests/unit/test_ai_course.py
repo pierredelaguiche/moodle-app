@@ -116,7 +116,7 @@ def test_settings_page_saves_checks_and_keeps_other_keys(web):  # noqa: F811
     assert req(web, "/api/settings", token=False)[0] == 403
 
 
-def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path):
+def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path, monkeypatch):
     import base64, hashlib, threading
     from studyhall import config, db
     from studyhall.services.context import Ctx
@@ -137,8 +137,12 @@ def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path):
         assert st["complete"] is False and st["token"] is False and st["connected"] is False
         assert req(env, "/api/setup/begin", {})[0] == 400
         study = tmp_path / "study"; study.mkdir()
-        st = req(env, "/api/setup/places", {"site_url": "https://moodle.example.org/", "dest_root": str(study)})[1]
-        assert st["site"] and st["root_ok"] and not st["complete"] and st["site_url"] == "https://moodle.example.org"
+        from studyhall.moodle import site
+        seen = []
+        monkeypatch.setattr(site, "find", lambda t, aliases=None: seen.append(t) or {"url": "https://moodle.example.org", "name": "Example", "note": "Using moodle.example.org, the Moodle for portal.example.org.", "login": "browser"})
+        st = req(env, "/api/setup/places", {"site_url": "portal.example.org/home", "dest_root": str(study)})[1]
+        assert st["site"] and st["root_ok"] and not st["complete"] and st["site_url"] == "https://moodle.example.org" and seen == ["portal.example.org/home"]
+        assert st["site_note"].startswith("Using moodle.example.org")
         url = req(env, "/api/setup/begin", {})[1]["url"]
         assert url.startswith("https://moodle.example.org/admin/tool/mobile/launch.php")
         passport = url.split("passport=")[1]

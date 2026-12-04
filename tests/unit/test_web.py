@@ -840,3 +840,14 @@ def test_look_alike_deadlines_are_ticked_together_and_every_view_agrees_on_overd
     assert req(web, "/api/deadline", {"id": "7:301:assign", "done": True})[0] == 200
     assert views() == set() and req(web, "/api/badges")[1]["overdue"] == 0
     assert web.ctx.deadlines.get("7:504:quiz_close")["done"] == 1
+
+
+def test_a_refused_post_still_reads_its_body_so_the_client_gets_the_403(web):
+    import http.client
+    payload = json.dumps({"pad": "x" * 200_000}).encode()
+    for _ in range(5):
+        c = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
+        c.request("POST", "/api/job/cancel", body=payload, headers={"Content-Type": "application/json"})
+        r = c.getresponse()
+        assert r.status == 403 and json.loads(r.read())["error"] == "forbidden"
+        c.close()

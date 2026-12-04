@@ -67,6 +67,8 @@ into its week; updated files archive the old copy in `_old_versions/`; the web r
 Access rules: localhost only (in Docker `STUDYHALL_BIND`, published on 127.0.0.1), a per-run token, a Host check, paths confined to the study folder, delete =
 one regular file to the trash. The DOM helper sets `textContent` only, never `innerHTML`. The CSP is strict (own scripts and styles; `blob:` only for
 previews; `media-src 'self' blob:` for audio). `/static/<name>.js|css`, `/static/vendor/<name>.js` and `/static/ui/[<dir>/]<name>.js` are whitelisted by pattern; every `/api/*` call needs the token.
+A POST reads its body (up to 1 MB) before any check, so a refusal still reaches the client: on Windows, closing a socket with unread data resets
+the connection and the client sees an abort instead of the 403. A larger body closes the connection after the reply.
 Start-up: `run` refuses a port something answers on, listens, prints the address, then queues the first check as a normal job; `App.refresh` gives up the
 lock while a Moodle request is in flight, so reads are answered during a check.
 

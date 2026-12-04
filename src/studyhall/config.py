@@ -67,6 +67,7 @@ def default_home() -> Path:
 class Settings:
     home: Path
     site_url: str = ""
+    site_aliases: dict = field(default_factory=dict)
     dest_root: "Path | None" = None
     exclude_course_ids: set = field(default_factory=set)
     keywords: dict = field(default_factory=dict)
@@ -169,6 +170,7 @@ def load(home: "Path | str | None" = None) -> Settings:
         s.own_categories = bool((raw.get("organization") or {}).get("categories"))
         s.organization["categories"] = {**s.keywords, **s.organization.get("categories", {})}
         s.tree_hide = raw.get("tree_hide", s.tree_hide)
+        s.site_aliases = raw.get("site_aliases") or {}
         s.files = {**DEFAULT_FILES, **(raw.get("files") or {})}
         s.llm = raw.get("llm") or {}
         s.notes = raw.get("notes") or {}
@@ -245,7 +247,7 @@ PRESETS = [
 
 FIELDS = [
     ("dest_root", "Study folder", "path", "Setup", "The folder that holds one folder per module.", {"restart": True, "card": "Moodle and folders"}),
-    ("site_url", "Moodle address", "text", "Setup", "Your Moodle's start page, e.g. https://moodle.example.ac.uk.", {"restart": True, "card": "Moodle and folders"}),
+    ("site_url", "Moodle address", "text", "Setup", "Any page of your Moodle, or its name; the app finds the address.", {"restart": True, "card": "Moodle and folders"}),
     ("timezone", "Time zone", "text", "Setup", "Used for deadlines and the calendar, e.g. Europe/Zurich.", {"restart": True, "card": "Moodle and folders"}),
     ("organization.layout", "Default course layout", "choice", "Organization", "Where new downloads go. Automatic follows existing week folders, else category folders.",
      {"options": ORGANIZATION_LAYOUTS, "card": "Layout"}),
