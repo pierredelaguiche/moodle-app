@@ -64,8 +64,8 @@ Needs Docker Compose 2.24 or newer.
 - Not available in the container: *Open in Finder/Explorer* and the system Trash (deleted files go to `data/trash`).
 
 ### First run
-`serve` opens the app; the first time it opens **Help**, whose quick start has four steps: (1) your Moodle address and study folder (one folder per
-module), (2) sign in on the page it opens and paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) press
+`serve` opens the app; the first time it opens **Help**, whose quick start has four steps: (1) your Moodle address (any Moodle page, a known university's full name, or even the student portal: the app finds the
+real address) and study folder (one folder per module), (2) sign in on the page it opens and paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) press
 *Check Moodle* and tick files to fetch, (4) optionally connect a model. The terminal equivalents are `studyhall init`, `token` and `courses`.
 Data lives in `~/Library/Application Support/studyhall` (macOS), `~/.local/share/studyhall` (Linux) or `%APPDATA%\studyhall` (Windows);
 override with `STUDYHALL_HOME` or `--home`. Keep it out of git and treat it like a password store.

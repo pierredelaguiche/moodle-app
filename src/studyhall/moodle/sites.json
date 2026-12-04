@@ -1,0 +1,19 @@
+{
+  "default": "lancaster",
+  "sites": [
+    {
+      "id": "lancaster",
+      "name": "Lancaster University",
+      "lms": "moodle",
+      "url": "https://modules.lancaster.ac.uk",
+      "aliases": [
+        "lancaster university",
+        "lancaster uni",
+        "lancaster.ac.uk",
+        "www.lancaster.ac.uk",
+        "portal.lancaster.ac.uk"
+      ],
+      "country": "United Kingdom"
+    }
+  ]
+}

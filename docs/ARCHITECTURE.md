@@ -26,6 +26,16 @@ each part testable and replaceable.
 can inject fakes. Source files stay free of explanatory comments and docstrings; this document is the maintained record of the system design. New behaviour
 gets a config key with a default. Secrets never go in `config.json`, the image or the repo (key files mode 0600, the environment, or a git-ignored `.env`).
 
+## Finding the Moodle address (`moodle/site.py`)
+`find(text)` turns whatever someone types into the site's real address. `clean` adds `https://`, lower-cases the host and cuts the path at the
+first known Moodle segment (`/my`, `/course`, `/login`, …), so a Moodle in a subfolder keeps its folder. `candidates` tries, in order: an alias
+(from `moodle/sites.json`, the list of known universities, plus `site_aliases` from config.json, for portals that are not Moodle), the cleaned address, the host alone, then `moodle.`,
+`modules.` and `vle.` under the university's domain (`ac.uk`-style suffixes kept). Each candidate is asked for `tool_mobile_get_public_config`
+through `/lib/ajax/service-nologin.php`, which needs no sign-in; the first answer wins and its `httpswwwroot` is saved, so redirects and
+subfolders come out right. The answer also says how people sign in (`typeoflogin`: 1 password, otherwise browser or SSO) and whether apps are
+allowed. `Setup.save_places` and the Settings route call it outside the app lock. `sites.json` holds one entry per university (`id`, `name`,
+`lms`, `url`, `aliases`) and a `default` whose address is the example shown in the setup field; only `lms: moodle` entries are read today.
+
 ## Sync and data
 `moodle.fetch` (network, defensive) → plain records → `services/sync.py` (a transaction per course) → `db/repos.py`. Fetchers return `None` when a function
 fails, and sync only marks a deadline "gone" for sources that returned a list, so an API failure never wipes data. Every run is a row in `runs`; every

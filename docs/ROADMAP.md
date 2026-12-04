@@ -9,6 +9,52 @@ and Docker share one app-data folder, there is no hosted product, defaults work 
 - **Docker Desktop.** Check that the writer lease stops a second writer on Docker Desktop, not only on Colima.
 - **Organize with a real model.** Try *Ask* with a local model and Claude on a messy real course and tune its prompt.
 
+## Desktop app (Tauri), with one-step Moodle sign-in
+
+Goal: install like any app and sign in to Moodle in under a minute, with no terminal, no inspector and no pasted token.
+
+1. **Prototype on macOS.**
+   - A Tauri 2 shell (`desktop/`, Rust) runs the Python app as a sidecar: the PyInstaller folder `release.yml` already builds, started with
+     `serve --open none` on a free port (needs a way for `serve` to report its address and token on one machine-readable line). The shell reads them and loads the existing UI in its window.
+     The UI is unchanged; the server's localhost, token and Host rules stay as they are.
+   - Quitting the window stops the sidecar (and its process tree, `host/procs.py`); a second launch focuses the open window.
+2. **Sign-in that catches the token.**
+   - *Sign in to Moodle* opens `admin/tool/mobile/launch.php` in a second Tauri window. Students use their university login as usual.
+   - The window's navigation hook sees the `moodlemobile://token=…` redirect, closes itself and hands the string to `/api/setup/token`,
+     which already checks the passport and saves the token. The browser flow with pasting stays for `serve` and Docker.
+   - Lancaster reports `typeoflogin` 2 (browser sign-in). If an embedded window is refused by a university login, fall back to the system
+     browser plus a `studyhall://` link back into the app (Tauri deep-link plugin); never register `moodlemobile://`, which the official app owns.
+3. **Measure before going further:** time from first launch to first file list, on a fresh Mac account with a real Lancaster login. Target under 3
+   minutes, sign-in under 1.
+4. **Then:**
+   - Signing and notarization (Apple Developer account, owner decision); without them macOS warns on first open.
+   - Builds for Apple Silicon and Intel, then Windows (code signing or SmartScreen warnings) and Linux (AppImage).
+   - Updates through the Tauri updater against GitHub releases; a download button on the project page.
+   - The data folder stays the same as `serve` and Docker, so all three keep working on one database.
+
+Risks: Rust and Tauri in CI; app size (sidecar about 40 MB); the sidecar and the window must agree on one port and token; university login pages that
+block embedded windows (handled by the system-browser fallback).
+
+## More universities and other learning systems
+
+Today the app is Lancaster-first: `moodle/sites.json` lists one university (Lancaster) and marks it `default`, so its address is the example in the
+setup field, and *Lancaster University* (never the bare word *lancaster*, which is also a city) or the student portal
+resolve to its Moodle; messages name it as *Lancaster University (United Kingdom)*. Everything else already works for any Moodle. To support more:
+
+1. **Known universities.** Add entries to `sites.json` (or load it from the project page so new ones need no release). Replace the single `default`
+   with a picker: type the university's name, pick from matches shown with full name, country and address (never a bare town name), fall back to an
+   address. Drop `default` once the picker exists.
+2. **A connector layer.** `moodle/` becomes one connector behind an interface: sign in, list courses, list files and deadlines, download. Each
+   `sites.json` entry's `lms` picks the connector (`moodle` now; `managebac`, `canvas`, `blackboard` later). Sync, Files, Deadlines and the database
+   talk to the interface, not to Moodle. Moodle-only words in the UI (*Check Moodle*, *Moodle pane*) become the connector's name.
+3. **Sign-in per connector.** Moodle uses the mobile-app token; others use their own API keys or OAuth. The desktop app's sign-in window
+   (above) takes a per-connector start address and a rule for spotting the success redirect.
+4. **Data.** Records gain a source (site id) so one study folder can hold courses from two systems (for example a school on ManageBac and a
+   university on Moodle). Schema change with a migration.
+5. **What changes for Lancaster:** nothing visible; its entry stays, without `default`.
+
+Do 1 when a second university asks; do 2 to 4 together, only when a second system is actually built.
+
 ## Chat and Agent, with more agent harnesses
 
 1. **Two separate options.** *Chat*: a model answering with only the files and messages you add. *Agent*: a harness working inside a project
@@ -56,7 +102,6 @@ islands* in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - **PyPI.** Owner: create the PyPI project with a trusted publisher (`release.yml`, environment `pypi`), then set `PYPI_PUBLISH=true`.
 - **Signed apps.** Decide whether code signing and per-OS installers are worth maintaining.
-- **Connector interface.** Only when a second LMS or calendar sink is built: extract the boundary from the Moodle integration.
 
 ## Quality
 

@@ -167,7 +167,8 @@ card. Search finds settings across sections, including per-task model options. E
 waits in one bar at the bottom (*N unsaved changes*, Discard, Save changes); settings marked *restart* say when they take effect. **Presets** (Setup) change
 several settings at once (weekly lectures and workshops, content type first, keep my folders, consistent names, gentle on Moodle, fast downloads): they
 list each change before it joins the unsaved changes. A saved category list is used as it is, so renaming or removing a built-in category sticks.
-Guided setup opens the quick start. **Setup** shows each connection and its actions: Moodle, the study folder, the AI model (API key, Claude token,
+Guided setup opens the quick start. For the Moodle address, paste any Moodle page, your university's full name (*Lancaster University*, not just *Lancaster*) or even the student portal; the app
+asks the site and saves the real address (or says it is not Moodle). Other portals can be mapped with `site_aliases` in config.json. **Setup** shows each connection and its actions: Moodle, the study folder, the AI model (API key, Claude token,
 *Test Claude Code*), the voice (*Test voice*) and the calendar feed. Courses lists every course Moodle has for you: a course is followed when a folder starts with its
 module code; others (earlier years, no code) can be followed from the list, and a course you are not enrolled in can be added by its address
 (`…/course/view.php?id=123`) if Moodle lets you open it. Module folders may sit in year folders (`Y1`, `Year 2`); a followed course is offered a folder in its

@@ -4,6 +4,10 @@
 The first version meant for sharing: everything below and in 1.1.0 beta 1 works end to end, with rough edges.
 
 ### Install
+- **Finding your Moodle.** Type or paste any Moodle page, a known university's full name (*Lancaster University*; a town name alone is not enough), or the student portal; the app asks the site
+  itself (Moodle's public, sign-in-free `tool_mobile_get_public_config`) and saves the real address, or says why it is not Moodle.
+  Portals that are not Moodle map to it through `site_aliases` in config.json (known universities ship in `moodle/sites.json`). Settings checks the
+  same way.
 - Windows: a request refused for a missing token could end in *connection aborted* instead of the refusal; the server now reads
   the request before answering. This failed one unit test on the Windows CI.
 - `start.py` updates pip inside `.venv` before installing. The Python that comes with macOS (3.9, pip 21.2) could not install the

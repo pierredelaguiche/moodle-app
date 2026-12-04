@@ -34,7 +34,7 @@
       let loginUrl = null;
 
       async function draw() {
-        const site = h('input', { type: 'text', value: st.site_url, placeholder: 'modules.lancaster.ac.uk', 'aria-label': 'Moodle address' });
+        const site = h('input', { type: 'text', value: st.site_url, placeholder: st.site_example || '', 'aria-label': 'Moodle address' });
         const root = h('input', { type: 'text', value: st.dest_root, placeholder: '/Users/you/Documents/University', 'aria-label': 'Study folder' });
         const savePlaces = h('button', { class: 'primary', text: 'Save', onclick: () => busy(savePlaces, async () => { st = await api('/api/setup/places', { site_url: site.value, dest_root: root.value }); toast(st.site_note || (st.site_name ? 'Found ' + st.site_name : 'Saved')); draw(); }) });
         const pasted = h('textarea', { rows: 2, placeholder: 'moodlemobile://token=…', 'aria-label': 'Address Moodle sent you to' });
@@ -51,7 +51,7 @@
           h('h2', { id: 'start', text: 'Quick start' }),
           P('Everything stays on your computer. The app only reads from Moodle; it never changes anything there. Three steps get you going; the fourth is optional.'),
           step(1, st.site && st.root_ok, 'Say where things are',
-            field('Moodle address', site, 'Paste any page of your Moodle, or its name. The app finds the right address.'),
+            field('Moodle address', site, 'Paste any page of your Moodle, or your university\'s full name. The app finds the address.'),
             field('Study folder', h('div', { class: 'row' }, root, h('button', { text: 'Browse…', onclick: safe(async () => { const p = await pickFolder({ title: 'Study folder', start: root.value }); if (p) root.value = p; }) })), 'A folder on this computer that will hold one folder per module. It must already exist.'),
             h('div', { class: 'row' }, savePlaces, !st.root_ok && st.dest_root ? h('span', { class: 'err', text: 'That folder does not exist.' }) : null)),
           step(2, st.token && st.connected, 'Sign in to Moodle',

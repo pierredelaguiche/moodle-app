@@ -5,9 +5,18 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
-DEFAULT_ALIASES = {"portal.lancaster.ac.uk": "https://modules.lancaster.ac.uk", "lancaster": "https://modules.lancaster.ac.uk",
-                   "lancaster.ac.uk": "https://modules.lancaster.ac.uk", "www.lancaster.ac.uk": "https://modules.lancaster.ac.uk"}
+REGISTRY = json.loads((Path(__file__).with_name("sites.json")).read_text(encoding="utf-8"))
+KNOWN = [s for s in REGISTRY["sites"] if s.get("lms", "moodle") == "moodle"]
+DEFAULT_ALIASES = {a.lower(): s["url"] for s in KNOWN for a in s.get("aliases", [])}
+NAMES = {s["url"]: f'{s["name"]} ({s["country"]})' if s.get("country") else s["name"] for s in KNOWN}
+DEFAULT_SITE = next((s for s in KNOWN if s["id"] == REGISTRY.get("default")), KNOWN[0] if KNOWN else None)
+
+
+def example():
+    return urllib.parse.urlsplit(DEFAULT_SITE["url"]).hostname if DEFAULT_SITE else "moodle.your-university.edu"
+
 MOODLE_PATHS = re.compile(r"/(my|login|course|mod|user|admin|blocks|calendar|grade|message|auth|local|theme|lib|pluginfile\.php|index\.php|webservice)(/|$|\?)")
 INFO = "/lib/ajax/service-nologin.php?info=tool_mobile_get_public_config"
 
@@ -16,10 +25,15 @@ class SiteError(ValueError):
     pass
 
 
+def by_name(text):
+    t = " ".join((text or "").lower().split())
+    return DEFAULT_ALIASES.get(t) if " " in t else None
+
+
 def clean(text):
     t = (text or "").strip().strip("<>\"' ")
     if not t:
-        raise SiteError("Type your Moodle address, for example modules.lancaster.ac.uk.")
+        raise SiteError(f"Type your Moodle address, for example {example()}.")
     if "://" not in t:
         t = "https://" + t
     u = urllib.parse.urlsplit(t)
@@ -32,15 +46,18 @@ def clean(text):
 
 
 def candidates(text, aliases=None):
+    named = by_name(text)
+    if named:
+        return [named], f"Using {urllib.parse.urlsplit(named).hostname}, the Moodle of {NAMES.get(named, named)}."
     base, host = clean(text)
     table = {k.lower(): v for k, v in {**DEFAULT_ALIASES, **(aliases or {})}.items()}
     if "." not in host and host != "localhost" and host not in table:
-        raise SiteError("Type the full address, for example modules.lancaster.ac.uk.")
+        raise SiteError(f"Type the full address, for example {example()}.")
     out, note = [], ""
     for key in (host, host.removeprefix("www.")):
         if key in table:
             out.append(table[key].rstrip("/"))
-            note = f"Using {urllib.parse.urlsplit(out[0]).hostname}, the Moodle for {host}."
+            note = f"Using {urllib.parse.urlsplit(out[0]).hostname}, the Moodle of {NAMES.get(out[0], host)}."
             break
     if "." not in host and host != "localhost":
         return out, note

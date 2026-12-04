@@ -6,7 +6,8 @@ from pathlib import Path
 
 from .. import config
 from ..llm import providers
-from ..moodle import auth, site
+from ..moodle import auth
+from ..moodle import site as sites
 from ..moodle.client import Moodle
 
 
@@ -36,7 +37,7 @@ class Setup:
         key = providers._read_key(s.llm, s.home, ("ANTHROPIC_API_KEY", "LLM_API_KEY"))
         return {"site_url": s.site_url, "dest_root": str(s.dest_root or ""), "root_ok": root_ok, "site": site, "token": self._has_token(),
                 "connected": self.x.moodle is not None, "claude_login": bool(providers.find_claude_cli()), "api_key": bool(key), "claude_token": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")),
-                "provider": s.llm.get("provider") or "auto", "complete": site and root_ok and self._has_token(), "home": str(s.home)}
+                "provider": s.llm.get("provider") or "auto", "site_example": sites.example(), "complete": site and root_ok and self._has_token(), "home": str(s.home)}
 
     def _live(self):
         s = self.x.settings
@@ -49,8 +50,8 @@ class Setup:
 
     def resolve_site(self, text):
         try:
-            return site.find(text, self.x.settings.site_aliases)
-        except site.SiteError as e:
+            return sites.find(text, self.x.settings.site_aliases)
+        except sites.SiteError as e:
             raise ValueError(str(e))
 
     def save_places(self, site_url=None, dest_root=None):

@@ -247,7 +247,7 @@ PRESETS = [
 
 FIELDS = [
     ("dest_root", "Study folder", "path", "Setup", "The folder that holds one folder per module.", {"restart": True, "card": "Moodle and folders"}),
-    ("site_url", "Moodle address", "text", "Setup", "Any page of your Moodle, or its name; the app finds the address.", {"restart": True, "card": "Moodle and folders"}),
+    ("site_url", "Moodle address", "text", "Setup", "Any page of your Moodle, or your university's full name; the app finds the address.", {"restart": True, "card": "Moodle and folders"}),
     ("timezone", "Time zone", "text", "Setup", "Used for deadlines and the calendar, e.g. Europe/Zurich.", {"restart": True, "card": "Moodle and folders"}),
     ("organization.layout", "Default course layout", "choice", "Organization", "Where new downloads go. Automatic follows existing week folders, else category folders.",
      {"options": ORGANIZATION_LAYOUTS, "card": "Layout"}),

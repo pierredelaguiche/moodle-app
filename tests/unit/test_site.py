@@ -18,7 +18,7 @@ def fake(sites):
 LANC = {"https://modules.lancaster.ac.uk": {"sitename": "Moodle VLE", "httpswwwroot": "https://modules.lancaster.ac.uk", "typeoflogin": 2}}
 
 
-@pytest.mark.parametrize("typed", ["https://portal.lancaster.ac.uk/portal/my-area/modules", "portal.lancaster.ac.uk", "lancaster",
+@pytest.mark.parametrize("typed", ["https://portal.lancaster.ac.uk/portal/my-area/modules", "portal.lancaster.ac.uk", "Lancaster University", "lancaster  uni",
                                    "modules.lancaster.ac.uk/my/courses.php", " https://modules.lancaster.ac.uk/course/view.php?id=4 "])
 def test_what_students_type_finds_the_lancaster_moodle(typed):
     r = site.find(typed, opener=fake(LANC))
@@ -43,6 +43,9 @@ def test_own_aliases_are_used_and_unknown_addresses_explain_themselves():
         site.find("nothing.example.com", opener=fake({}))
     with pytest.raises(site.SiteError, match="full address"):
         site.find("oxford", opener=fake({}))
+    with pytest.raises(site.SiteError, match="full address"):
+        site.find("lancaster", opener=fake(LANC))
+    assert "Lancaster University (United Kingdom)" in site.find("portal.lancaster.ac.uk", opener=fake(LANC))["note"]
     with pytest.raises(site.SiteError):
         site.find("   ", opener=fake({}))
 
