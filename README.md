@@ -16,7 +16,7 @@ still work). An existing `moodle-app` data folder and `moodle_app.db` keep being
 ### Which one should I use?
 | | For | What you get | What you need |
 |---|---|---|---|
-| **Mac app** (recommended) | Macs with Apple silicon (M1 or newer), macOS 11+ | Its own window, one-click Moodle sign-in, *Settings › Add-ons* | Nothing else |
+| **Mac app** (recommended) | Macs with Apple silicon (M1 or newer; Apple menu › *About This Mac* shows the chip), macOS 11+ | Its own window, one-click Moodle sign-in, *Settings › Add-ons* | Nothing else |
 | **Ready-to-run folder** | Windows, Linux | The app in your browser; you sign in to Moodle by pasting an address | Nothing else |
 | **From the code** | Any computer, including Intel Macs | The same as the folder, always the latest version | Python from python.org |
 | **Docker** (advanced) | People who already use Docker | The browser version in a container; no *Show in Finder*, no system Trash | Docker and a settings file |
@@ -27,7 +27,8 @@ Step-by-step pictures: [Getting started](docs/GUIDE.md#getting-started).
 ### Mac app
 1. Download `studyhall-desktop-macos-arm64.dmg` from the [latest release](https://github.com/pierredelaguiche/studyhall/releases/latest).
 2. Open it and drag **Studyhall** to **Applications**.
-3. The app is not signed yet, so the first time: right-click Studyhall in Applications, choose **Open**, then **Open** again.
+3. Open Studyhall. It is not signed yet, so the first time macOS refuses to open it. On macOS 15 or later: open *System Settings › Privacy &
+   Security*, scroll down and press **Open Anyway**. On macOS 14 or earlier: right-click Studyhall in Applications, choose **Open**, then **Open** again.
 4. Pick your university, press **Sign in to Moodle** and log in as usual, then choose your study folder.
 
 Claude Code (for AI notes) and the Kokoro voice (for audio guides) install from *Settings › Add-ons*.
@@ -41,8 +42,8 @@ Claude Code (for AI notes) and the Kokoro voice (for audio guides) install from 
 1. Install Python from [python.org](https://www.python.org/downloads/). On a Mac use that installer, not the Python that comes with macOS. On
    Windows tick *Add python.exe to PATH*.
 2. [Download the code as a ZIP](https://github.com/pierredelaguiche/studyhall/archive/refs/heads/main.zip) and unzip it.
-3. Double-click `start.command` (Mac, Linux) or `start.bat` (Windows). The first start takes a few minutes; later ones are quick. On a Mac, if
-   double-clicking is blocked, right-click › *Open* once.
+3. Double-click `start.command` (Mac, Linux) or `start.bat` (Windows). The first start takes a few minutes; later ones are quick. If a Mac blocks
+   it, allow it once as for the Mac app (step 3 above).
 
 ### For developers
 - `git clone https://github.com/pierredelaguiche/studyhall`, then `python3 start.py` (`py start.py` on Windows). The first run creates `.venv` and
