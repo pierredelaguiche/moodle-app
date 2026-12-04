@@ -1,11 +1,16 @@
-# moodle-app
+# Studyhall
+
+Your Moodle courses, organized on your own computer. Formerly `moodle-app`.
 
 A local companion for Moodle. It pulls your course files, deadlines and announcements into your own folder tree, records everything in a
 SQLite database, and, only when you ask, writes study notes, study guides and audio guides with a model you choose. It runs on your
 computer: the Python standard library, plus `pymupdf` for PDFs. It only ever **reads** from Moodle (4.x; the web service functions it uses are
 in [docs/CAPABILITIES.md](docs/CAPABILITIES.md)). Your token and course files go nowhere except the model and voice engine you pick.
 
-**Status: 1.1.0 beta 1.** Feature complete; expect rough edges. Please report problems.
+**Status: 2.0.0 beta 1**, the first version meant for sharing: it works end to end, with rough edges. Please report problems. Tour: [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/).
+
+**Renamed from moodle-app.** The command is now `studyhall` (`moodle-app` still works), and `STUDYHALL_*` replaces `MOODLE_APP_*` (the old names
+still work). An existing `moodle-app` data folder and `moodle_app.db` keep being used, so nothing moves and native and Docker stay in step.
 
 ## Install and start
 Needs Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick *Add python.exe to PATH*).
@@ -15,8 +20,8 @@ Needs Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on W
 
 The first run creates a private `.venv` in the folder and installs the app; later runs start at once and reinstall when `pyproject.toml` changes.
 Extra arguments go to `serve`, e.g. `python3 start.py --port 9000 --open none`. On macOS, if double-clicking is blocked, right-click › *Open* once.
-To install it yourself: `python3 -m pip install -e ".[pdf]"`, then `moodle-app serve`. Releases also ship a ready-to-run folder per system (no Python
-needed; see its `README.txt`) and, once published to PyPI, `pipx install "moodle-app[pdf]"`.
+To install it yourself: `python3 -m pip install -e ".[pdf]"`, then `studyhall serve`. Releases also ship a ready-to-run folder per system (no Python
+needed; see its `README.txt`) and, once published to PyPI, `pipx install "studyhall[pdf]"`.
 
 ### Optional parts
 Everything below is optional; the app says what is missing when you use a feature that needs it. `start.py` installs into `.venv`, so add extras with
@@ -40,7 +45,7 @@ Needs Docker Compose 2.24 or newer.
 
 - Only this computer can open it: the port is published on `127.0.0.1`; the token and Host checks are unchanged.
 - State lives in the exact host directory set by `APP_DATA_DIR`, mounted at `/data`. Set it to the native canonical app home
-  (`~/Library/Application Support/moodle-app` on macOS) to share the database, settings and Moodle token with native/serve mode.
+  (`~/Library/Application Support/studyhall` on macOS) to share the database, settings and Moodle token with native/serve mode.
   Docker refuses to start if `APP_DATA_DIR` is missing. This is deliberately not `./data`.
 - The study folder stays a Mac/host path in settings. Inside Docker it is found under the `STUDY_DIR` mount, so native and Docker share it.
   If it is outside `STUDY_DIR`, *Settings › Connections* offers *Let Docker see your home folder*: a command that writes `compose.override.yaml`
@@ -61,9 +66,9 @@ Needs Docker Compose 2.24 or newer.
 ### First run
 `serve` opens the app; the first time it opens **Help**, whose quick start has four steps: (1) your Moodle address and study folder (one folder per
 module), (2) sign in on the page it opens and paste the `moodlemobile://token=…` address Moodle redirects to (stored with mode 0600), (3) press
-*Check Moodle* and tick files to fetch, (4) optionally connect a model. The terminal equivalents are `moodle-app init`, `token` and `courses`.
-Data lives in `~/Library/Application Support/moodle-app` (macOS), `~/.local/share/moodle-app` (Linux) or `%APPDATA%\moodle-app` (Windows);
-override with `MOODLE_APP_HOME` or `--home`. Keep it out of git and treat it like a password store.
+*Check Moodle* and tick files to fetch, (4) optionally connect a model. The terminal equivalents are `studyhall init`, `token` and `courses`.
+Data lives in `~/Library/Application Support/studyhall` (macOS), `~/.local/share/studyhall` (Linux) or `%APPDATA%\studyhall` (Windows);
+override with `STUDYHALL_HOME` or `--home`. Keep it out of git and treat it like a password store.
 
 ## What it does
 | Page | |
@@ -85,7 +90,7 @@ The full guide, including the models table, is in [docs/GUIDE.md](docs/GUIDE.md)
 
 ## Commands
 `serve`, `init`, `token`, `courses`, `status`, `sync`, `pending`, `download --all`, `deadlines`, `announcements`, `history`, `digest`, `ics`, `audit`,
-`llm-check`, `notes MODULE`, `probe`. Run `moodle-app <command> --help`; the guide lists what each does.
+`llm-check`, `notes MODULE`, `probe`. Run `studyhall <command> --help`; the guide lists what each does.
 
 ## Security
 Binds to 127.0.0.1 (Docker: published on 127.0.0.1 only); needs a random access token and a local Host header; every path is resolved and confined to the

@@ -2,9 +2,9 @@ import json
 import os
 from pathlib import Path
 
-from moodle_app import config, db
-from moodle_app.services.context import Ctx
-from moodle_app.services.legacy import import_legacy
+from studyhall import config, db
+from studyhall.services.context import Ctx
+from studyhall.services.legacy import import_legacy
 
 
 def setup(tmp_path):

@@ -1,6 +1,6 @@
 import pytest
 
-from moodle_app.services.notes_search import search_notes
+from studyhall.services.notes_search import search_notes
 
 
 def test_search_notes_filters_courses_and_returns_contextual_snippets(tmp_path):

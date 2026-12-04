@@ -1,8 +1,8 @@
 import pytest
 
 from helpers import close_env, make_env
-from moodle_app.services.ics import build_ics, _fold
-from moodle_app.services.sync import run_sync
+from studyhall.services.ics import build_ics, _fold
+from studyhall.services.sync import run_sync
 
 NOW, DAY = 1_800_000_000, 86400
 

@@ -1,4 +1,4 @@
-# moodle-app in a container: the app, PDF reading, and (optionally) Claude Code for the Chat page.
+# studyhall in a container: the app, PDF reading, and (optionally) Claude Code for the Chat page.
 # Build and run with compose.yaml (README, "Run with Docker"); it mounts your study folder and keeps the data folder outside.
 #
 #   INSTALL_CLAUDE=0  the default: no Claude Code (it adds about 380 MB). Notes, Model chat and the assistant work with an
@@ -19,7 +19,7 @@ RUN apt-get update \
  && mkdir -p /data /study /projects \
  && chown app:app /data /study /projects
 
-WORKDIR /opt/moodle-app
+WORKDIR /opt/studyhall
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install --no-cache-dir ".[pdf]"
@@ -35,10 +35,10 @@ RUN if [ "${INSTALL_CLAUDE}" = "1" ]; then \
       && printf '{"hasCompletedOnboarding": true}\n' > /home/app/.claude.json; \
     fi
 
-# MOODLE_APP_BIND: listen on the container's network so Docker can forward the published port (compose.yaml publishes it
-# on the host's 127.0.0.1 only). MOODLE_APP_CONTAINER: deleted files go to /data/trash. MOODLE_APP_STUDY: the mounted folder.
-ENV MOODLE_APP_HOME=/data MOODLE_APP_STUDY=/study MOODLE_APP_BIND=0.0.0.0 MOODLE_APP_CONTAINER=1 PYTHONUNBUFFERED=1
+# STUDYHALL_BIND: listen on the container's network so Docker can forward the published port (compose.yaml publishes it
+# on the host's 127.0.0.1 only). STUDYHALL_CONTAINER: deleted files go to /data/trash. STUDYHALL_STUDY: the mounted folder.
+ENV STUDYHALL_HOME=/data STUDYHALL_STUDY=/study STUDYHALL_BIND=0.0.0.0 STUDYHALL_CONTAINER=1 PYTHONUNBUFFERED=1
 VOLUME ["/data"]
 EXPOSE 8765
-ENTRYPOINT ["python", "-m", "moodle_app"]
+ENTRYPOINT ["python", "-m", "studyhall"]
 CMD ["serve", "--open", "none"]

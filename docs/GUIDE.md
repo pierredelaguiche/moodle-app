@@ -30,7 +30,7 @@ or `_` are never touched. `files.organize_own` and `files.organize_remove_empty`
 
 **Which week?** A week in the file or activity name (`Week 3`, `w03Lab`) wins over Moodle's section, since lecturers often upload into the wrong one;
 then a leading lecture number (`03_…`), the section name, the section number. Once a file sits in a `Week N` folder, that folder decides, also for the
-Tracker and notes. `moodle-app audit` lists files whose folder disagrees.
+Tracker and notes. `studyhall audit` lists files whose folder disagrees.
 
 **Moodle pane.** Each course's files are grouped by Moodle section, titled with the section's own name in Moodle's order (*Section N* or
 *General* when it has none). *Settings › Sync and files › Group Moodle files by* switches to *Week number* (`Week N`, with the section name beside
@@ -69,7 +69,7 @@ Use *Import .ics* in Calendar to choose a local timetable file. Review new, chan
 and re-importing the same file does not duplicate entries. Supported recurrence is daily or weekly, with `COUNT` or `UNTIL`, weekly `BYDAY`, and
 `EXDATE`; unsupported rules are reported before anything is imported. Files are limited to 1 MB and 500 events. The Calendar page also has a feed link
 while the app runs. Apple Calendar subscriptions kept in iCloud are fetched by Apple's servers, which cannot reach `localhost`: subscribe under *On My
-Mac*, or export deadlines with `moodle-app ics --out deadlines.ics`.
+Mac*, or export deadlines with `studyhall ics --out deadlines.ics`.
 
 ## Study
 Pick a module. The work area has four sections (two rows of two), each a stack of tabs; empty sections take no room. Click opens a file in the current

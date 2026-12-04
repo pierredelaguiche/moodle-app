@@ -1,11 +1,11 @@
-# moodle-app with Docker:   cp .env.example .env   (set STUDY_DIR), then   docker compose up -d --build
+# studyhall with Docker:   cp .env.example .env   (set STUDY_DIR), then   docker compose up -d --build
 # The page:                 docker compose logs app | grep '?t='      (the address with its access token; it stays the same)
 # With the voice engine:    docker compose --profile voice up -d       (Kokoro text-to-speech; can be started while the app runs)
 # With Claude Code:         INSTALL_CLAUDE=1 in .env, then   docker compose up -d --build
 #
 # Only this computer can open the app: its port is published on 127.0.0.1, and every request still needs the token.
 # Secrets (Claude token, API keys) come from .env at run time and are never part of the image.
-name: moodle-app
+name: studyhall
 
 services:
   app:
@@ -15,7 +15,7 @@ services:
         INSTALL_CLAUDE: ${INSTALL_CLAUDE:-0}
         APP_UID: ${APP_UID:-1000}
         APP_GID: ${APP_GID:-1000}
-    image: moodle-app:local
+    image: studyhall:local
     command: ["serve", "--open", "none", "--port", "${PORT:-8765}"]
     ports:
       # the same number on both sides: the app checks the Host header against its own port
@@ -25,9 +25,9 @@ services:
         required: false
     environment:
       TTS_BASE_URL: http://kokoro:8880/v1        # the voice engine below, by its service name (used by audio guides)
-      MOODLE_APP_STUDY_HOST: ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}     # shown by the folder picker: where /study is on your computer
-      MOODLE_APP_PROJECTS_HOST: ${PROJECTS_DIR:-./data/projects}
-      MOODLE_APP_HOME_HOST: ${HOME}                 # used only when compose.override.yaml mounts it at /host
+      STUDYHALL_STUDY_HOST: ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}     # shown by the folder picker: where /study is on your computer
+      STUDYHALL_PROJECTS_HOST: ${PROJECTS_DIR:-./data/projects}
+      STUDYHALL_HOME_HOST: ${HOME}                 # used only when compose.override.yaml mounts it at /host
     volumes:
       - ${STUDY_DIR:?set STUDY_DIR in .env to your study folder}:/study
       - ${APP_DATA_DIR:?set APP_DATA_DIR to the canonical native app-data directory}:/data

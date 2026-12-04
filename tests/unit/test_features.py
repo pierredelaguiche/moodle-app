@@ -5,12 +5,12 @@ import time
 import pytest
 
 from helpers import PDF, close_env, make_env
-from moodle_app.services import calendar as cal
-from moodle_app.services import digest, tracker
-from moodle_app.services.editor import Conflict, Editor, EditorError, sha
-from moodle_app.services.files import FileService
-from moodle_app.services.ics import build_ics
-from moodle_app.services.sync import run_sync
+from studyhall.services import calendar as cal
+from studyhall.services import digest, tracker
+from studyhall.services.editor import Conflict, Editor, EditorError, sha
+from studyhall.services.files import FileService
+from studyhall.services.ics import build_ics
+from studyhall.services.sync import run_sync
 
 NOW, DAY = 1_800_000_000, 86400
 
@@ -239,7 +239,7 @@ def test_pdf_preview_content_type(ed):
 
 
 def test_tracker_weeks_follow_the_study_folder_not_the_moodle_section(tmp_path):
-    from moodle_app.services.layout import Layout
+    from studyhall.services.layout import Layout
     e = make_env(tmp_path)
     e.mock.courses[0].update(startdate=NOW - 10 * DAY, enddate=NOW + 80 * DAY)
     e.mock.add_file(7, 2, 201, "Week 3 slides.pdf", PDF + b"a")

@@ -1,4 +1,4 @@
-# Working on moodle-app
+# Working on studyhall
 
 Python, stdlib-only core + plain JS front end (no build step), SQLite. Read `docs/ARCHITECTURE.md` before changing a layer; user-facing behaviour is in
 `docs/GUIDE.md`; ideas and open points are in `docs/ROADMAP.md`. If a design is wrong or impossible in the code, stop and say so; never diverge silently.
@@ -17,7 +17,7 @@ Python, stdlib-only core + plain JS front end (no build step), SQLite. Read `doc
 
 ## Security (keep intact)
 - Localhost only; per-run token; Host check; paths confined to the study folder; delete = one regular file to the trash.
-- In Docker the app listens on the container network (`MOODLE_APP_BIND`); compose publishes on 127.0.0.1 only.
+- In Docker the app listens on the container network (`STUDYHALL_BIND`); compose publishes on 127.0.0.1 only.
 - CSP stays strict; the only additions so far are `media-src 'self' blob:` (audio) and `blob:` for previews.
 - Model and voice endpoints are allowed per page (`Handler.LLM_ALLOW` + its unit test). Update both when a page needs a new path.
 - Nothing is sent to a model without a confirm that names the model and says whether the text stays on this computer

@@ -4,15 +4,15 @@
 | What | Where | Protection |
 |---|---|---|
 | Course files, notes, guides, audio | your study folder | ordinary files you own; the app writes only inside it |
-| Database (files, deadlines, announcements, activity log, usage) | app home, `moodle_app.db` | your user account only; keep it out of sync services you do not trust |
+| Database (files, deadlines, announcements, activity log, usage) | app home, `studyhall.db` (`moodle_app.db` in installs from before the rename) | your user account only; keep it out of sync services you do not trust |
 | Settings | app home, `config.json` | mode 0600; never holds secrets |
 | Moodle token | app home, `token` (or `MOODLE_TOKEN`) | mode 0600; never returned by the API |
 | Model API key, Claude token | app home, `.llm_key`, `.claude_token` (or the environment) | mode 0600; never returned by the API |
 | Page access token | app home, `web_token` | mode 0600; needed by every `/api` call |
 | Deleted files | the system Trash (Docker: `data/trash`) | one regular file at a time; symlinks are never followed |
 
-The app home is `~/Library/Application Support/moodle-app` (macOS), `~/.local/share/moodle-app` (Linux) or `%APPDATA%\moodle-app`
-(Windows), unless `MOODLE_APP_HOME` or `--home` says otherwise.
+The app home is `~/Library/Application Support/studyhall` (macOS), `~/.local/share/studyhall` (Linux) or `%APPDATA%\studyhall`
+(Windows), unless `STUDYHALL_HOME` or `--home` says otherwise.
 Windows has no mode 0600: there the files rely on the permissions of your user profile (your account, administrators and the system).
 
 ## What leaves this computer

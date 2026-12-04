@@ -8,7 +8,7 @@ import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
 from mock_tts import MockTTS  # noqa: E402
-from moodle_app import config  # noqa: E402
+from studyhall import config  # noqa: E402
 from test_ui import browser, goto, ui  # noqa: E402,F401  (fixtures/helpers)
 
 MOD = "CSCI.999 Test Module"

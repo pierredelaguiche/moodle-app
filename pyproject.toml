@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "moodle-app"
-version = "1.1.0b1"
-description = "Local Moodle companion: files, deadlines, announcements and on-request study notes, stored in SQLite."
+name = "studyhall"
+version = "2.0.0b1"
+description = "Studyhall: a local Moodle companion for files, deadlines, announcements and on-request study notes."
 readme = "README.md"
 license = {text = "MIT"}
 keywords = ["moodle", "study", "notes", "deadlines"]
@@ -19,13 +19,14 @@ audio = ["kokoro", "soundfile", "numpy"]
 test = ["pytest", "pymupdf"]
 
 [project.scripts]
-moodle-app = "moodle_app.cli:main"
+studyhall = "studyhall.cli:main"
+moodle-app = "studyhall.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-moodle_app = ["db/migrations/*.sql", "web/static/*", "web/static/katex/*", "web/static/katex/fonts/*", "web/static/vendor/*", "web/static/ui/*", "web/static/ui/*/*"]
+studyhall = ["db/migrations/*.sql", "web/static/*", "web/static/katex/*", "web/static/katex/fonts/*", "web/static/vendor/*", "web/static/ui/*", "web/static/ui/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

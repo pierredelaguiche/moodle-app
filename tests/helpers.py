@@ -6,9 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from mock_moodle import TOKEN, MockMoodle
-from moodle_app import config, db
-from moodle_app.moodle.client import Moodle
-from moodle_app.services.context import Ctx
+from studyhall import config, db
+from studyhall.moodle.client import Moodle
+from studyhall.services.context import Ctx
 
 PDF = b"%PDF-1.4 " + b"x" * 20000
 

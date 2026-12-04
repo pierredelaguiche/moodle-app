@@ -59,8 +59,8 @@ jobs:
             python -m venv "$venv"
             "$venv/bin/pip" install "$dist"
             cd "$RUNNER_TEMP"
-            "$venv/bin/moodle-app" --home "$venv/home" init
-            "$venv/bin/python" -I -c "import importlib.resources as r, pathlib, sys; pkg = r.files('moodle_app'); src = pathlib.Path(sys.argv[1]) / 'src/moodle_app'; missing = [str(p.relative_to(src)) for p in [*src.glob('db/migrations/*.sql'), *src.glob('web/static/*.*')] if not (pkg / p.relative_to(src).as_posix()).is_file()]; assert not missing, missing" "$GITHUB_WORKSPACE"
+            "$venv/bin/studyhall" --home "$venv/home" init
+            "$venv/bin/python" -I -c "import importlib.resources as r, pathlib, sys; pkg = r.files('studyhall'); src = pathlib.Path(sys.argv[1]) / 'src/studyhall'; missing = [str(p.relative_to(src)) for p in [*src.glob('db/migrations/*.sql'), *src.glob('web/static/*.*')] if not (pkg / p.relative_to(src).as_posix()).is_file()]; assert not missing, missing" "$GITHUB_WORKSPACE"
             cd "$GITHUB_WORKSPACE"
           done
   secrets:
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --build-arg INSTALL_CLAUDE=0 -t moodle-app:ci .
-      - run: docker run --rm --entrypoint python moodle-app:ci -c "import moodle_app, pymupdf; from moodle_app.web.server import bind_address; assert bind_address() == '0.0.0.0'"
-      - run: STUDY_DIR=/tmp APP_DATA_DIR=/tmp/moodle-app-data docker compose config --quiet
+      - run: docker build --build-arg INSTALL_CLAUDE=0 -t studyhall:ci .
+      - run: docker run --rm --entrypoint python studyhall:ci -c "import studyhall, pymupdf; from studyhall.web.server import bind_address; assert bind_address() == '0.0.0.0'"
+      - run: STUDY_DIR=/tmp APP_DATA_DIR=/tmp/studyhall-data docker compose config --quiet
       - run: "! STUDY_DIR=/tmp docker compose config --quiet"

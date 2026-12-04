@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from helpers import command
-from moodle_app.services.chat import Chat, ChatError, Turn
-from moodle_app.web import server
+from studyhall.services.chat import Chat, ChatError, Turn
+from studyhall.web import server
 from test_web import req, web  # noqa: F401  (the fixture)
 
 FAKE = Path(__file__).resolve().parent.parent / "fake_claude.py"
@@ -84,7 +84,7 @@ def test_conversation_runs_in_the_project_folder_and_continues(web, claude):
     again = Chat(web.ctx, web.app.lock, exe=str(exe))
     assert [x["id"] for x in again.list(mod["id"])] == [c["id"]] and len(again.get(c["id"])["messages"]) == 4
 
-    from moodle_app.services import usage
+    from studyhall.services import usage
     assert usage.load_limits(web.ctx)["windows"]["five_hour"]["util"] == 0.12
 
 
@@ -140,7 +140,7 @@ def test_projects_folders_and_validation(web, tmp_path, claude):
 
 
 def test_missing_cli_is_explained(web, monkeypatch):
-    monkeypatch.setattr("moodle_app.services.chat.find_claude_cli", lambda: "")
+    monkeypatch.setattr("studyhall.services.chat.find_claude_cli", lambda: "")
     chat = Chat(web.ctx, web.app.lock)
     assert chat.state()["cli"] == ""
     c = chat.create(chat.projects()[0]["id"], engine="claude_code")

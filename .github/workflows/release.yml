@@ -37,24 +37,24 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install . pyinstaller
-      - run: pyinstaller --noconfirm --onedir --name moodle-app --collect-data moodle_app --collect-submodules moodle_app packaging/launcher.py
+      - run: pyinstaller --noconfirm --onedir --name studyhall --collect-data studyhall --collect-submodules studyhall packaging/launcher.py
       - name: Smoke test
         shell: bash
         run: |
-          exe=dist/moodle-app/moodle-app
+          exe=dist/studyhall/studyhall
           [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe" --home "$RUNNER_TEMP/home" init
           "$exe" --home "$RUNNER_TEMP/home" status
       - name: Archive
         shell: bash
         run: |
-          cp packaging/README.txt dist/moodle-app/
+          cp packaging/README.txt dist/studyhall/
           cd dist
-          if [ "$RUNNER_OS" = "Windows" ]; then 7z a "../moodle-app-${{ matrix.name }}.zip" moodle-app; else zip -qr "../moodle-app-${{ matrix.name }}.zip" moodle-app; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a "../studyhall-${{ matrix.name }}.zip" studyhall; else zip -qr "../studyhall-${{ matrix.name }}.zip" studyhall; fi
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.name }}
-          path: moodle-app-${{ matrix.name }}.zip
+          path: studyhall-${{ matrix.name }}.zip
   github-release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [dist, installers]

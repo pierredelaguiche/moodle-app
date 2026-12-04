@@ -4,7 +4,7 @@
 Report security problems privately through GitHub: the repository's **Security** tab › **Report a vulnerability**
 (private vulnerability reporting). Please do not open a public issue for them.
 
-Include what you did, what happened, the version (`moodle-app --version`) and your platform. You will get an answer once the
+Include what you did, what happened, the version (`studyhall --version`) and your platform. You will get an answer once the
 report has been read; there is no fixed response time, as this is a volunteer project.
 
 ## Supported versions

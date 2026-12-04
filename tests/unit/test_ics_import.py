@@ -1,8 +1,8 @@
 import pytest
 
-from moodle_app import config, db
-from moodle_app.services import calendar, ics, ics_import
-from moodle_app.services.context import Ctx
+from studyhall import config, db
+from studyhall.services import calendar, ics, ics_import
+from studyhall.services.context import Ctx
 
 
 FEED = """BEGIN:VCALENDAR

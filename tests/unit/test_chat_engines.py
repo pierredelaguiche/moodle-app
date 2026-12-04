@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from moodle_app.services.chat import Chat, ChatError
+from studyhall.services.chat import Chat, ChatError
 from test_chat import claude, runs, wait  # noqa: F401  (fixtures/helpers)
 from test_web import req, web  # noqa: F401
 
@@ -33,7 +33,7 @@ def model(web, tmp_path):
 def test_default_engine_follows_the_setting_and_whether_claude_code_is_there(web, claude, monkeypatch):
     ai = web.app.ai
     assert Chat(web.ctx, web.app.lock, exe=str(claude[0]), ai=ai).default_engine() == "claude_code"
-    monkeypatch.setattr("moodle_app.services.chat.find_claude_cli", lambda: "")
+    monkeypatch.setattr("studyhall.services.chat.find_claude_cli", lambda: "")
     assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "model"
     web.ctx.settings.chat = {"engine": "claude_code"}
     assert Chat(web.ctx, web.app.lock, ai=ai).default_engine() == "claude_code"

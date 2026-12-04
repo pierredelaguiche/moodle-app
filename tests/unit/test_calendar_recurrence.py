@@ -3,9 +3,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from moodle_app import config, db
-from moodle_app.services import calendar, ics
-from moodle_app.services.context import Ctx
+from studyhall import config, db
+from studyhall.services import calendar, ics
+from studyhall.services.context import Ctx
 
 
 @pytest.fixture

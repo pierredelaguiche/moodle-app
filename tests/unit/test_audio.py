@@ -10,12 +10,12 @@ import importlib.machinery
 import pytest
 
 from mock_tts import MockTTS, tone
-from moodle_app import config
-from moodle_app.llm.providers import Provider, Result
-from moodle_app.services import audio as audio_service
-from moodle_app.services.context import Cancelled
-from moodle_app.tts import providers as tts
-from moodle_app.web import server
+from studyhall import config
+from studyhall.llm.providers import Provider, Result
+from studyhall.services import audio as audio_service
+from studyhall.services.context import Cancelled
+from studyhall.tts import providers as tts
+from studyhall.web import server
 from test_web import req, wait_job, web  # noqa: F401  (fixtures/helpers)
 
 SOURCE = ("---\nmodule: M\n---\n\n# Week 3\n\n## Key ideas\nThe energy is $E = mc^2$ and a tolerance of $10^{-3}$.\n\n"
@@ -354,7 +354,7 @@ def test_endpoints_follow_the_page_rules_and_run_as_jobs(env):
 
 
 def test_scripts_are_not_notes_for_the_assistant_or_the_tracker(env):
-    from moodle_app.services import tracker
+    from studyhall.services import tracker
     env.audio.script_job(env.note_rel)()
     assert not any("Audio" in r for r in env.app.ai.module_notes(env.module))
     assert env.note_rel in env.app.ai.module_notes(env.module)

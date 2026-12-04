@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from moodle_app.services.editor import Editor
-from moodle_app.services import latex
+from studyhall.services.editor import Editor
+from studyhall.services import latex
 
 
 def test_compile_requires_a_tex_file_and_local_compiler(tmp_path, monkeypatch):
@@ -39,7 +39,7 @@ def test_compile_runs_without_shell_escape_in_a_temporary_directory(tmp_path, mo
     assert pdf == b"%PDF-test"
     assert "-no-shell-escape" in seen["command"]
     assert seen["cwd"] != tmp_path
-    assert not list(tmp_path.glob("moodle-app-latex-*"))
+    assert not list(tmp_path.glob("studyhall-latex-*"))
 
 
 def test_compile_reports_compiler_errors(tmp_path, monkeypatch):

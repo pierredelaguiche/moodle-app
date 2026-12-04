@@ -7,9 +7,9 @@ import urllib.request
 from pathlib import Path
 
 from helpers import close_env, make_env
-from moodle_app import config
-from moodle_app.host.bridge import HostBridge, get_bridge
-from moodle_app.web import server
+from studyhall import config
+from studyhall.host.bridge import HostBridge, get_bridge
+from studyhall.web import server
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,9 +24,9 @@ def get(port, path, token=None, host=None):
 
 
 def test_the_server_listens_on_loopback_unless_the_image_says_otherwise(tmp_path, monkeypatch):
-    monkeypatch.delenv("MOODLE_APP_BIND", raising=False)
+    monkeypatch.delenv("STUDYHALL_BIND", raising=False)
     assert server.bind_address() == "127.0.0.1"
-    monkeypatch.setenv("MOODLE_APP_BIND", "0.0.0.0")
+    monkeypatch.setenv("STUDYHALL_BIND", "0.0.0.0")
     assert server.bind_address() == "0.0.0.0"
     env = make_env(tmp_path)
     try:
@@ -48,18 +48,18 @@ def test_the_mounted_study_folder_is_the_default_and_settings_still_win(tmp_path
     home, study, other = tmp_path / "home", tmp_path / "study", tmp_path / "other"
     for d in (home, study, other):
         d.mkdir()
-    monkeypatch.setenv("MOODLE_APP_STUDY", str(study))
+    monkeypatch.setenv("STUDYHALL_STUDY", str(study))
     assert config.load(home).dest_root == study
     assert next(f for f in config.editable(config.load(home))["fields"] if f["key"] == "dest_root")["value"] == str(study)
     (home / "config.json").write_text(json.dumps({"dest_root": str(other)}))
     assert config.load(home).dest_root == other
-    monkeypatch.delenv("MOODLE_APP_STUDY")
+    monkeypatch.delenv("STUDYHALL_STUDY")
     (home / "config.json").write_text("{}")
     assert config.load(home).dest_root is None
 
 
 def test_deleted_files_go_to_the_data_folder_in_the_container(tmp_path, monkeypatch):
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
     b = get_bridge(tmp_path)
     assert type(b) is HostBridge and b.trash_dir == tmp_path / "trash"
     f = tmp_path / "x.txt"
@@ -77,7 +77,7 @@ def test_compose_publishes_on_loopback_only_and_keeps_secrets_out_of_the_image()
     assert "cap_drop: [ALL]" in compose and "no-new-privileges:true" in compose
     assert not re.search(r"(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)\s*[:=]\s*\S", compose)
     docker = (ROOT / "Dockerfile").read_text()
-    assert "MOODLE_APP_BIND=0.0.0.0" in docker and "USER app" in docker
+    assert "STUDYHALL_BIND=0.0.0.0" in docker and "USER app" in docker
     assert not re.search(r"^\s*(ENV|ARG)\s+.*(TOKEN|API_KEY)", docker, re.M)
     assert not re.search(r"^COPY\s+(\.|\./)\s", docker, re.M)
     ignored = (ROOT / ".dockerignore").read_text().split()

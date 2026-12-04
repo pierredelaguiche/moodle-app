@@ -1,6 +1,6 @@
 # What the app asks of Moodle
 
-The app only reads. It uses the Moodle mobile web service with your personal token (`moodle-app probe` lists what your site allows and
+The app only reads. It uses the Moodle mobile web service with your personal token (`studyhall probe` lists what your site allows and
 writes `probe_report.json` with field names only, no values). Written for Moodle 4.x; sites differ in which functions are enabled.
 
 ## Functions the app uses

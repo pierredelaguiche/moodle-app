@@ -373,7 +373,7 @@ def test_double_click_a_tracked_file_in_moodle_pane_reveals_it_on_the_right(fui)
 
 
 def test_page_opens_before_the_check_finishes_and_shows_progress(ui, monkeypatch):
-    from moodle_app.moodle.client import Moodle
+    from studyhall.moodle.client import Moodle
     real = Moodle.call
 
     def slow(self, fn, **p):
@@ -793,7 +793,7 @@ def test_settings_open_on_connections_with_one_card_per_connector(fui):
 
 
 def test_downloads_run_in_the_background_and_activity_shows_each_process_with_its_log(fui, monkeypatch):
-    from moodle_app.moodle.client import Moodle
+    from studyhall.moodle.client import Moodle
     real = Moodle.download
 
     def slow(self, url, dest):
@@ -905,7 +905,7 @@ def test_focus_shows_one_folder_on_the_local_side_and_show_all_brings_the_rest_b
 def test_folder_picker_fills_the_study_folder_setting(fui, tmp_path, monkeypatch):
     target = tmp_path / "Work" / "Uni Lancaster Leipzig"
     target.mkdir(parents=True)
-    monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", str(tmp_path))
+    monkeypatch.setenv("STUDYHALL_BROWSE_ROOTS", str(tmp_path))
     page = fui.page
     page.evaluate("location.hash = '#/settings/Setup'")
     page.wait_for_selector("#set-Setup")

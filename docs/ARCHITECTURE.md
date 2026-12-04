@@ -64,7 +64,7 @@ into its week; updated files archive the old copy in `_old_versions/`; the web r
 | HTTP | `web/server.py` (`Handler`, `make_server`, `run`) | requests, access rules, routing to `App` |
 | Backend | `web/app.py` (`App`), `web/jobs.py`, the services | no HTTP |
 
-Access rules: localhost only (in Docker `MOODLE_APP_BIND`, published on 127.0.0.1), a per-run token, a Host check, paths confined to the study folder, delete =
+Access rules: localhost only (in Docker `STUDYHALL_BIND`, published on 127.0.0.1), a per-run token, a Host check, paths confined to the study folder, delete =
 one regular file to the trash. The DOM helper sets `textContent` only, never `innerHTML`. The CSP is strict (own scripts and styles; `blob:` only for
 previews; `media-src 'self' blob:` for audio). `/static/<name>.js|css`, `/static/vendor/<name>.js` and `/static/ui/[<dir>/]<name>.js` are whitelisted by pattern; every `/api/*` call needs the token.
 Start-up: `run` refuses a port something answers on, listens, prints the address, then queues the first check as a normal job; `App.refresh` gives up the
@@ -235,7 +235,7 @@ during a model call.
 - **Setup** (`services/setup.py`): saves the address and folder, hands out the sign-in link, verifies the pasted `moodlemobile://token=` address with one call
   before saving, stores or removes an API key and a Claude token. `config.FIELDS` describes the editable options; `config.update` validates, merges into
   `config.json` (unknown keys kept) and applies live.
-- **Folder picker** (`services/folders.py`, `GET /api/fs/dirs`): folder names only, no symlinks, only inside `folders.roots()` (`MOODLE_APP_BROWSE_ROOTS`,
+- **Folder picker** (`services/folders.py`, `GET /api/fs/dirs`): folder names only, no symlinks, only inside `folders.roots()` (`STUDYHALL_BROWSE_ROOTS`,
   else `/study` and `/projects` in the container, else the home folder).
 - **Connections** (`App.connections`): one entry per connector (`moodle`, `folder`, `model`, `voice`, `calendar`) with a state (`ok`, `warn`, `todo`, `off`),
   a summary and details; never a token.
@@ -258,8 +258,8 @@ Conversations are JSON under `<home>/chat/sessions/`, extra project folders in `
 Tests use `tests/fake_claude.py`, `tests/fake_cli.py` and `tests/mock_tts.py`. Quitting stops running answers.
 
 ## Container (`Dockerfile`, `compose.yaml`)
-`dest_root` is stored as a host path. In a container, `config.to_container` maps it through the mounts in `config.MOUNTS` (`/study` ← `MOODLE_APP_STUDY_HOST`,
-`/host` ← `MOODLE_APP_HOME_HOST` when `compose.override.yaml` mounts `$HOME`), and `to_host` maps picked folders back before saving.
+`dest_root` is stored as a host path. In a container, `config.to_container` maps it through the mounts in `config.MOUNTS` (`/study` ← `STUDYHALL_STUDY_HOST`,
+`/host` ← `STUDYHALL_HOME_HOST` when `compose.override.yaml` mounts `$HOME`), and `to_host` maps picked folders back before saving.
 Compose requires `APP_DATA_DIR` and mounts that host directory at `/data`, the same app home used by native and `serve` modes. The database, WAL files,
 settings and private credentials remain together; no database copy or project-local fallback is used. Set `STUDY_DIR` to the same host study folder used by
 native mode; the container sees it at `/study`, while stored paths remain relative to that folder. Compose publishes the app only on `127.0.0.1`, drops
@@ -377,32 +377,32 @@ node_tts -.->|"sends audio text"| node_voice
 node_backend -->|"organizes folders"| node_layout
 node_layout -.->|"organizes content"| node_studyfiles
 
-click node_webui "https://github.com/pierredelaguiche/moodle-app/tree/main/src/moodle_app/web/static"
-click node_http "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/web/server.py"
-click node_backend "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/web/app.py"
-click node_cli "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/cli.py"
-click node_settings "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/config.py"
-click node_jobs "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/web/jobs.py"
-click node_context "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/context.py"
-click node_database "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/db/repos.py"
-click node_moodle "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/moodle/client.py"
-click node_fetch "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/moodle/fetch.py"
-click node_sync "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/sync.py"
-click node_fileops "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/files.py"
-click node_layout "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/layout.py"
-click node_tracker "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/tracker.py"
-click node_digest "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/digest.py"
-click node_calendar "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/calendar.py"
-click node_notes "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/notes.py"
-click node_planner "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/planner.py"
-click node_extract "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/extract.py"
-click node_pages "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/pages.py"
-click node_prompts "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/notes/prompts.py"
-click node_ai "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/ai.py"
-click node_chat "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/chat.py"
-click node_audio "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/services/audio.py"
-click node_llm "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/llm/providers.py"
-click node_tts "https://github.com/pierredelaguiche/moodle-app/blob/main/src/moodle_app/tts/providers.py"
+click node_webui "https://github.com/pierredelaguiche/studyhall/tree/main/src/studyhall/web/static"
+click node_http "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/web/server.py"
+click node_backend "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/web/app.py"
+click node_cli "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/cli.py"
+click node_settings "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/config.py"
+click node_jobs "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/web/jobs.py"
+click node_context "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/context.py"
+click node_database "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/db/repos.py"
+click node_moodle "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/moodle/client.py"
+click node_fetch "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/moodle/fetch.py"
+click node_sync "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/sync.py"
+click node_fileops "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/files.py"
+click node_layout "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/layout.py"
+click node_tracker "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/tracker.py"
+click node_digest "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/digest.py"
+click node_calendar "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/calendar.py"
+click node_notes "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/notes.py"
+click node_planner "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/notes/planner.py"
+click node_extract "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/notes/extract.py"
+click node_pages "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/notes/pages.py"
+click node_prompts "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/notes/prompts.py"
+click node_ai "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/ai.py"
+click node_chat "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/chat.py"
+click node_audio "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/services/audio.py"
+click node_llm "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/llm/providers.py"
+click node_tts "https://github.com/pierredelaguiche/studyhall/blob/main/src/studyhall/tts/providers.py"
 
 classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:2.5px,color:#0f172a
 classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:2.5px,color:#172554
@@ -418,3 +418,15 @@ class node_notes,node_planner,node_extract,node_pages,node_prompts,node_ai,node_
 class node_settings,node_jobs,node_context,node_database,node_user,node_model,node_voice toneIndigo
 linkStyle default stroke:#475569,stroke-width:2px
 ```
+
+## The rename from moodle-app
+The package, command, image and environment are `studyhall`. Old installs keep working without moving anything: `studyhall/__init__.py` copies each
+`MOODLE_APP_*` variable to `STUDYHALL_*` when the new one is unset; `default_home()` uses an existing `moodle-app` folder when no `studyhall` folder
+exists; `Settings.db_path` uses `moodle_app.db` when it exists and `studyhall.db` does not. Moving the folder would break a Docker `APP_DATA_DIR`
+that points at the old path. The writer lease (`moodle-app.writer`), the lock file and the ICS event UIDs (`…@moodle-app`) keep their names so an
+old and a new copy still exclude each other and calendar subscribers see no duplicates. `strip_front_matter` reads both note headers.
+
+## Project page (`site/`)
+Static HTML, CSS and one script, no build step, deployed to GitHub Pages by `.github/workflows/pages.yml` on pushes that touch `site/`. The scroll
+demo (`site/demo.js`) is a drawing, not the app: it rebuilds two panes from data per step as an IntersectionObserver reports which step is in view,
+and draws arrows between rows by `data-id`. Screenshots in `site/img` come from the test seed (`tests/ui_seed.py`), never from real courses.

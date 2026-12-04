@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from moodle_app.llm import providers
+from studyhall.llm import providers
 
 
 @pytest.fixture(autouse=True)

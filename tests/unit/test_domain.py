@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from moodle_app.config import DEFAULT_CATEGORIES
-from moodle_app.domain.classify import classify
-from moodle_app.domain.duplicates import find_duplicate, find_moved, match_folder
-from moodle_app.domain.weeks import is_divided, week_dir, week_name, week_of_path
+from studyhall.config import DEFAULT_CATEGORIES
+from studyhall.domain.classify import classify
+from studyhall.domain.duplicates import find_duplicate, find_moved, match_folder
+from studyhall.domain.weeks import is_divided, week_dir, week_name, week_of_path
 
 
 @pytest.mark.parametrize("fname,mod,sec,expect", [
@@ -59,7 +59,7 @@ def test_match_folder_by_module_code(tmp_path):
 
 
 def test_week_for_prefers_names_over_section_index():
-    from moodle_app.domain.weeks import week_for
+    from studyhall.domain.weeks import week_for
     assert week_for(1, "Week 3: Runtime", "x.pdf") == (3, "section name")
     assert week_for(1, "Week 1", "w02Lab.pdf")[0] == 2
     assert week_for(3, "Misc", "w02Lab00Sol.pdf") == (2, "file name")
@@ -91,12 +91,12 @@ def test_is_divided_needs_a_real_week_folder(tmp_path):
 @pytest.mark.parametrize("raw, expected", [("CON", "CON_"), ("aux.pdf", "aux_.pdf"), ("Com1.tar.gz", "Com1_.tar.gz"), ("lpt9 ", "lpt9_"),
                                            ("Console", "Console"), ("CONTENT.pdf", "CONTENT.pdf"), ("Week 03: Intro?", "Week 03_ Intro_")])
 def test_safe_name_avoids_windows_reserved_and_invalid_names(raw, expected):
-    from moodle_app.domain.util import safe_name
+    from studyhall.domain.util import safe_name
     assert safe_name(raw) == expected
 
 
 @pytest.mark.parametrize("name", ["CON", "nul.txt", "Lpt1", "COM3.md"])
 def test_layout_rejects_windows_reserved_names(name):
-    from moodle_app.services.layout import LayoutError, clean_name
+    from studyhall.services.layout import LayoutError, clean_name
     with pytest.raises(LayoutError):
         clean_name(name)

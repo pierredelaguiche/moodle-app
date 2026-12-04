@@ -5,7 +5,7 @@ import time
 import pytest
 
 from helpers import command
-from moodle_app.host import procs
+from studyhall.host import procs
 
 GRANDCHILD = "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\nprint('started', flush=True)\ntime.sleep(60)\n"
 

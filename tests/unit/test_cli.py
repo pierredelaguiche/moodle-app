@@ -5,7 +5,7 @@ import pytest
 
 from helpers import PDF, close_env, make_env
 from mock_moodle import TOKEN
-from moodle_app import cli
+from studyhall import cli
 
 NOW, DAY = 1_800_000_000, 86400
 
@@ -27,7 +27,7 @@ def run(env, *args):
 def test_init_creates_config_and_database(tmp_path, capsys):
     home = tmp_path / "fresh"
     cli.main(["--home", str(home), "init"])
-    assert (home / "config.json").exists() and (home / "moodle_app.db").exists()
+    assert (home / "config.json").exists() and (home / "studyhall.db").exists()
     assert json.loads((home / "config.json").read_text()).get("site_url") == ""
     cli.main(["--home", str(home), "init"])
     assert "already exists" in capsys.readouterr().out
@@ -74,7 +74,7 @@ def test_bad_token_gives_a_helpful_message(cenv, monkeypatch):
     monkeypatch.setenv("MOODLE_TOKEN", "wrong")
     with pytest.raises(SystemExit) as e:
         run(cenv, "sync")
-    assert "invalidtoken" in str(e.value) and "moodle-app token" in str(e.value)
+    assert "invalidtoken" in str(e.value) and "studyhall token" in str(e.value)
 
 
 def test_missing_config_gives_a_helpful_message(tmp_path):

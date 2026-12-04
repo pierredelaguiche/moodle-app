@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 
 from helpers import PDF, close_env, make_env
-from moodle_app.moodle import fetch
-from moodle_app.services.files import FileService
-from moodle_app.services.sync import run_sync
+from studyhall.moodle import fetch
+from studyhall.services.files import FileService
+from studyhall.services.sync import run_sync
 
 
 @pytest.fixture
@@ -254,7 +254,7 @@ def test_no_files_for_untracked_course(env):
 
 
 def test_bad_token_raises_and_records_failed_run(env):
-    from moodle_app.moodle.client import Moodle, MoodleError
+    from studyhall.moodle.client import Moodle, MoodleError
     env.ctx.moodle = Moodle(env.mock.base, "wrong")
     with pytest.raises(MoodleError, match="invalidtoken"):
         run_sync(env.ctx, what={"files"})

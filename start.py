@@ -28,7 +28,7 @@ def ensure_installed():
         venv.EnvBuilder(with_pip=True).create(VENV)
     if STAMP.exists() and STAMP.read_text() == wanted_stamp():
         return
-    print("→ Installing moodle-app")
+    print("→ Installing studyhall")
     r = subprocess.run([str(PY), "-m", "pip", "install", "-e", f"{ROOT}[pdf]"])
     if r.returncode:
         print("→ Retrying without PDF support (pymupdf could not be installed)")
@@ -41,7 +41,7 @@ def ensure_installed():
 def main():
     ensure_installed()
     try:
-        sys.exit(subprocess.call([str(PY), "-m", "moodle_app", "serve", *sys.argv[1:]]))
+        sys.exit(subprocess.call([str(PY), "-m", "studyhall", "serve", *sys.argv[1:]]))
     except KeyboardInterrupt:
         pass
 

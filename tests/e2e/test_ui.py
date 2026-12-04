@@ -510,7 +510,7 @@ def test_overdue_deadline_ticked_done_leaves_the_list(ui):
 
 
 def test_organize_mode_plans_moodle_and_own_files_applies_and_undoes(ui):
-    from moodle_app.services.files import FileService
+    from studyhall.services.files import FileService
     FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1])
     before = {r.key: r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
     assert before and all("/Week" not in p for p in before.values())
@@ -554,7 +554,7 @@ def test_organize_mode_plans_moodle_and_own_files_applies_and_undoes(ui):
 
 
 def test_organize_mode_applies_name_styles_and_lets_you_edit_a_path(ui):
-    from moodle_app.services.files import FileService
+    from studyhall.services.files import FileService
     FileService(ui.ctx).download([e for e in ui.ctx.pending.values() if e.item.section_no == 1])
     before = {r.key: r.rel_path for r in ui.ctx.files.all() if r.status == "downloaded"}
     page = ui.page
@@ -587,7 +587,7 @@ def test_organize_mode_applies_name_styles_and_lets_you_edit_a_path(ui):
 
 
 def test_organize_plans_only_the_selection_and_shares_the_splitter(ui):
-    from moodle_app.services.files import FileService
+    from studyhall.services.files import FileService
     module = next(c for c in ui.ctx.courses.tracked() if c["folder_rel"])["folder_rel"]
     for d in ("loose", "other"):
         (ui.ctx.root / module / d).mkdir(parents=True, exist_ok=True)

@@ -2,9 +2,9 @@
 import pymupdf
 import pytest
 
-from moodle_app.llm.providers import LLMError, Provider, Result
-from moodle_app.notes import pages, planner
-from moodle_app.notes.extract import extract
+from studyhall.llm.providers import LLMError, Provider, Result
+from studyhall.notes import pages, planner
+from studyhall.notes.extract import extract
 from test_notes import _ctx, make_pdf, notes_cli, store_for
 
 GOOD = "Dijkstra's algorithm finds shortest paths from one source in a weighted graph with non-negative edges."

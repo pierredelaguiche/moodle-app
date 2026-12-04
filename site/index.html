@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studyhall · your Moodle courses, on your own computer</title>
+<meta name="description" content="Studyhall downloads your Moodle files into your own folders, organizes them, tracks deadlines and writes study notes with a model you choose. Local, open source, read-only against Moodle.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><span class="logo">S</span>Studyhall</a>
+  <nav><a href="#tour">Tour</a><a href="#features">Features</a><a href="#private">Privacy</a><a href="#install">Install</a><a class="gh" href="https://github.com/pierredelaguiche/studyhall">GitHub</a></nav>
+</header>
+
+<main>
+<section class="hero">
+  <p class="eyebrow">2.0.0 beta 1 · open source · runs on your computer</p>
+  <h1>Your Moodle courses,<br>organized on your own computer.</h1>
+  <p class="lead">Studyhall downloads course files into your own folders, keeps them tidy, tracks deadlines and announcements,
+    and writes study notes only when you ask, with a model you choose. It only ever reads from Moodle.</p>
+  <p class="cta"><a class="btn primary" href="#install">Install</a><a class="btn" href="#tour">See how it works ↓</a></p>
+</section>
+
+<section id="tour" class="tour">
+  <div class="steps">
+    <article class="step" data-step="0">
+      <span class="n">1</span><h2>Check Moodle</h2>
+      <p>Studyhall asks Moodle what is new and lists it by section, next to the folders you already have. Files you already saved anywhere in
+        a module folder are recognised, even if you renamed or moved them.</p>
+    </article>
+    <article class="step" data-step="1">
+      <span class="n">2</span><h2>Pick what you want</h2>
+      <p>Select files like in a file manager: click, shift-click, or drag a box. Nothing is downloaded until you say so.</p>
+    </article>
+    <article class="step" data-step="2">
+      <span class="n">3</span><h2>Download into your folders</h2>
+      <p>Each file goes where your layout puts it: by type, by week, or straight into the module folder. Arrows show where everything lands.</p>
+    </article>
+    <article class="step" data-step="3">
+      <span class="n">4</span><h2>Organize what is already there</h2>
+      <p>Switch to <b>Organize</b> to tidy files you added yourself. Studyhall plans the moves and renames and shows the folder after the
+        plan. Drag a file onto another folder to change the plan.</p>
+    </article>
+    <article class="step" data-step="4">
+      <span class="n">5</span><h2>Apply, or undo</h2>
+      <p>Apply the plan in one step. One click undoes it, and empty folders come back too.</p>
+    </article>
+    <article class="step" data-step="5">
+      <span class="n">6</span><h2>Never miss a deadline</h2>
+      <p>Deadlines, quizzes and announcements from every course in one list, with a calendar feed. Work you already handed in is never
+        shown as overdue.</p>
+    </article>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage" data-step="0" aria-label="Animated demo of Studyhall" role="img">
+      <div class="win">
+        <div class="bar"><i></i><i></i><i></i><span id="wintitle">Files · Download</span></div>
+        <div class="body">
+          <div class="pane" id="paneL"></div>
+          <div class="pane" id="paneR"></div>
+          <div class="deadlines" id="deadlines"></div>
+          <svg class="arrows" id="arrows" aria-hidden="true"></svg>
+        </div>
+        <div class="toast" id="toast"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="features">
+  <h2>Everything in one place</h2>
+  <div class="grid">
+    <figure><img src="img/files.png" alt="The Files page: Moodle files on the left, your folders on the right" loading="lazy"><figcaption><b>Files.</b> Moodle and your folders side by side, with download destinations you can change.</figcaption></figure>
+    <figure><img src="img/organize.png" alt="Organize: the plan shown as the folder after organizing, with arrows" loading="lazy"><figcaption><b>Organize.</b> A preview of every move and rename before anything changes.</figcaption></figure>
+    <figure><img src="img/deadlines.png" alt="The Deadlines page" loading="lazy"><figcaption><b>Deadlines.</b> One list for every course, ticked off when you submit.</figcaption></figure>
+    <figure><img src="img/calendar.png" alt="The Calendar page" loading="lazy"><figcaption><b>Calendar.</b> Deadlines and your own events, with a feed for your calendar app.</figcaption></figure>
+    <figure><img src="img/study.png" alt="The Study page with an editor and a notes file" loading="lazy"><figcaption><b>Study.</b> Notes in Markdown or LaTeX, with maths, and an assistant when you want one.</figcaption></figure>
+    <figure><img src="img/dashboard.png" alt="The Dashboard" loading="lazy"><figcaption><b>Dashboard.</b> What is new, what is due, and what changed since your last check.</figcaption></figure>
+  </div>
+  <ul class="more">
+    <li><b>Study notes and audio guides</b> from your slides, with Claude, a local model (Ollama, LM Studio, llama.cpp) or any OpenAI-compatible API.</li>
+    <li><b>Chat</b> with a model about the files you attach, or with Claude Code inside a project folder.</li>
+    <li><b>Your look:</b> light or dark, eight accent colours or your own, with tint and gradient.</li>
+    <li><b>Runs anywhere:</b> macOS, Windows and Linux, natively or in Docker, sharing one data folder.</li>
+  </ul>
+</section>
+
+<section id="private" class="private">
+  <h2>Private by design</h2>
+  <div class="cols">
+    <div><h3>Read-only</h3><p>Studyhall never changes anything on Moodle. It uses the same web service as the Moodle mobile app.</p></div>
+    <div><h3>On your computer</h3><p>The app listens on this computer only, with a token per run. Your files and database stay in your folders.</p></div>
+    <div><h3>You choose the model</h3><p>Nothing goes to a model without a confirm that names it and says whether the text leaves your computer.</p></div>
+  </div>
+</section>
+
+<section id="install" class="install">
+  <h2>Install</h2>
+  <ol>
+    <li>Install <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</li>
+    <li>Download the code: <a href="https://github.com/pierredelaguiche/studyhall/archive/refs/heads/main.zip">ZIP</a>, or <code>git clone https://github.com/pierredelaguiche/studyhall</code>.</li>
+    <li>Double-click <code>start.command</code> (macOS, Linux) or <code>start.bat</code> (Windows). The page opens in your browser.</li>
+  </ol>
+  <p>Docker: <code>cp .env.example .env</code>, set <code>STUDY_DIR</code>, then <code>docker compose up -d --build</code>.
+    Full instructions in the <a href="https://github.com/pierredelaguiche/studyhall/blob/main/docs/GUIDE.md">guide</a>.</p>
+  <p class="note">Beta: it works end to end, with rough edges. Please <a href="https://github.com/pierredelaguiche/studyhall/issues">report problems</a>.
+    Studyhall is an independent project, not affiliated with Moodle.</p>
+</section>
+</main>
+
+<footer>Studyhall · MIT licence · <a href="https://github.com/pierredelaguiche/studyhall">Source on GitHub</a></footer>
+<script src="demo.js"></script>
+</body>
+</html>

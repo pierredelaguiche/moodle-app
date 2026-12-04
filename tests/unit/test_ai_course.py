@@ -3,7 +3,7 @@ import json
 import os
 import pytest
 
-from moodle_app.notes import planner
+from studyhall.notes import planner
 from helpers import fake_command
 from test_web import web, req, wait_job  # noqa: F401  (fixtures/helpers)
 
@@ -84,7 +84,7 @@ def test_plan_covers_all_modules_and_select_limits_what_runs(web, tmp_path):  # 
 
 
 def test_launch_setting_picks_tab_window_or_nothing(monkeypatch, tmp_path):
-    from moodle_app.web import server
+    from studyhall.web import server
     calls = []
     monkeypatch.setattr(server.webbrowser, "open", lambda url, new=0: calls.append(new))
     server._open("http://x", "tab")
@@ -94,7 +94,7 @@ def test_launch_setting_picks_tab_window_or_nothing(monkeypatch, tmp_path):
 
 
 def test_settings_page_saves_checks_and_keeps_other_keys(web):  # noqa: F811
-    from moodle_app import config
+    from studyhall import config
     s = web.ctx.settings
     s.config_path.write_text(json.dumps({"dest_root": str(s.dest_root), "keywords": {"X": ["y"]}, "llm": {"key_file": ".k", "model": "haiku"}}))
     config.ensure_defaults(s)
@@ -118,10 +118,10 @@ def test_settings_page_saves_checks_and_keeps_other_keys(web):  # noqa: F811
 
 def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path):
     import base64, hashlib, threading
-    from moodle_app import config, db
-    from moodle_app.services.context import Ctx
-    from moodle_app.web import server
-    from moodle_app.host import HostBridge
+    from studyhall import config, db
+    from studyhall.services.context import Ctx
+    from studyhall.web import server
+    from studyhall.host import HostBridge
     home = tmp_path / "home"
     s = config.load(home)
     s.home.mkdir(parents=True)
@@ -148,7 +148,7 @@ def test_first_run_serves_without_setup_and_the_guide_can_finish_it(tmp_path):
         class Fake:
             def __init__(self, *a): pass
             def call(self, fn, **k): return {"fullname": "A Student"}
-        import moodle_app.services.setup as setup_mod
+        import studyhall.services.setup as setup_mod
         setup_mod.Moodle = Fake
         r = req(env, "/api/setup/token", {"pasted": pasted})[1]
         assert r["complete"] and r["connected"] and r["user"] == "A Student"

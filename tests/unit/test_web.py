@@ -11,10 +11,10 @@ import urllib.request
 import pytest
 
 from helpers import PDF, close_env, fake_claude_bin, fake_command, make_env
-from moodle_app.host.bridge import HostBridge
-from moodle_app.services.sync import run_sync
-from moodle_app.web.app import App
-from moodle_app.web import server
+from studyhall.host.bridge import HostBridge
+from studyhall.services.sync import run_sync
+from studyhall.web.app import App
+from studyhall.web import server
 
 NOW, DAY = 1_800_000_000, 86400
 
@@ -110,7 +110,7 @@ def test_api_rejects_missing_or_wrong_token_and_bad_host(web):
 def test_page_needs_the_run_token_and_is_not_cached(web):
     assert req(web, "/", token=False)[0] == 403
     s, body = req(web, f"/?t={web.app.token}", token=False)
-    assert s == 200 and b"Moodle App" in body
+    assert s == 200 and b"Studyhall" in body
 
 
 def test_front_end_modules_are_served_under_the_same_strict_csp(web):
@@ -237,7 +237,7 @@ def test_calendar_feed_needs_its_own_key_and_host_check(web):
 
 
 def test_refresh_job_reports_failure_when_token_is_bad(web):
-    from moodle_app.moodle.client import Moodle
+    from studyhall.moodle.client import Moodle
     web.ctx.moodle = Moodle(web.mock.base, "wrong")
     req(web, "/api/refresh", {})
     wait_job(web)
@@ -452,7 +452,7 @@ def test_preview_shows_a_moodle_file_without_saving_anything(web):
 
 
 def test_page_answers_while_the_first_check_is_still_running(web, monkeypatch):
-    from moodle_app.moodle.client import Moodle
+    from studyhall.moodle.client import Moodle
     real = Moodle.call
 
     def slow(self, fn, **p):
@@ -483,7 +483,7 @@ def test_page_answers_while_the_first_check_is_still_running(web, monkeypatch):
 
 
 def test_web_token_is_stable_between_runs(tmp_path):
-    from moodle_app.config import Settings
+    from studyhall.config import Settings
     s = Settings(home=tmp_path)
     t1 = server._web_token(s)
     assert t1 == server._web_token(s) and len(t1) >= 20 and s.port == 8765

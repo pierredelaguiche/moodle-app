@@ -1,7 +1,7 @@
 
 import re
 
-from moodle_app.web import server
+from studyhall.web import server
 
 MAX_LITERAL = 140
 MAX_INTRO = 110

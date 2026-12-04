@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from moodle_app import db
-from moodle_app.db import repos
-from moodle_app.services import tracker
+from studyhall import db
+from studyhall.db import repos
+from studyhall.services import tracker
 
 
 def test_fresh_migrate_and_idempotent(tmp_path):

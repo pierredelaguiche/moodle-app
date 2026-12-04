@@ -3,8 +3,8 @@ import os
 
 import pytest
 
-from moodle_app import config
-from moodle_app.services import folders
+from studyhall import config
+from studyhall.services import folders
 from test_web import req, web  # noqa: F401  (the fixture)
 
 
@@ -16,7 +16,7 @@ def tree(tmp_path, monkeypatch):
     (root / "file.txt").write_text("not a folder")
     (tmp_path / "outside").mkdir()
     (root / "link").symlink_to(tmp_path / "outside")
-    monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", str(root))
+    monkeypatch.setenv("STUDYHALL_BROWSE_ROOTS", str(root))
     return root
 
 
@@ -34,12 +34,12 @@ def test_lists_folders_only_and_never_leaves_its_roots(tree, tmp_path):
 
 
 def test_roots_by_where_the_app_runs(tmp_path, monkeypatch):
-    monkeypatch.delenv("MOODLE_APP_BROWSE_ROOTS", raising=False)
-    monkeypatch.delenv("MOODLE_APP_CONTAINER", raising=False)
+    monkeypatch.delenv("STUDYHALL_BROWSE_ROOTS", raising=False)
+    monkeypatch.delenv("STUDYHALL_CONTAINER", raising=False)
     assert folders.roots()[0] == __import__("pathlib").Path.home().resolve()
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
     assert all(str(r) in ("/study", "/projects") for r in folders.roots())
-    monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", os.pathsep.join([str(tmp_path), str(tmp_path / "missing")]))
+    monkeypatch.setenv("STUDYHALL_BROWSE_ROOTS", os.pathsep.join([str(tmp_path), str(tmp_path / "missing")]))
     assert folders.roots() == [tmp_path.resolve()]
 
 
@@ -54,10 +54,10 @@ def test_a_host_path_typed_into_the_docker_version_says_what_to_do(tmp_path, mon
     home = tmp_path / "home"
     home.mkdir()
     s = config.load(home)
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
     with pytest.raises(ValueError, match="Docker cannot see that folder.*STUDY_DIR in .env"):
         config.update(s, {"dest_root": "/Users/pierre/Desktop/Work/Uni Lancaster Leipzig"})
-    monkeypatch.delenv("MOODLE_APP_CONTAINER")
+    monkeypatch.delenv("STUDYHALL_CONTAINER")
     with pytest.raises(ValueError, match="that folder does not exist"):
         config.update(s, {"dest_root": str(tmp_path / "nope")})
 
@@ -71,11 +71,11 @@ def test_in_docker_the_picker_names_the_folders_on_your_computer(tmp_path, monke
     assert top["dirs"] == [{"name": "Uni Lancaster Leipzig (" + study.name + ")", "path": str(study.resolve())}]
     inner = folders.browse(str(study / "Y1"))
     assert inner["host"] == "/Users/pierre/Desktop/Work/Uni Lancaster Leipzig/Y1" and folders.browse(str(study))["host"].endswith("Leipzig")
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
-    monkeypatch.setenv("MOODLE_APP_STUDY_HOST", "/Users/pierre/S")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_STUDY_HOST", "/Users/pierre/S")
     monkeypatch.undo()
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
-    monkeypatch.setenv("MOODLE_APP_STUDY_HOST", "/Users/pierre/S")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_STUDY_HOST", "/Users/pierre/S")
     assert folders._hosts() == {__import__("pathlib").Path("/study").resolve(): "/Users/pierre/S"}
-    monkeypatch.delenv("MOODLE_APP_CONTAINER")
+    monkeypatch.delenv("STUDYHALL_CONTAINER")
     assert folders._hosts() == {}

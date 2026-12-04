@@ -62,7 +62,7 @@ def test_a_folder_cannot_serve_two_courses_and_matched_courses_are_not_removable
 
 
 def test_year_helpers(tmp_path):
-    from moodle_app.domain import years
+    from studyhall.domain import years
     for d in ("Year 1", "Year 1/MATH.101 Calculus", "Year 3", "Loose module", "_old", "Yearbook"):
         (tmp_path / d).mkdir(parents=True)
     assert years.module_dirs(tmp_path) == ["Loose module", "Year 1/MATH.101 Calculus", "Yearbook"]

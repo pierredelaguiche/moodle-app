@@ -1,12 +1,12 @@
 import pytest
 
-from moodle_app import config, db
-from moodle_app.domain.organization import destination, infer_layout, matching_rule
-from moodle_app.moodle.fetch import FileItem
-from moodle_app.services.context import Ctx
-from moodle_app.services.files import FileService
-from moodle_app.services.layout import Layout
-from moodle_app.services import organization, reorganize
+from studyhall import config, db
+from studyhall.domain.organization import destination, infer_layout, matching_rule
+from studyhall.moodle.fetch import FileItem
+from studyhall.services.context import Ctx
+from studyhall.services.files import FileService
+from studyhall.services.layout import Layout
+from studyhall.services import organization, reorganize
 
 
 def test_layout_inference_uses_existing_structure_before_moodle_names(tmp_path):
@@ -220,7 +220,7 @@ def test_keep_existing_structure_never_adds_category_or_week_folders(ctx):
     ("camel", "week03Intro", "lectureNotesPart2V1.0.pdf"),
 ])
 def test_name_styles_format_folders_and_keep_file_extensions(style, folder, file):
-    from moodle_app.domain.naming import format_name
+    from studyhall.domain.naming import format_name
     assert format_name("Week 03 - Intro", style) == folder
     assert format_name("lectureNotes_part2 v1.0.PDF", style, is_file=True) == file
     assert format_name("_old_versions", style) == "_old_versions"

@@ -6,9 +6,9 @@ import time
 import pytest
 
 from helpers import PDF
-from moodle_app.moodle.client import Moodle
-from moodle_app.services.context import Cancelled
-from moodle_app.web import jobs as J
+from studyhall.moodle.client import Moodle
+from studyhall.services.context import Cancelled
+from studyhall.web import jobs as J
 from test_web import req, web  # noqa: F401  (fixture and helper)
 
 
@@ -238,7 +238,7 @@ def test_a_running_background_check_pauses_for_user_work_and_starts_again_after_
 def test_a_paused_check_keeps_the_new_files_list(web):  # noqa: F811
     keys = set(web.ctx.pending)
     assert keys
-    from moodle_app.moodle.client import Moodle as M
+    from studyhall.moodle.client import Moodle as M
     real = M.call
     calls = {"n": 0}
 
@@ -251,7 +251,7 @@ def test_a_paused_check_keeps_the_new_files_list(web):  # noqa: F811
     M.call = call
     try:
         with pytest.raises(Cancelled):
-            from moodle_app.services.sync import run_sync
+            from studyhall.services.sync import run_sync
             run_sync(web.ctx)
     finally:
         M.call = real

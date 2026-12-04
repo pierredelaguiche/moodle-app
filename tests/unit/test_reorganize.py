@@ -1,9 +1,9 @@
 import pytest
 
-from moodle_app import config, db
-from moodle_app.services.context import Ctx
-from moodle_app.services.layout import Layout
-from moodle_app.services import reorganize
+from studyhall import config, db
+from studyhall.services.context import Ctx
+from studyhall.services.layout import Layout
+from studyhall.services import reorganize
 
 
 @pytest.fixture

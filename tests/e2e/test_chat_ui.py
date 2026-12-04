@@ -11,7 +11,7 @@ import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
 from test_ui import browser, goto, ui  # noqa: E402,F401  (fixtures/helpers)
-from moodle_app.services.chat import Chat  # noqa: E402
+from studyhall.services.chat import Chat  # noqa: E402
 
 FAKE = Path(__file__).resolve().parent.parent / "fake_claude.py"
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake command is a shell script")
@@ -50,7 +50,7 @@ def test_chat_streams_an_answer_in_the_module_folder_and_remembers_it(chat, tmp_
     proj = tmp_path / "my-app"
     proj.mkdir()
     (proj / "main.py").write_text("print('hi')\n")
-    monkeypatch.setenv("MOODLE_APP_BROWSE_ROOTS", str(tmp_path))
+    monkeypatch.setenv("STUDYHALL_BROWSE_ROOTS", str(tmp_path))
     page.get_by_role("button", name="+ Add folder").click()
     page.wait_for_selector("dialog.picker .pick-dir")
     page.locator("dialog.picker .pick-dir").first.click()
@@ -124,7 +124,7 @@ def test_menu_icons_stay_put_when_it_collapses(ui):
 def test_model_chat_confirms_the_model_then_answers_from_the_files_you_add(ui, tmp_path):
 
     import json
-    from moodle_app import config
+    from studyhall import config
     log = tmp_path / "cli.jsonl"
     s = ui.ctx.settings
     cfg = json.loads(s.config_path.read_text())

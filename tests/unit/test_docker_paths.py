@@ -1,16 +1,16 @@
 import json
 
-from moodle_app import config
+from studyhall import config
 
 
 def _docker(monkeypatch, tmp_path, home=False):
     study, host_home = tmp_path / "study", tmp_path / "host"
     study.mkdir(); host_home.mkdir()
-    pairs = [(str(study), "MOODLE_APP_STUDY_HOST")] + ([(str(host_home), "MOODLE_APP_HOME_HOST")] if home else [])
+    pairs = [(str(study), "STUDYHALL_STUDY_HOST")] + ([(str(host_home), "STUDYHALL_HOME_HOST")] if home else [])
     monkeypatch.setattr(config, "MOUNTS", tuple(pairs))
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
-    monkeypatch.setenv("MOODLE_APP_STUDY_HOST", "/Users/me/Uni")
-    monkeypatch.setenv("MOODLE_APP_HOME_HOST", "/Users/me")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_STUDY_HOST", "/Users/me/Uni")
+    monkeypatch.setenv("STUDYHALL_HOME_HOST", "/Users/me")
     return study, host_home
 
 
@@ -53,6 +53,6 @@ def test_unreachable_folder_says_what_to_do(monkeypatch, tmp_path):
 
 
 def test_native_paths_are_untouched(monkeypatch, tmp_path):
-    monkeypatch.delenv("MOODLE_APP_CONTAINER", raising=False)
+    monkeypatch.delenv("STUDYHALL_CONTAINER", raising=False)
     assert config.to_container("/Users/me/Uni") == config.Path("/Users/me/Uni")
     assert config.to_host(tmp_path) == tmp_path

@@ -4,7 +4,7 @@ import multiprocessing
 import os
 import time
 
-from moodle_app.process_lock import process_lock
+from studyhall.process_lock import process_lock
 
 
 def _hold_lock(home, ready, release):
@@ -37,12 +37,12 @@ def _lease(home, realm, age):
 
 def test_writer_lease_refuses_a_live_writer_on_the_other_side(tmp_path, monkeypatch):
     import pytest
-    from moodle_app import process_lock as pl
-    monkeypatch.delenv("MOODLE_APP_CONTAINER", raising=False)
+    from studyhall import process_lock as pl
+    monkeypatch.delenv("STUDYHALL_CONTAINER", raising=False)
     _lease(tmp_path, "container", 2)
     with pytest.raises(pl.WriterBusy, match="already running in Docker"):
         pl.hold_writer(tmp_path)
-    monkeypatch.setenv("MOODLE_APP_CONTAINER", "1")
+    monkeypatch.setenv("STUDYHALL_CONTAINER", "1")
     _lease(tmp_path, "native:laptop", 2)
     with pytest.raises(pl.WriterBusy, match="on this computer"):
         pl.hold_writer(tmp_path)
@@ -50,8 +50,8 @@ def test_writer_lease_refuses_a_live_writer_on_the_other_side(tmp_path, monkeypa
 
 def test_writer_lease_allows_same_side_and_stale_leases_and_cleans_up(tmp_path, monkeypatch):
     import json
-    from moodle_app import process_lock as pl
-    monkeypatch.delenv("MOODLE_APP_CONTAINER", raising=False)
+    from studyhall import process_lock as pl
+    monkeypatch.delenv("STUDYHALL_CONTAINER", raising=False)
     _lease(tmp_path, "container", pl.FRESH + 5)
     release = pl.hold_writer(tmp_path)
     data = json.loads((tmp_path / "moodle-app.writer").read_text())

@@ -5,11 +5,11 @@ import time
 import pytest
 
 from helpers import PDF, close_env, make_env
-from moodle_app.host.bridge import HostBridge
-from moodle_app.services.files import FileService
-from moodle_app.services.layout import Layout, LayoutError
-from moodle_app.services.sync import run_sync
-from moodle_app.web import server
+from studyhall.host.bridge import HostBridge
+from studyhall.services.files import FileService
+from studyhall.services.layout import Layout, LayoutError
+from studyhall.services.sync import run_sync
+from studyhall.web import server
 
 NOW, DAY = 1_800_000_000, 86400
 
@@ -264,7 +264,7 @@ def make_pdf(path, *pages):
 
 
 def test_audit_finds_and_fixes_auto_placed_wrong_week(tmp_path):
-    from moodle_app.services import audit
+    from studyhall.services import audit
     e = make_env(tmp_path)
     try:
         e.mock.courses[0].update(startdate=NOW - 10 * DAY, enddate=NOW + 80 * DAY)

@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from helpers import fake_command
-from moodle_app.llm import providers as llm
+from studyhall.llm import providers as llm
 
 
 class Srv:
@@ -208,7 +208,7 @@ def test_claude_cli_errors_and_key_preferred(tmp_path, monkeypatch):
 
 
 def test_pdf_text_is_extracted_once(tmp_path, monkeypatch):
-    from moodle_app.notes import extract as ex
+    from studyhall.notes import extract as ex
     calls = []
     monkeypatch.setattr(ex, "_extract_pdf", lambda p: calls.append(p) or "<!-- p.1 -->\nhello")
     ex.configure_cache(tmp_path / "cache")
@@ -356,7 +356,7 @@ def test_cli_provider_errors_and_command_forms(tmp_path):
 
 
 def test_a_command_line_is_split_the_same_way_it_is_shown_on_every_system():
-    from moodle_app import config
+    from studyhall import config
     assert config.split_args('opencode run -m "{model}" {prompt}') == ["opencode", "run", "-m", "{model}", "{prompt}"]
 
     win = config.split_args('C:\\Tools\\llm.exe -m {model} "two words" \'x y\'', windows=True)
@@ -371,7 +371,7 @@ def test_a_command_line_is_split_the_same_way_it_is_shown_on_every_system():
 
 def test_describe_image_bodies_and_refusals(monkeypatch):
     import base64
-    from moodle_app.llm import providers as P
+    from studyhall.llm import providers as P
     seen = []
     monkeypatch.setattr(P, "_post_json", lambda url, headers, body, **kw: seen.append((url, body)) or
                         ({"choices": [{"message": {"content": "a graph"}, "finish_reason": "stop"}], "usage": {}} if "chat/completions" in url

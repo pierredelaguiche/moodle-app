@@ -3,12 +3,11 @@
 Planned work only. What each release shipped is in [CHANGELOG.md](../CHANGELOG.md). The app stays open source and local first: native, `serve`
 and Docker share one app-data folder, there is no hosted product, defaults work with little setup, and nothing is reorganized without a preview.
 
-## Before 1.1.0 stable
+## Before 2.0.0 stable
 
 - **Default model for `audio_script`.** Compare a week of real audio scripts from a small local model and Claude, then pick the default.
 - **Docker Desktop.** Check that the writer lease stops a second writer on Docker Desktop, not only on Colima.
 - **Organize with a real model.** Try *Ask* with a local model and Claude on a messy real course and tune its prompt.
-- **New project name.** Rename the package, CLI, Docker service, app-data folder (with a migration) and docs.
 
 ## Chat and Agent, with more agent harnesses
 

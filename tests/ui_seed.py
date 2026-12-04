@@ -5,9 +5,9 @@ import time
 
 from pathlib import Path
 from helpers import PDF, fake_claude_bin, make_env
-from moodle_app.host.bridge import HostBridge
-from moodle_app.services.sync import run_sync
-from moodle_app.web import server
+from studyhall.host.bridge import HostBridge
+from studyhall.services.sync import run_sync
+from studyhall.web import server
 
 def seed(tmp, now=None):
     now = now or int(time.time())
