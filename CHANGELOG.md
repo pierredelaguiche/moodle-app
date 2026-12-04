@@ -8,7 +8,8 @@ The first version meant for sharing: everything below and in 1.1.0 beta 1 works 
   `studyhall`, environment `STUDYHALL_*` (`MOODLE_APP_*` is still read). New installs keep data in a `studyhall` folder and `studyhall.db`; an
   existing `moodle-app` folder or `moodle_app.db` is used as it is, so a shared native and Docker data folder keeps working. The writer lease, lock
   file and calendar event IDs keep their old names, so running copies and calendar subscriptions are not disturbed. Notes made before the rename
-  are still recognised. Rebuild Docker (`docker compose up -d --build`); the compose project name changed, so stop the old one first
+  are still recognised. The importer for old moodle-tool folders (`services/legacy.py`) also reads the renamed files of its
+  successor, [Coursekeep](https://github.com/pierredelaguiche/coursekeep). Rebuild Docker (`docker compose up -d --build`); the compose project name changed, so stop the old one first
   (`docker compose -p moodle-app down`).
 - **Project page** at [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/): a scrolling demo of
   download and organize, screenshots and install steps. Source in `site/`, deployed by `.github/workflows/pages.yml`.

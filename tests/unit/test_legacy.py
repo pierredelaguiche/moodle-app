@@ -63,8 +63,17 @@ def test_import_twice_changes_nothing_and_never_overwrites(tmp_path):
     assert ctx.files.get("7:101:/New.pdf").status == "ignored" and ctx.settings.token_path.read_text().strip() == "abc123"
 
 
-def test_rejects_a_folder_that_is_not_moodle_tool(tmp_path):
+def test_rejects_a_folder_that_is_not_coursekeep(tmp_path):
     import pytest
     ctx, legacy, root = setup(tmp_path)
     with pytest.raises(ValueError):
         import_legacy(ctx, tmp_path / "Y3")
+
+
+def test_import_reads_a_folder_with_the_coursekeep_names(tmp_path):
+    ctx, legacy, root = setup(tmp_path)
+    for old, new in (("moodle_sync.config.json", "coursekeep.config.json"), (".moodle_token", ".coursekeep_token"),
+                     (".moodle_sync_state.json", ".coursekeep_state.json")):
+        (legacy / old).rename(legacy / new)
+    out = import_legacy(ctx, legacy)
+    assert out["config"] == "imported" and out["token"] == "imported" and out["files"] == 4

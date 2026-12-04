@@ -14,9 +14,11 @@ def import_legacy(ctx, legacy_dir):
     legacy = Path(legacy_dir).expanduser()
     s, log = ctx.settings, ctx.log
     out = {"config": "kept", "token": "kept", "files": 0, "skipped_existing": 0, "outside_root": 0}
-    cfg_old = legacy / "moodle_sync.config.json"
-    if not cfg_old.exists() and not (legacy / ".moodle_sync_state.json").exists():
-        raise ValueError(f"{legacy} does not look like a moodle-tool folder (no config or state file).")
+    pick = lambda new, old: legacy / new if (legacy / new).exists() else legacy / old
+    cfg_old = pick("coursekeep.config.json", "moodle_sync.config.json")
+    st_path = pick(".coursekeep_state.json", ".moodle_sync_state.json")
+    if not cfg_old.exists() and not st_path.exists():
+        raise ValueError(f"{legacy} does not look like a Coursekeep (moodle-tool) folder (no config or state file).")
     if cfg_old.exists() and not s.config_path.exists():
         old = json.loads(cfg_old.read_text(encoding="utf-8"))
         keep = {k: old[k] for k in ("site_url", "dest_root", "exclude_course_ids", "keywords", "week_folders", "tree_hide") if k in old}
@@ -26,11 +28,10 @@ def import_legacy(ctx, legacy_dir):
         fresh = config.load(s.home)
         s.site_url, s.dest_root, s.exclude_course_ids = fresh.site_url, fresh.dest_root, fresh.exclude_course_ids
         s.keywords, s.week_folders = fresh.keywords, fresh.week_folders
-    tok = legacy / ".moodle_token"
+    tok = pick(".coursekeep_token", ".moodle_token")
     if tok.exists() and not s.token_path.exists():
         save_token(s, tok.read_text(encoding="utf-8"))
         out["token"] = "imported"
-    st_path = legacy / ".moodle_sync_state.json"
     if not st_path.exists():
         return out
     state = json.loads(st_path.read_text(encoding="utf-8"))
