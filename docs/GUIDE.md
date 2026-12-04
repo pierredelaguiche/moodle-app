@@ -145,7 +145,7 @@ The Mac app needs none of these. Install extras with the app's Python: `.venv/bi
 
 | Part | For | Install |
 |---|---|---|
-| `[pdf]` | reading PDFs | installed by `start.py` |
+| `[pdf]` | reading PDFs (`studyhall status` says if it works) | installed by `start.py`; included in every download |
 | Claude Code | notes and chat on your Claude plan | *Settings › Add-ons*, then sign in once |
 | Kokoro add-on | audio guides | *Settings › Add-ons* (about 1.2 GB) |
 | Model server | AI on your computer | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp |

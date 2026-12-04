@@ -28,6 +28,8 @@
 - **Licences.** MIT is declared in `pyproject.toml` (SPDX `license = "MIT"`, which also silences the setuptools warnings), the desktop
   manifests and the app bundle. The Mac app and the ready-to-run folders include `LICENSE` and `THIRD-PARTY-NOTICES.txt` (every bundled
   Python package, Python itself and each Rust crate, with licence texts), made by `packaging/notices.py`.
+- **The Windows and Linux ready-to-run folders read PDFs** (notes from slides), like the Mac app. `studyhall status` shows a `pdf:` line
+  saying whether PDF reading works.
 - Rebuild Docker to get these (`docker compose up -d --build`).
 
 ### Docs

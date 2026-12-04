@@ -53,7 +53,7 @@ def test_sync_pending_download_deadlines_ics_status(cenv, capsys, tmp_path):
     run(cenv, "status")
     s = capsys.readouterr().out
     latest = max(int(p.name[:4]) for p in (Path(cli.__file__).parent / "db" / "migrations").glob("*.sql"))
-    assert f"schema v{latest}" in s and "4.5.15" in s
+    assert f"schema v{latest}" in s and "4.5.15" in s and "pdf: PDFium " in s
 
 
 def test_sync_if_due_skips_a_recent_run(cenv, capsys):

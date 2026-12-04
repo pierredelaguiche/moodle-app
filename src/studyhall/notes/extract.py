@@ -27,6 +27,16 @@ def _open_pdf(path):
         raise ValueError(f"{Path(path).name} could not be read as a PDF: {e}")
 
 
+def pdf_support():
+    try:
+        import pypdfium2
+        from pypdfium2 import version
+        pypdfium2.PdfDocument.new().close()
+        return f"PDFium {version.PDFIUM_INFO} (pypdfium2 {version.PYPDFIUM_INFO})"
+    except Exception as e:
+        return f"not installed ({type(e).__name__})"
+
+
 def _page_text(page):
     tp = page.get_textpage()
     try:

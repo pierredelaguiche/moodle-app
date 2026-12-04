@@ -280,6 +280,8 @@ def cmd_status(args):
     print(usage.cli_line(ctx))
     print(f"files: {ctx.files.counts()}   courses tracked: {len(ctx.courses.tracked())}   "
           f"site: {ctx.settings_repo.get('site', {}).get('release', 'unknown')}")
+    from .notes.extract import pdf_support
+    print(f"pdf: {pdf_support()}")
 
 
 def main(argv=None):
