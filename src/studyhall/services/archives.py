@@ -28,7 +28,7 @@ def _dirs_named(base, depth=4):
         if len(Path(dirpath).parts) - start >= depth:
             dirnames[:] = []
         for d in dirnames:
-            found.setdefault(d.strip().lower(), str(Path(dirpath, d).relative_to(base)))
+            found.setdefault(d.strip().lower(), Path(dirpath, d).relative_to(base).as_posix())
     return found
 
 
@@ -101,7 +101,7 @@ def extract(root, rel):
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
-    return {"dir": str(dest.relative_to(root)), "files": sum(1 for i in infos if not i.is_dir())}
+    return {"dir": dest.relative_to(root).as_posix(), "files": sum(1 for i in infos if not i.is_dir())}
 
 
 def extracted_for(x, records=None):

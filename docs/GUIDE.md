@@ -11,7 +11,7 @@ Not installed yet? See [Which one should I use?](../README.md#which-one-should-i
 ![Step 1: which university](img/start-1-university-dark.png#gh-dark-mode-only)
 
 **2. Sign in to Moodle.** A login window opens and closes by itself when you are in. Studyhall never sees your password.
-Password manager not filling in? Use its app (1Password: ⌘\) or press *Use my browser instead*.
+Password manager not filling in? Use its app (1Password: ⌘\) or copy and paste. (*Use my browser instead* does not finish yet: a known issue.)
 
 ![Step 2: sign in](img/start-2-signin.png#gh-light-mode-only)
 ![Step 2: sign in](img/start-2-signin-dark.png#gh-dark-mode-only)
@@ -39,7 +39,7 @@ until you press *Download all new* or tick files and press *Download*.
 **macOS will not open the app.** Open it once, then *System Settings › Privacy & Security* › *Open Anyway*. macOS 14 and earlier:
 right-click the app › *Open*. Only the first time.
 
-**Signing in from a browser** (Windows, Linux, *Use my browser instead*). After you log in, Moodle tries to open an address starting
+**Signing in from a browser** (Windows, Linux). After you log in, Moodle tries to open an address starting
 `moodlemobile://`. Copy it, paste it into the app, press *Connect*. Can't find it? Press *I cannot find that address*.
 
 **"Moodle signed you out".** Press *Sign in again* in the sidebar.

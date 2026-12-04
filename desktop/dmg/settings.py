@@ -15,6 +15,6 @@ show_pathbar = False
 show_sidebar = False
 icon_size = 112
 text_size = 13
-icon_locations = {name: (180, 200), "Applications": (480, 200)}
+icon_locations = {name: (180, 200), "Applications": (480, 200), ".background.tiff": (800, 110), ".VolumeIcon.icns": (800, 260)}
 hide_extensions = [name]
 format = "UDZO"

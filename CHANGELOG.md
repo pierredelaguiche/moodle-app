@@ -31,6 +31,12 @@
 - **The Windows and Linux ready-to-run folders read PDFs** (notes from slides), like the Mac app. `studyhall status` shows a `pdf:` line
   saying whether PDF reading works.
 - Rebuild Docker to get these (`docker compose up -d --build`).
+- Zip paths use `/` on Windows too (they came back with `\` and did not match the file list).
+
+### Known issues (to fix)
+- **Mac app: *Use my browser instead* does not finish signing in.** After you log in, Moodle hands the key to a `moodlemobile://…`
+  address that the browser usually shows only as an error, or not at all, so there is nothing to paste back. Use *Sign in to Moodle* (the
+  app's own window) for now; password managers: their app autofill (1Password: ⌘\) or copy and paste.
 
 ### Docs
 - Install steps for the unsigned Mac app cover macOS 15 and later (*System Settings › Privacy & Security › Open Anyway*; right-click ›

@@ -7,6 +7,9 @@ and Docker share one app-data folder, there is no hosted product, defaults work 
 
 - **Default model for `audio_script`.** Compare a week of real audio scripts from a small local model and Claude, then pick the default.
 - **Docker Desktop.** Check that the writer lease stops a second writer on Docker Desktop, not only on Colima.
+- **Mac app: finish sign-in from the browser.** *Use my browser instead* cannot get the key back (the `moodlemobile://` address is hidden
+  by browsers). Options: register `moodlemobile://` in the Mac app so the browser hands the address over (check the Moodle app on the same Mac
+  does not take it), or a page that shows the address to copy.
 - **Organize with a real model.** Try *Ask* with a local model and Claude on a messy real course and tune its prompt.
 
 ## Desktop app (Tauri), with one-step Moodle sign-in

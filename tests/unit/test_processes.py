@@ -78,15 +78,24 @@ def serve(home, port):
     env.pop("STUDYHALL_STUDY", None)
     p = subprocess.Popen([sys.executable, "-m", "studyhall", "--home", str(home), "serve", "--port", str(port), "--open", "none"],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True)
-    end = time.monotonic() + 30
-    for line in p.stdout:
+    import json
+    import queue
+    import threading
+    lines = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(ln) for ln in p.stdout] and None, daemon=True).start()
+    seen, end = [], time.monotonic() + 60
+    while time.monotonic() < end:
+        try:
+            line = lines.get(timeout=0.5)
+        except queue.Empty:
+            if p.poll() is not None and lines.empty():
+                break
+            continue
         if line.startswith("STUDYHALL_READY "):
-            import json
             return p, json.loads(line.split(" ", 1)[1])
-        if time.monotonic() > end:
-            break
+        seen.append(line.rstrip())
     p.kill()
-    raise AssertionError("no STUDYHALL_READY line")
+    raise AssertionError(f"no STUDYHALL_READY line (exit {p.poll()}): " + " | ".join(seen[-15:]))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
