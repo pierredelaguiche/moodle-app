@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+### Docs
+- Install steps for the unsigned Mac app cover macOS 15 and later (*System Settings › Privacy & Security › Open Anyway*; right-click ›
+  *Open* no longer works there), and say how to see whether a Mac has Apple silicon. Also in the ready-to-run folder's `README.txt`.
+- GUIDE: *If you get stuck*: which Mac you have, opening an unsigned app (macOS 15+: Privacy & Security › Open Anyway), a university not in
+  the list, the study folder, browser sign-in, whether Moodle is changed, what AI costs, where files and settings live, updating and removing.
+
 ## 2.0.0 beta 2
 ### Desktop app
 - **Simpler Moodle sign-in.** *Help › Quick start* is three steps: choose your university (from a list, or paste any Moodle page) and study
@@ -18,8 +25,7 @@
 - If the desktop window is force-quit or crashes, its server now stops too (`STUDYHALL_STOP_ON_EOF`: `serve` stops when stdin closes).
 - **Install docs for students.** The README starts with *Which one should I use?* (Mac app, ready-to-run folder, from the code, Docker),
   plain steps for each, and the technical parts under *For developers*. The guide has *Getting started* with screenshots; the optional-parts
-  table moved there. On a Mac the steps now point to the python.org installer, not the Python that comes with macOS. The first-open steps
-  for the unsigned Mac app cover macOS 15 and later (*Privacy & Security › Open Anyway*; right-click › *Open* no longer works there).
+  table moved there. On a Mac the steps now point to the python.org installer, not the Python that comes with macOS.
 - **Mac download.** `release.yml` builds `studyhall-desktop-macos-arm64.dmg` (Apple silicon, unsigned) and attaches it to the draft release; the
   project page has a *Download for Mac* button.
 - Rebuild Docker to get the new pages (`docker compose up -d --build`). Add-ons are for the Mac app and `serve`; Docker keeps its voice container.
