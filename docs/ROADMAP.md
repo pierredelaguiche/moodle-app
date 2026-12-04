@@ -14,7 +14,8 @@ and Docker share one app-data folder, there is no hosted product, defaults work 
 Goal: install like any app and sign in to Moodle in under a minute, with no terminal, no inspector and no pasted token.
 
 Status: steps 1 and 2 are built (`desktop/`) and work against the mock Moodle; releases build an unsigned Apple silicon `.dmg`, the project page
-links to it, and *Settings › Add-ons* installs Claude Code and the Kokoro voice. Not built: the `studyhall://` fallback; step 3 needs a real login.
+links to it, and *Settings › Add-ons* installs Claude Code and the Kokoro voice. The sign-in window works with a real Lancaster login (December 2026). Not built: the `studyhall://` fallback. Step 3 still needs the timed run
+on a fresh Mac account.
 
 1. **Prototype on macOS.**
    - A Tauri 2 shell (`desktop/`, Rust) runs the Python app as a sidecar: the PyInstaller folder `release.yml` already builds, started with
