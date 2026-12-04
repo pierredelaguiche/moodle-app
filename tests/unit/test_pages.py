@@ -1,5 +1,4 @@
 
-import pymupdf
 import pytest
 
 from studyhall.llm.providers import LLMError, Provider, Result

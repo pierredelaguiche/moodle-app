@@ -457,7 +457,8 @@ server's stdin open: if the shell dies without quitting, stdin closes and `serve
 read). The shell quits when its server ends; *Stop Studyhall* in the shell navigates to `studyhall://quit`, which quits it even when it is attached to
 a server it did not start. `serve` installs its SIGTERM handler before printing the ready line. `tauri-plugin-single-instance` focuses the open window on a second
 launch. The mock Moodle (`tests/mock_moodle.py`) serves `launch.php` and a login link that redirects to a valid `moodlemobile://token=…`, so the
-flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app; `release.yml` runs it on macOS for the `.dmg`. With `dmg` in `--bundles` the script
+flow can be tried without a real account. `desktop/build.sh` builds the server folder and the app, and writes `LICENSE` and `THIRD-PARTY-NOTICES.txt` into it (`packaging/notices.py`:
+the Python packages `studyhall[pdf]` pulls in, Python itself and the Rust crates of the shell, each licence text once); `release.yml` runs it on macOS for the `.dmg`. With `dmg` in `--bundles` the script
 builds only the app with Tauri and makes the `.dmg` with `dmgbuild` (`desktop/dmg/settings.py`, background `desktop/dmg/background.tiff`, 1x
 and 2x): it writes Finder's window settings directly, where Tauri's AppleScript step lost the background on current macOS.
 The shell sets `STUDYHALL_DESKTOP=1` on the server, which `/api/setup` reports as `desktop`: the wizard then hides the paste steps (they stay

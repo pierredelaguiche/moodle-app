@@ -4,7 +4,7 @@ Your Moodle courses, organized on your own computer. Formerly `moodle-app`.
 
 A local companion for Moodle. It pulls your course files, deadlines and announcements into your own folder tree, records everything in a
 SQLite database, and, only when you ask, writes study notes, study guides and audio guides with a model you choose. It runs on your
-computer: the Python standard library, plus `pymupdf` for PDFs. It only ever **reads** from Moodle (4.x; the web service functions it uses are
+computer: the Python standard library, plus `pypdfium2` for PDFs. It only ever **reads** from Moodle (4.x; the web service functions it uses are
 in [docs/CAPABILITIES.md](docs/CAPABILITIES.md)). Your token and course files go nowhere except the model and voice engine you pick.
 
 **Status: 2.0.0 beta 2**, the first versions meant for sharing: it works end to end, with rough edges. Please report problems. Tour: [pierredelaguiche.github.io/studyhall](https://pierredelaguiche.github.io/studyhall/).

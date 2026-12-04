@@ -2,6 +2,8 @@
 import hashlib
 import json
 import re
+import struct
+import zlib
 from pathlib import Path
 
 from .extract import _PAGE_RE, PAGE_MARK, _open_pdf
@@ -144,14 +146,23 @@ def render_page(path, page, dpi=DEFAULTS["dpi"], max_side=DEFAULTS["max_side"]):
             raise ValueError(f"page {page} is not in {Path(path).name} ({len(doc)} pages)")
         pg = doc[page - 1]
         zoom = dpi / 72.0
-        longest = max(pg.rect.width, pg.rect.height) * zoom
+        longest = max(pg.get_size()) * zoom
         if longest > max_side:
             zoom *= max_side / longest
-        import pymupdf as _fitz
-        pix = pg.get_pixmap(matrix=_fitz.Matrix(zoom, zoom), alpha=False)
-        return pix.tobytes("png")
+        bmp = pg.render(scale=zoom, rev_byteorder=True, fill_color=(255, 255, 255, 255))
+        return _png(bmp.width, bmp.height, bmp.stride, bmp.n_channels, bytes(bmp.buffer))
     finally:
         doc.close()
+
+
+def _png(width, height, stride, channels, raw):
+    rows = b"".join(b"\x00" + raw[y * stride:y * stride + width * channels] for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    color = {1: 0, 3: 2, 4: 6}[channels]
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
 
 
 def describe_pages(path, pages, provider, notes_cfg, log=print, check=None):

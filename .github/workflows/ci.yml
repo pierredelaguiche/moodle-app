@@ -78,6 +78,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build --build-arg INSTALL_CLAUDE=0 -t studyhall:ci .
-      - run: docker run --rm --entrypoint python studyhall:ci -c "import studyhall, pymupdf; from studyhall.web.server import bind_address; assert bind_address() == '0.0.0.0'"
+      - run: docker run --rm --entrypoint python studyhall:ci -c "import studyhall, pypdfium2; from studyhall.web.server import bind_address; assert bind_address() == '0.0.0.0'"
       - run: STUDY_DIR=/tmp APP_DATA_DIR=/tmp/studyhall-data docker compose config --quiet
       - run: "! STUDY_DIR=/tmp docker compose config --quiet"

@@ -256,11 +256,8 @@ def test_place_can_just_remember_the_destination(env):
 
 
 def make_pdf(path, *pages):
-    import pymupdf
-    d = pymupdf.open()
-    for t in pages:
-        d.new_page().insert_text((72, 72), t)
-    d.save(str(path))
+    from pdfgen import write_pdf
+    write_pdf(path, list(pages))
 
 
 def test_audit_finds_and_fixes_auto_placed_wrong_week(tmp_path):

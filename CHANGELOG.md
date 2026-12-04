@@ -22,6 +22,12 @@
   report on quit. *Skip for now* in the wizard is remembered per data folder. Needs the new Mac app build.
 - *Extract here* is offered for `.zip` files only.
 - **Mac installer window.** The `.dmg` opens with a background that says to drag Studyhall into Applications, and how to open it the first time.
+- **PDFs are read with pypdfium2** (PDFium; BSD-3-Clause / Apache-2.0) instead of PyMuPDF (AGPL), so every download is MIT with
+  permissively licensed parts only. Text and slide pictures work as before; the Mac app is 49 MB instead of 122 MB. Installs from the code
+  pick it up through `[pdf]` (`start.py` does this); PyMuPDF can then be removed with `pip uninstall pymupdf`.
+- **Licences.** MIT is declared in `pyproject.toml` (SPDX `license = "MIT"`, which also silences the setuptools warnings), the desktop
+  manifests and the app bundle. The Mac app and the ready-to-run folders include `LICENSE` and `THIRD-PARTY-NOTICES.txt` (every bundled
+  Python package, Python itself and each Rust crate, with licence texts), made by `packaging/notices.py`.
 - Rebuild Docker to get these (`docker compose up -d --build`).
 
 ### Docs

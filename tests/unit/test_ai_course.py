@@ -7,14 +7,11 @@ from studyhall.notes import planner
 from helpers import fake_command
 from test_web import web, req, wait_job  # noqa: F401  (fixtures/helpers)
 
-fitz = pytest.importorskip("fitz")
+from pdfgen import write_pdf
 
 
 def _pdf(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    d = fitz.open()
-    d.new_page().insert_text((72, 72), text)
-    d.save(str(path))
+    write_pdf(path, [text])
 
 
 def test_text_bundles_of_early_versions_are_neither_listed_nor_used(web):  # noqa: F811

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-import pymupdf
+from pdfgen import write_pdf
 import pytest
 
 from studyhall import config, db
@@ -44,14 +44,7 @@ def store_for(module):
 
 
 def make_pdf(path, pages):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    doc = pymupdf.open()
-    for t in pages:
-        pg = doc.new_page()
-        for i, line in enumerate((t or "").split("\n") if t else []):
-            pg.insert_text((72, 72 + 12 * i), line, fontsize=9)
-    doc.save(str(path))
-    doc.close()
+    write_pdf(path, pages, size=9)
 
 
 class Fake(Provider):

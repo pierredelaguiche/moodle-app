@@ -48,7 +48,8 @@ jobs:
       - name: Archive
         shell: bash
         run: |
-          cp packaging/README.txt dist/studyhall/
+          cp packaging/README.txt LICENSE dist/studyhall/
+          python packaging/notices.py --out dist/studyhall/THIRD-PARTY-NOTICES.txt
           cd dist
           if [ "$RUNNER_OS" = "Windows" ]; then 7z a "../studyhall-${{ matrix.name }}.zip" studyhall; else zip -qr "../studyhall-${{ matrix.name }}.zip" studyhall; fi
       - uses: actions/upload-artifact@v7

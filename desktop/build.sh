@@ -13,6 +13,9 @@ cd "$work"
 rm -rf "$here/sidecar/studyhall"
 mkdir -p "$here/sidecar"
 ditto "$work/dist/studyhall" "$here/sidecar/studyhall"
+cp "$root/LICENSE" "$here/sidecar/studyhall/LICENSE"
+PATH="$HOME/.cargo/bin:$PATH" "$work/venv/bin/python" "$root/packaging/notices.py" --out "$here/sidecar/studyhall/THIRD-PARTY-NOTICES.txt" \
+  --extra pdf --cargo "$here/src-tauri/Cargo.toml"
 cd "$here"
 npm install --silent --no-audit --no-fund
 dmg=0

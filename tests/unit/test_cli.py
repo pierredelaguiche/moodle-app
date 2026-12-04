@@ -85,12 +85,8 @@ def test_missing_config_gives_a_helpful_message(tmp_path):
 
 
 def test_notes_dry_run_through_the_cli(cenv, capsys):
-    import pymupdf
-    pdf = cenv.folder / "Lectures" / "Week 01" / "01 Intro.pdf"
-    pdf.parent.mkdir(parents=True)
-    d = pymupdf.open()
-    d.new_page().insert_text((72, 72), "Intro")
-    d.save(str(pdf))
+    from pdfgen import write_pdf
+    write_pdf(cenv.folder / "Lectures" / "Week 01" / "01 Intro.pdf", ["Intro"])
     with pytest.raises(SystemExit) as e:
         run(cenv, "notes", "CSCI", "--dry-run")
     assert e.value.code == 0

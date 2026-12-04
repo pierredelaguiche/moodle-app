@@ -18,13 +18,21 @@ class PdfSupportMissing(RuntimeError):
 
 def _open_pdf(path):
     try:
-        import pymupdf as fitz
+        import pypdfium2
     except ImportError:
-        try:
-            import fitz
-        except ImportError:
-            raise PdfSupportMissing("Reading PDFs needs pymupdf:  python3 -m pip install pymupdf")
-    return fitz.open(str(path))
+        raise PdfSupportMissing("Reading PDFs needs pypdfium2:  python3 -m pip install pypdfium2")
+    try:
+        return pypdfium2.PdfDocument(str(path))
+    except pypdfium2.PdfiumError as e:
+        raise ValueError(f"{Path(path).name} could not be read as a PDF: {e}")
+
+
+def _page_text(page):
+    tp = page.get_textpage()
+    try:
+        return (tp.get_text_range() or "").replace("\r\n", "\n").replace("\r", "\n")
+    finally:
+        tp.close()
 
 
 def clean_pages(pages):
@@ -111,7 +119,7 @@ def extract_info(path):
 def _extract_pdf(path):
     doc = _open_pdf(path)
     try:
-        pages = [str(pg.get_text() or "") for pg in doc]
+        pages = [_page_text(doc[i]) for i in range(len(doc))]
     finally:
         doc.close()
     out = []
